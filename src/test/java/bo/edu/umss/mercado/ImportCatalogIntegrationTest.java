@@ -58,6 +58,23 @@ class ImportCatalogIntegrationTest {
     }
     private Question question(String id) { return drafts.get(id).items().getFirst().question(); }
 
+    @Test void softwareQualityIsPreservedAsItsOwnObservedCategoryAndResolutionIsVisibleFirst() throws Exception {
+        String label="Control de calidad de software";
+        String source=imports.upload(version,"cargos-ficticios.csv",("Cargos\n"+TECHNICAL+", "+label+"\n").getBytes(StandardCharsets.UTF_8),"PUNTO_COMA","GOOGLE_FORMS",ACTOR);
+        String mapping=imports.mapColumns(source,0,mapping(),ACTOR);var invalid=imports.preview(source,mapping);
+        assertThat(invalid.valid()).isFalse();
+        String html=mvc.perform(get("/admin/importaciones/"+source+"/vista-previa").param("revisionId",mapping)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(html).contains("Resolver categorías faltantes",label,"Conservar estas categorías en un borrador");
+        assertThat(html.indexOf("Resolver categorías faltantes")).isLessThan(html.indexOf("Discrepancias que necesitan atención"));
+        byte[] original=imports.original(source);String originalVersion=publications.get(version).hash();
+        String successor=catalog.prepare(source,mapping,invalid.hash(),"cargos",List.of(label),ACTOR);
+        publications.publish(successor,drafts.get(successor).revision(),ACTOR);
+        String reused=catalog.reuse(source,successor,ACTOR),fresh=imports.mapColumns(reused,0,mapping(),ACTOR);var valid=imports.preview(reused,fresh);
+        assertThat(valid.valid()).isTrue();String response=imports.confirm(reused,fresh,valid.hash(),true,ACTOR).getFirst();
+        assertThat(captures.input(response).answers().get("cargos")).containsExactlyInAnyOrder("TECNICO","OBS_"+CanonicalJson.hash(label).substring(0,12));
+        assertThat(imports.original(source)).isEqualTo(original);assertThat(publications.get(version).hash()).isEqualTo(originalVersion);
+    }
+
     @Test void proposesOnlyObservedLabelsAndPreparesAnEditableSuccessorWithoutChangingOriginals() {
         String sourceHash=publications.get(version).hash();byte[] original=imports.original(batch);
         int events=jdbc.queryForObject("SELECT COUNT(*) FROM survey_definition_event",Integer.class);
@@ -162,7 +179,7 @@ class ImportCatalogIntegrationTest {
     @Test void httpReviewShowsTheProposalAndPreparesThenReusesThePublishedAdaptation() throws Exception {
         mvc.perform(get("/admin/importaciones/"+batch+"/vista-previa").param("revisionId",revision))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
-                .andExpect(content().string(containsString("Conservar una opción que falta en el catálogo")))
+                .andExpect(content().string(containsString("Resolver categorías faltantes")))
                 .andExpect(content().string(containsString("name=\"labels\" value=\"Docentes\"")))
                 .andExpect(content().string(containsString("name=\"_csrf\"")));
         var prepared=mvc.perform(post("/admin/importaciones/"+batch+"/ampliar-catalogo").with(csrf())

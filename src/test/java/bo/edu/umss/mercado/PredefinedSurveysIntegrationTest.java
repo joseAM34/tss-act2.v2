@@ -67,11 +67,11 @@ class PredefinedSurveysIntegrationTest {
         var restored=service.install(List.of("empleadores-oficial"),"preset-admin").getFirst();
         assertThat(restored.created()).isTrue();assertThat(publications.get(id).content().definition().title()).isEqualTo(draft.title());
     }
-    @Test void regeneratedEmployerPresetImportsObservedTeachingCargoWithoutChangingTheEarlierPublication() {
+    @Test void regeneratedEmployerPresetImportsObservedTeachingAndQualityCargosWithoutChangingTheEarlierPublication() {
         var template=service.templates().stream().filter(t->t.key().equals("empleadores-oficial")).findFirst().orElseThrow();
         var previousQuestions=template.questions().stream().map(q->{
             if(!q.id().equals("cargos_desempenados"))return q;
-            var options=q.options().stream().filter(o->!o.value().equals("DOCENTES")).toList();
+            var options=q.options().stream().filter(o->!Set.of("DOCENTES","CALIDAD_SOFTWARE").contains(o.value())).toList();
             return new Question(q.id(),q.section(),q.label(),q.type(),q.required(),options,q.dependsOn(),q.dependsValue(),q.minSelections(),options.size(),q.hint(),q.min(),q.max());
         }).toList();
         String previous=drafts.fromTemplate(new SurveyDefinition(template.key(),template.title(),template.description(),"2026-10-fuente-oficial-1",previousQuestions),"preset-admin");
@@ -81,7 +81,7 @@ class PredefinedSurveysIntegrationTest {
         var installed=service.install(List.of(template.key()),"preset-admin").getFirst();
         assertThat(installed.created()).isTrue();assertThat(installed.versionId()).isNotEqualTo(previous);
         var draft=drafts.get(installed.versionId());
-        assertThat(draft.sourceVersion()).isEqualTo("2026-10-fuente-oficial-2");
+        assertThat(draft.sourceVersion()).isEqualTo("2026-10-fuente-oficial-3");
         var cargo=draft.definition().questions().stream().filter(q->q.id().equals("cargos_desempenados")).findFirst().orElseThrow();
         assertThat(cargo.options()).contains(new Question.Option("DOCENTES","Docentes"));
         assertThat(cargo.maxSelections()).isEqualTo(cargo.options().size());
@@ -93,7 +93,7 @@ class PredefinedSurveysIntegrationTest {
         String technical=cargo.options().stream().filter(o->o.value().equals("TECNICO")).findFirst().orElseThrow().label();
         var questions=draft.definition().questions();
         String headers=String.join(";",questions.stream().map(Question::id).toList());
-        String values=String.join(";",questions.stream().map(q->q.id().equals(cargo.id())?technical+", Docentes":"").toList());
+        String values=String.join(";",questions.stream().map(q->q.id().equals(cargo.id())?technical+", Docentes, Control de calidad se software":"").toList());
         byte[] original=(headers+"\n"+values+"\n").getBytes(StandardCharsets.UTF_8);
         String batch=imports.upload(draft.id(),"cargos-ficticios.csv",original,"PUNTO_COMA","GOOGLE_FORMS","preset-admin");
         var proposed=ImportSuggestions.propose(publications.get(draft.id()).content().definition(),imports.batch(batch).table()).mapping();
@@ -102,7 +102,7 @@ class PredefinedSurveysIntegrationTest {
         String revision=imports.mapColumns(batch,0,mapping,"preset-admin");
         var preview=imports.preview(batch,revision);assertThat(preview.valid()).isTrue();
         String response=imports.confirm(batch,revision,preview.hash(),false,"preset-admin").getFirst();
-        assertThat(captures.input(response).answers().get(cargo.id())).containsExactlyInAnyOrder("TECNICO","DOCENTES");
+        assertThat(captures.input(response).answers().get(cargo.id())).containsExactlyInAnyOrder("TECNICO","DOCENTES","CALIDAD_SOFTWARE");
         assertThat(imports.original(batch)).isEqualTo(original);
         assertThat(publications.get(previous).content()).isEqualTo(frozen);
         var repeated=service.install(List.of(template.key()),"preset-admin").getFirst();

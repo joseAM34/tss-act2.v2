@@ -33,8 +33,9 @@ class OfficialSurveyTemplatesTest {
         assertThat(question(graduates, "otra_asignatura_poca_utilidad").type()).isEqualTo("textarea");
         var cargos = question(employers, "cargos_desempenados");
         assertThat(cargos.options()).contains(new Question.Option("DOCENTES", "Docentes"));
+        assertThat(cargos.options()).contains(new Question.Option("CALIDAD_SOFTWARE", "Control de calidad se software"));
         assertThat(cargos.maxSelections()).isEqualTo(cargos.options().size());
-        assertThat(employers.reviewNotes().get(cargos.id())).contains("categoría observada", "no acredita");
+        assertThat(employers.reviewNotes().get(cargos.id())).contains("categorías observadas", "no acredita");
     }
 
     @Test
@@ -60,7 +61,7 @@ class OfficialSurveyTemplatesTest {
     void reconstructedDefinitionsAreEditableAndDoNotPretendToKnowOriginalRequiredFieldsOrSkips() {
         for (var template : templates.all()) {
             assertThat(template.version()).isEqualTo(template.key().equals("empleadores-oficial")
-                    ? "2026-10-fuente-oficial-2" : "2026-10-fuente-oficial-1");
+                    ? "2026-10-fuente-oficial-3" : "2026-10-fuente-oficial-1");
             assertThat(template.reviewNotes()).hasSize(template.questions().size());
             assertThat(template.questions()).extracting(Question::id).doesNotHaveDuplicates();
             for (var question : template.questions()) {

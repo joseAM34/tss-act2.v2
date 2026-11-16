@@ -1510,7 +1510,7 @@
     "key": "empleadores-oficial",
     "title": "Encuesta oficial a empleadores de Ingeniería en Sistemas",
     "description": "Encuesta para conocer las necesidades de contratación, las competencias profesionales y la vinculación de los empleadores con Ingeniería de Sistemas.",
-    "version": "2026-10-fuente-oficial-2",
+    "version": "2026-10-fuente-oficial-3",
     "questions": [
       {
         "id": "nombre_organizacion",
@@ -1835,6 +1835,10 @@
             "label": "Docentes"
           },
           {
+            "value": "CALIDAD_SOFTWARE",
+            "label": "Control de calidad se software"
+          },
+          {
             "value": "OTRO",
             "label": "Otro"
           }
@@ -1842,7 +1846,7 @@
         "dependsOn": null,
         "dependsValue": null,
         "minSelections": 0,
-        "maxSelections": 9,
+        "maxSelections": 10,
         "hint": "Puede seleccionar más de una opción.",
         "min": null,
         "max": null
@@ -2478,7 +2482,7 @@
       "probabilidad_contratacion": "Fuente: columna H del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",
       "nivel_formacion_demandado": "Fuente: columna I del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",
       "medio_convocatoria": "Fuente: columna J del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",
-      "cargos_desempenados": "Fuente: columna K del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas. La exportación combina etiquetas con comas internas; no se deben separar como palabras sueltas. Por solicitud del usuario, la plantilla incorpora Docentes como categoría observada en la exportación para permitir su importación desde la creación inicial. Esto no acredita que fuera una opción predefinida del formulario original ni aprobación institucional; los demás textos añadidos en Otro requieren revisión.",
+      "cargos_desempenados": "Fuente: columna K del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas. La exportación combina etiquetas con comas internas; no se deben separar como palabras sueltas. Por solicitud del usuario, la plantilla incorpora Docentes y Control de calidad se software como categorías observadas en la exportación para permitir su importación desde la creación inicial. Esto no acredita que fuera una opción predefinida del formulario original ni aprobación institucional; los demás textos añadidos en Otro requieren revisión.",
       "areas_emergentes": "Fuente: columna L del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable.",
       "herramientas_tecnologicas": "Fuente: columna M del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable.",
       "competencias_requeridas": "Fuente: columna N del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable.",
