@@ -1,0 +1,47 @@
+<svg width="1200" height="729" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" baseProfile="full" viewBox="0 0 1200 729">
+<rect width="1200" height="729" x="0" y="0" fill="#fff"></rect>
+<path d="M0 0l386.1387 0l0 24l-386.1387 0Z" transform="translate(25 15)" fill="none" class="zr0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font: bold 18px sans-serif" xml:space="preserve" y="12" transform="translate(25 15)" fill="#17324d">¿Trabaja actualmente? · Columnas verticales</text>
+<path d="M0 0l782.0947 0l0 114l-782.0947 0Z" transform="translate(25 600)" fill="none" class="zr0-cls-0"></path>
+<text dominant-baseline="central" text-anchor="start" style="font: 13px sans-serif" xml:space="preserve" y="9.5" transform="translate(25 600)" fill="#20384d">Encuesta de demostración del manual · Versión v1 · TODOS · BORRADOR</text>
+<text dominant-baseline="central" text-anchor="start" style="font: 13px sans-serif" xml:space="preserve" y="28.5" transform="translate(25 600)" fill="#20384d">Recepción: sin inicio a sin final · America/La_Paz</text>
+<text dominant-baseline="central" text-anchor="start" style="font: 13px sans-serif" xml:space="preserve" y="47.5" transform="translate(25 600)" fill="#20384d">Corte: 2026-11-16T19:38:27.081375Z · 5 envíos · DESCRIPTIVOS_GENERALES_V1</text>
+<text dominant-baseline="central" text-anchor="start" style="font: 13px sans-serif" xml:space="preserve" y="66.5" transform="translate(25 600)" fill="#20384d">Reporte: 61351e74-18ef-48eb-8c6f-87e0b31e42bc · Huella: b1c9bf2c1f7f5177706ba7c19f4cca873895ef4d7b770f2f41ebeb19b6205c0d</text>
+<text dominant-baseline="central" text-anchor="start" style="font: 13px sans-serif" xml:space="preserve" y="85.5" transform="translate(25 600)" fill="#20384d">Fuente: 78038aeac31db33421951e0cbd316eaac0b700c4039ee9ebe7ea052af28385bc · Unidad: UN_ENVIO</text>
+<text dominant-baseline="central" text-anchor="start" style="font: 13px sans-serif" xml:space="preserve" y="104.5" transform="translate(25 600)" fill="#20384d">Base con valor: 5; sin respuesta: 0; no aplica: 0; base aplicable: 5. Conteos o resumen preparado; cifras y bases en la tabla. </text>
+<path d="M84.6738 484.5L1165 484.5" fill="none" stroke="#dbdee4" class="zr0-cls-1"></path>
+<path d="M84.6738 350.5L1165 350.5" fill="none" stroke="#dbdee4" class="zr0-cls-1"></path>
+<path d="M84.6738 217.5L1165 217.5" fill="none" stroke="#dbdee4" class="zr0-cls-1"></path>
+<path d="M84.6738 84.5L1165 84.5" fill="none" stroke="#dbdee4" class="zr0-cls-1"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:Microsoft YaHei;" y="-6" transform="translate(84.6738 69)" fill="#54555a">Envíos</text>
+<path d="M84.6738 484.5L1165 484.5" fill="none" stroke="#54555a" stroke-linecap="round" class="zr0-cls-1"></path>
+<text dominant-baseline="central" text-anchor="end" style="font-size:12px;font-family:Microsoft YaHei;" transform="translate(76.6738 484)" fill="#54555a">0</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:12px;font-family:Microsoft YaHei;" transform="translate(76.6738 350.6667)" fill="#54555a">1</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:12px;font-family:Microsoft YaHei;" transform="translate(76.6738 217.3333)" fill="#54555a">2</text>
+<text dominant-baseline="central" text-anchor="end" style="font-size:12px;font-family:Microsoft YaHei;" transform="translate(76.6738 84)" fill="#54555a">3</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:Microsoft YaHei;" y="6" transform="translate(354.7554 492)" fill="#54555a">Sí</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:Microsoft YaHei;" y="6" transform="translate(894.9185 492)" fill="#54555a">No</text>
+<path d="M168.3991 484l372.7125 0l0 -400l-372.7125 0Z" fill="#5070dd" class="zr0-cls-2"></path>
+<path d="M708.5622 484l372.7125 0l0 -266.6667l-372.7125 0Z" fill="#b6d634" class="zr0-cls-3"></path>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:Microsoft YaHei;" y="-6" transform="translate(354.7554 79)" fill="#333" stroke="rgb(255,255,255)" stroke-width="2" paint-order="stroke" stroke-miterlimit="2">3</text>
+<text dominant-baseline="central" text-anchor="middle" style="font-size:12px;font-family:Microsoft YaHei;" y="-6" transform="translate(894.9185 212.3333)" fill="#333" stroke="rgb(255,255,255)" stroke-width="2" paint-order="stroke" stroke-miterlimit="2">2</text>
+<style ><![CDATA[
+.zr0-cls-0:hover {
+cursor:pointer;
+}
+.zr0-cls-1:hover {
+pointer-events:none;
+}
+.zr0-cls-2:hover {
+cursor:pointer;
+fill:rgba(88,123,243,1);
+}
+.zr0-cls-3:hover {
+cursor:pointer;
+fill:rgba(200,235,57,1);
+}
+
+]]>
+
+</style>
+</svg>

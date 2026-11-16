@@ -48,6 +48,29 @@ class WorkspaceResultsIntegrationTest {
     @Autowired TextDictionaryService dictionaries;
     @org.springframework.test.context.bean.override.mockito.MockitoBean WikidataTerms wikidataRemote;
     @Autowired ReportPresentationTemplates presentations;
+    @Test @SuppressWarnings("unchecked") void extractedProfessionalYearsAreAvailableAfterRefreshingTabulationAndRemainFrozen()throws Exception{
+        String v=drafts.create("Trayectoria ficticia","Datos sintéticos",ACTOR);drafts.section(v,0,null,"Datos",ACTOR);String section=drafts.get(v).sections().getFirst().id();
+        drafts.question(v,1,section,new Question("sector","Datos","Sector ficticio","radio",false,List.of(new Question.Option("A","A"),new Question.Option("B","B")),null,null,0,1,"",null,null),true,ACTOR);
+        String label="¿CUÁNTOS SON LOS AÑOS DE VIDA PROFESIONAL QUE LLEVA HASTA LA FECHA?";
+        drafts.question(v,2,section,new Question("vida_profesional","Datos",label,"text",false,List.of(),null,null,0,1,"",null,null),true,ACTOR);publications.publish(v,3,ACTOR);
+        for(String text:List.of("1 año","18 meses","pendiente de revisión")){var values=new LinkedMultiValueMap<String,String>();values.set("consent","SI");values.set("sector","A");values.set("vida_profesional",text);responses.savePublished(v,UUID.randomUUID().toString(),validator.validate(publications.get(v).content().definition(),values));}
+        var frame=results.load(slug(v),List.of(v),"","",ACTOR);String analysis=results.materialize(frame,ACTOR);var defaults=ReportCustomization.defaults(analyses.get(analysis),List.of());
+        var initial=reports.advancedData(analysis,true);var initialSource=(Map<String,Object>)initial.get("tabulationSource");
+        assertThat((List<Map<String,Object>>)initialSource.get("dictionary")).noneMatch(f->f.get("id").equals("vida_profesional"));
+        dictionaries.saveNumeric(frame.logical(),"vida_profesional",0,true,"años","1=1 año\n1.5=18 meses",ACTOR);
+        var prepared=json(mvc.perform(post("/admin/reportes/personalizar/preparar").with(csrf()).contentType("application/json").content(CanonicalJson.json(defaults))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var source=(Map<String,Object>)prepared.get("tabulationSource");var numeric=((List<Map<String,Object>>)source.get("dictionary")).stream().filter(f->f.get("id").equals("vida_profesional")).findFirst().orElseThrow();
+        assertThat(numeric).containsEntry("numeric",true).containsEntry("unit","años");assertThat(CanonicalJson.json(source)).doesNotContain("18 meses","pendiente de revisión");
+        var local=MultivariableTabulation.calculate(source,List.of("sector","vida_profesional"));assertThat(local).containsEntry("mean",1.25).containsEntry("numeric_n",2).containsEntry("numeric_excluded",1).containsEntry("eligible_submissions",3);
+        var config=new ReportCustomization.Configuration(analysis,defaults.title(),"",true,true,true,"",defaults.questions(),List.of(),List.of(),List.of(new ReportCustomization.Advanced("tabulation",List.of("sector","vida_profesional"),"Promedio de vida profesional","",true)),true,true);
+        var content=reports.preview(config,ACTOR);var remote=((List<Map<String,Object>>)content.get("advanced_charts")).getFirst();var compared=new LinkedHashMap<>(remote);compared.keySet().retainAll(local.keySet());assertThat(CanonicalJson.hash(compared)).isEqualTo(CanonicalJson.hash(local));
+        var dir=java.nio.file.Path.of(".codex-tmp/tabulation-extracted-browser");java.nio.file.Files.createDirectories(dir);java.nio.file.Files.writeString(dir.resolve("package.json"),CanonicalJson.json(prepared));
+        java.nio.file.Files.writeString(dir.resolve("editor.html"),mvc.perform(get("/admin/reportes/nuevo").param("analysisId",analysis)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        String preview=mvc.perform(post("/admin/reportes/personalizar/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(config))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.file.Files.writeString(dir.resolve("preview.json"),preview);java.nio.file.Files.writeString(dir.resolve("tabulation-preview.json"),preview);
+        String report=reports.generateCustomized(config,CanonicalJson.hash(content),ACTOR),frozen=CanonicalJson.json(reports.get(report));
+        dictionaries.saveNumeric(frame.logical(),"vida_profesional",1,true,"años","1=1 año\n1.5=18 meses\n2=2 años",ACTOR);assertThat(CanonicalJson.json(reports.get(report))).isEqualTo(frozen);
+    }
     @Test @SuppressWarnings("unchecked") void multivariableTabulationIsPreparedVerifiedFrozenAndExported()throws Exception{
         String v=publish();response(v,"SI",2);response(v,"NO_SABE",8);
         String analysis=results.materialize(results.load(slug(v),List.of(v),"","",ACTOR),ACTOR);

@@ -113,6 +113,11 @@ class LiveResultsIntegrationTest {
             mvc.perform(get(report+suffix).with(anonymous())).andExpect(status().is3xxRedirection());
             mvc.perform(get(report+suffix).with(user("lector").roles("USER"))).andExpect(status().isForbidden());
         }
+        try(var excel=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(frozen.get("/resultados.xlsx")))){
+            assertThat(excel.getSheet("Comprobacion")).isNotNull();assertThat(excel.getSheet("Ejercicios")).isNotNull();
+            int formulas=0,charts=0;for(var sheet:excel){for(var row:sheet)for(var cell:row)if(cell.getCellType()==org.apache.poi.ss.usermodel.CellType.FORMULA)formulas++;var drawing=((org.apache.poi.xssf.usermodel.XSSFSheet)sheet).getDrawingPatriarch();if(drawing!=null)charts+=drawing.getCharts().size();}
+            assertThat(formulas).isPositive();assertThat(charts).isPositive();
+        }
         mvc.perform(get(report+"/nuevo")).andExpect(status().isOk()).andExpect(content().string(containsString("Comparación propia")));
         String template=jdbc.queryForObject("SELECT id FROM report_presentation_template",String.class);
         response(version,"NO_SABE");var nextFrame=live.current(version,selected,"live-admin");

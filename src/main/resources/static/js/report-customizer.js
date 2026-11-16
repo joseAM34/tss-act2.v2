@@ -249,7 +249,7 @@
     if(hiddenCrosses.size){const restore=node('button','Volver a mostrar comparaciones quitadas ('+hiddenCrosses.size+')');restore.type='button';restore.className='restore-report-cross';restore.addEventListener('click',()=>{hiddenCrosses.clear();renderCrossList();render();});container.append(restore);}
   };
   list($('custom-questions'),questions(),false);renderCrossList();
-  tabulationEditor=window.createReportTabulationEditor({config,engine:offlineEngine,source:()=>localTabulationSource,results:tabulationResults,changed:()=>{advancedIndex=null;invalidate();},prepare:()=>prepareReport(true),draft:recovered.value?.ui?.tabulation});
+  tabulationEditor=window.createReportTabulationEditor({config,engine:offlineEngine,source:()=>localTabulationSource,results:tabulationResults,changed:()=>{advancedIndex=null;invalidate();},prepare:()=>prepareReport(true),draft:recovered.value?.ui?.tabulation,textQuestions:()=>bootstrap.result.variables.filter(v=>v.text_available&&!v.sensitive_text),dictionaryOpened:()=>dictionaryOpened=true});
   function saveDraft(){
     if(localFinished)return;localDirty=true;
     const knownCrosses=new Set(bootstrap.crosses.map(c=>c.id));

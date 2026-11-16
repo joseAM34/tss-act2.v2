@@ -36,7 +36,8 @@ window.ReportDownloads = (() => {
             const width = Math.max(1200, x.length * 130 + 300);
             const header = wrap(title, Math.floor(width / 10));
             const footer = [...metadata, note].map(line => wrap(line, Math.floor(width / 8))).join('\n');
-            const top = header.split('\n').length * 24 + 30;
+            // Reserve space for the axis name above the grid as well as the title.
+            const top = header.split('\n').length * 24 + 60;
             const bottom = footer.split('\n').length * 19 + 25;
             const labelLines = Math.max(1, ...x.map(v => Math.ceil(Array.from(String(v)).length / 16)));
             const rowHeight = Array.isArray(y) ? Math.max(38, ...y.map(v => Math.ceil(Array.from(String(v)).length / 26) * 16 + 12)) : 38;

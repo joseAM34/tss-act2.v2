@@ -16,7 +16,7 @@ Implementado el 15 de octubre de 2026 para los reportes generales de versiones d
 | PNG | Imagen con fondo blanco y resolución doble, título y etiquetas completas, versión/origen, período, corte, protocolo, base, ID/huella del reporte y fuente. |
 | SVG | Imagen vectorial con el mismo contexto; permite ampliar sin perder resolución. Las etiquetas se representan como texto escapado. |
 | CSV | Tabla UTF-8 con BOM, valores agregados, bases y referencias. Incluye las secciones de resultados/comentarios elegidas en la plantilla. |
-| Excel | Archivo `.xlsx` real, con una hoja **Resultados** y las mismas filas que el CSV; cifras numéricas y textos literales, sin fórmulas ni macros. |
+| Excel | Libro `.xlsx` con fórmulas, ejercicios, gráficos nativos vinculados a rangos y comprobaciones contra el reporte congelado. **Datos_congelados** conserva la tabla equivalente al CSV. Sin macros. Véase [Excel con fórmulas](EXCEL_CON_FORMULAS.md). |
 | JSON | Contenido congelado completo, plantilla, análisis, cruces, contexto y huellas. Conserva `null` como ausencia. |
 
 La generación y verificación del reporte y de CSV/Excel ocurren en Java. La representación de imágenes y la composición del PDF ocurren en el navegador con recursos locales; no se envían datos a un servicio externo. No se añadió un motor PDF al servidor ni una ruta de descarga directa `.pdf`. La aplicación no puede saber si se guardó o canceló el diálogo, por lo que no anuncia una descarga PDF completada.
@@ -25,7 +25,7 @@ Sin JavaScript, los enlaces CSV/Excel/JSON siguen disponibles y puede imprimirse
 
 ## Contrato de los datos descargados
 
-CSV y Excel contienen columnas `seccion`, `variable`, `fila`, `columna`, `medida`, `valor` y `estado_celda`. Las medidas conservan sus nombres del protocolo: por ejemplo `respondent_base`, `respondent_percent`, `mention_base`, `observed`, `expected` o `row_percentages`. Los totales de filas/columnas identifican su categoría. El contexto contiene estudio, versión, período y corte; las referencias incluyen ID y huellas del reporte, análisis y cruces.
+CSV y la hoja **Datos_congelados** de Excel contienen columnas `seccion`, `variable`, `fila`, `columna`, `medida`, `valor` y `estado_celda`. Las medidas conservan sus nombres del protocolo: por ejemplo `respondent_base`, `respondent_percent`, `mention_base`, `observed`, `expected` o `row_percentages`. Los totales de filas/columnas identifican su categoría. El contexto contiene estudio, versión, período y corte; las referencias incluyen ID y huellas del reporte, análisis y cruces.
 
 Un cero es un valor numérico. Un valor ausente se exporta vacío con `estado_celda=SIN_VALOR`. Esta marca describe la celda exportada, no atribuye un estado de respuesta a un envío histórico. Los estados de preguntas y pares ya calculados se conservan por separado. Una p ausente no se sustituye por cero ni por una conclusión sobre asociación. No se recalculan estadísticas en JavaScript ni se mezclan versiones u orígenes.
 

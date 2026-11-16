@@ -1,5 +1,27 @@
 # Decisiones del proyecto
 
+## 2026-11-16 — Excel calculable y gráficos nativos
+
+El usuario autorizó ampliar el Excel de reportes para conservar fidelidad a los resultados e incluir fórmulas reales, ejercicios y gráficos nativos. Se genera exclusivamente desde el reporte congelado verificado, con referencias, denominadores y una hoja de comprobaciones; editar entradas es experimentación local. No se reconstruyen microdatos ni se habilita inferencia suspendida. Las medias de tabulaciones que no pueden recuperarse de los agregados quedan como referencia. El importador conserva su rechazo de fórmulas de origen; solo la aplicación escribe las fórmulas de exportación. La verificación independiente utiliza Apache POI y Commons Math exclusivamente en pruebas. Microsoft Excel local no pudo completar la verificación por su asistente de activación; no se modificó la licencia. Véase [alcance y uso](EXCEL_CON_FORMULAS.md).
+
+## 2026-11-16 — Suplemento privado con archivos de importación
+
+El usuario proporcionó dos libros externos para ampliar el manual con importación y gráficos de sus respuestas. Autorizó expresamente mostrar nombres, organizaciones y contactos en el manual local destinado a su ingeniero y compañeros. Las fuentes y las salidas con datos se mantienen fuera del historial, bajo `data/private`; el modo de generación rechaza una salida de archivos privados en el directorio público del manual.
+
+La reproducción usa una base H2 aislada y conserva la aplicación habitual y los archivos originales. No se clasifican automáticamente los envíos como reales ni se inventa consentimiento histórico o independencia. Las columnas de Puntos y Comentarios de la plataforma se conservan en la fuente y no se cuentan como preguntas o envíos nuevos. Se añade generación opcional de capturas de importación, detalle individual autorizado, resultados, representaciones, comparaciones descriptivas, mapas de calor y radar compatible, con reportes y gráficos descargados. Reproducción sin rutas privadas incorporadas al repositorio: [PRUEBAS_NAVEGADOR_Y_MANUAL.md](PRUEBAS_NAVEGADOR_Y_MANUAL.md).
+
+## 2026-11-16 — Manual ilustrado y recorridos completos con Playwright
+
+El usuario autorizó implementar pruebas de navegador de los flujos completos y generar un manual de uso con capturas. Se utiliza una instancia Spring Boot real, puerto aleatorio y H2 en memoria exclusivo. El administrador se crea desde el formulario local con contraseña aleatoria efímera; no se utiliza la sesión ni la base abierta por el usuario. Los datos y archivos de ejemplo son ficticios; los envíos conservan origen no declarado y la recepción histórica no inventa consentimiento.
+
+La ejecución correcta produjo 43 capturas y el manual en Markdown, HTML portátil, PDF y Word. El recorrido cubre configuración, autenticación, editor, publicación, participación pública, CSV, Excel de varias hojas, recepción histórica, discrepancias, diccionarios privados de términos y cantidades, resultados, corte, comparación, tabulación cruzada, plantilla, exportaciones, nuevas versiones, archivado, restauración, respaldo, eliminación de una encuesta ficticia y ambos cuestionarios predefinidos. Las trazas quedan excluidas de Git porque incluyen estado de sesión y formularios de prueba.
+
+Se detectó y corrigió una superposición de las dos confirmaciones de importación: las etiquetas eran elementos inline y una interceptaba el clic de la otra. Se disponen como filas flexibles con casillas que no encogen; el recorrido comprueba separación a 1440 y 390 píxeles y marca ambas sin forzar clics. No se alteran validaciones, consentimiento ni versiones del instrumento.
+
+La revisión visual del PNG exportado detectó una segunda superposición entre título y nombre del eje. Se amplía la reserva superior de las imágenes y se verifica la separación geométrica en el SVG descargado, conservando cifras y contexto. Pasaron el recorrido completo regenerado, 718 pruebas Java de la suite general y 94 JavaScript; los dos casos de navegador son de activación explícita y no se contabilizan como ejecutados por la suite ordinaria.
+
+El manual y su registro distinguen evidencia de navegador, pruebas del backend y límites: no se presenta como auditoría exhaustiva, ejecución PostgreSQL, accesibilidad completa, simulación implementada o aprobación institucional. Ver [PRUEBAS_NAVEGADOR_Y_MANUAL.md](PRUEBAS_NAVEGADOR_Y_MANUAL.md).
+
 ## 2026-11-16 — Compatibilidad del catálogo de cargos de empleadores
 
 Por solicitud del usuario se incorpora a la plantilla de empleadores la categoría observada `CALIDAD_SOFTWARE`, con la etiqueta literal «Control de calidad se software». La fuente exportada contiene «se», no «de»; se conserva esa escritura para coincidencia exacta y trazabilidad, sin agruparla con Técnico ni presentarla como opción original acreditada. La plantilla pasa a `2026-10-fuente-oficial-3` y admite diez selecciones. Las publicaciones y respuestas anteriores no se reescriben. Para una encuesta existente se utiliza la adaptación trazable del catálogo en un borrador y se reutiliza el archivo después de publicar la nueva versión. La comparación de la columna de cargos del archivo proporcionado comprueba 80 filas y ninguna etiqueta pendiente frente a esta plantilla; esto no equivale a confirmar la importación del lote.

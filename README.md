@@ -1,10 +1,14 @@
 # Estudio de mercado UMSS
 
+Los reportes guardados ahora ofrecen **Excel con fórmulas y gráficos nativos**: ejercicios, bases explícitas y comprobación contra el backend congelado. Consulta [uso, alcance y verificación](docs/EXCEL_CON_FORMULAS.md).
+
 Aplicación monolítica de Ingeniería en Sistemas de la Universidad Mayor de San Simón. Reúne las encuestas a titulados y empleadores, el backend y las páginas en un único proyecto y repositorio.
 
 Los entregables finales son la herramienta de recolección de datos y el documento de Análisis de Mercado para apoyar el Plan de Desarrollo Estratégico y la acreditación ARCUSUR.
 
 ## Estado actual
+
+Disponible el [manual de uso con 43 capturas](docs/manual-usuario/MANUAL_USUARIO.md), también en [PDF](docs/manual-usuario/MANUAL_USUARIO.pdf), [Word editable](docs/manual-usuario/MANUAL_USUARIO.docx) y [HTML portátil](docs/manual-usuario/MANUAL_USUARIO.html). Se generó mediante recorridos Playwright sobre una instancia real con datos ficticios y H2 aislado: acceso, editor, ambos cuestionarios, importaciones, diccionarios privados, resultados, cortes, reportes, exportaciones y gestión. La [guía de reproducción y alcance](docs/PRUEBAS_NAVEGADOR_Y_MANUAL.md) distingue lo ejecutado de las combinaciones y entornos pendientes.
 
 El **paso 7 del rediseño** verifica el recorrido del editor desde crear/publicar hasta recibir/importar, guardar un corte y exportar. Se conserva la versión elegida al activar otra. Pasaron **522 pruebas Java en H2 y 522 en la ejecución con PostgreSQL temporal**, **11 JavaScript** y **51 vistas en Chrome**. La [aceptación técnica del rediseño](docs/ACEPTACION_REDISENO.md) detalla cobertura, reproducción y límites.
 

@@ -15,6 +15,9 @@ docs/fuentes-locales/
 
 # Construcción y herramientas
 target/
+# Trazas del navegador: incluyen estado de sesión y entradas de formularios de prueba.
+docs/manual-usuario/traza.zip
+docs/manual-usuario/fallo.png
 .m2/
 .codex-tmp/
 *.log

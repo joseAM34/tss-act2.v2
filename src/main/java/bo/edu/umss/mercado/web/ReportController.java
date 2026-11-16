@@ -215,8 +215,8 @@ public class ReportController {
     @GetMapping("/{id}/resultados.{format:csv|xlsx}")
     void download(@PathVariable String id,@PathVariable String format,HttpServletResponse response) throws IOException {
         response.setHeader("Cache-Control","no-store");
-        var rows=ReportExport.rows(reports.get(id));
-        byte[] bytes=format.equals("csv")?ReportExport.csv(rows):ReportExport.xlsx(rows);
+        var report=reports.get(id);
+        byte[] bytes=format.equals("csv")?ReportExport.csv(ReportExport.rows(report)):bo.edu.umss.mercado.reporting.ReportExcelExport.xlsx(report);
         response.setContentType(format.equals("csv")?"text/csv;charset=UTF-8":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Cache-Control","no-store");
         response.setHeader("Content-Disposition","attachment; filename=\"reporte-"+id.replaceAll("[^A-Za-z0-9-]","_")+"."+format+"\"");

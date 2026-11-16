@@ -3,7 +3,8 @@
 const fs=require('node:fs'),http=require('node:http'),path=require('node:path'),{spawn}=require('node:child_process'),assert=require('node:assert/strict');
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 (async()=>{
-  const base=process.cwd(),dir=path.join(base,'.codex-tmp/report-local-browser'),editor=fs.readFileSync(path.join(dir,'editor.html'));
+  const extracted=process.argv.includes('--extracted');
+  const base=process.cwd(),dir=path.join(base,extracted?'.codex-tmp/tabulation-extracted-browser':'.codex-tmp/report-local-browser'),editor=fs.readFileSync(path.join(dir,'editor.html'));
   const packet=JSON.parse(fs.readFileSync(path.join(dir,'package.json'))),preview=JSON.parse(fs.readFileSync(path.join(dir,'preview.json')));
   const tabulationPreview=JSON.parse(fs.readFileSync(path.join(dir,'tabulation-preview.json')));
   let posts=0,corrupt=false,generated=null;
@@ -28,6 +29,18 @@ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
     await call('Runtime.enable');await call('Network.enable');await call('Page.navigate',{url:origin+'/admin/reportes/nuevo'});
     await wait("document.getElementById('analysis-assumptions')?.open");await run("document.getElementById('analysis-assumptions-continue').click()");
     await wait("document.getElementById('report-preparation-status')?.textContent.includes('Datos preparados')");
+    if(extracted){
+      await run("location.hash='tabulaciones'");await wait("!document.querySelector('[data-custom-screen=tabulaciones]').hidden");
+      assert.equal(await run("document.querySelector('#tabulation-extraction-question option[value=vida_profesional]').textContent.includes('VIDA PROFESIONAL')"),true);
+      assert.equal(await run("new URL(document.getElementById('tabulation-dictionary').href).searchParams.get('questionId')"),'vida_profesional');
+      assert.equal(await run("document.querySelector('#tabulation-numeric option[value=vida_profesional]').textContent.includes('Datos extraídos')"),true);
+      await call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});const before=posts;
+      await run("window.dispatchEvent(new Event('offline'));document.getElementById('tabulation-builder').open=true;document.querySelector('#tabulation-options input[value=sector]').click();const quantity=document.getElementById('tabulation-numeric');quantity.value='vida_profesional';quantity.dispatchEvent(new Event('change',{bubbles:true}))");
+      await wait("document.querySelector('#tabulation-preview tbody tr')");
+      assert.equal(await run("document.getElementById('tabulation-preview').textContent.includes('1.2500') && document.getElementById('tabulation-preview').textContent.includes('Base numérica (envíos únicos): 2') && document.getElementById('tabulation-preview').textContent.includes('Sin valor numérico: 1')"),true);
+      await run("document.getElementById('tabulation-add').click();location.hash='reporte'");await wait("document.querySelectorAll('#full-preview [data-advanced-id^=\"tabulation:\"] canvas').length===2");assert.equal(posts,before);assert.deepEqual(errors,[]);
+      console.log('Chrome: años de vida profesional extraídos disponibles con acceso al diccionario, promedio 1.25, dos valores válidos y un pendiente; tabulación y gráficos offline sin POST.');return;
+    }
     await call('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});await run("window.dispatchEvent(new Event('offline'));location.hash='tabulaciones'");
     await wait("!document.querySelector('[data-custom-screen=tabulaciones]').hidden");
     assert.equal(await run("!!document.querySelector('[data-custom-screen=personalizar] a[href=\"#tabulaciones\"]') && !document.querySelector('[data-custom-screen=cruces] #tabulation-list')"),true);
