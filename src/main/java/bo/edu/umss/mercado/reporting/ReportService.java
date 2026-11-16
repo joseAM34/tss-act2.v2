@@ -137,12 +137,16 @@ public class ReportService {
         @SuppressWarnings("unchecked") var logical=(Map<String,Object>)bundle.get("logical");
         enriched.put("result",bo.edu.umss.mercado.statistics.DescriptiveProfile.enrich(result,logical));return enriched;
     }
+    public Map<String,Object> advancedData(String analysisId){return advancedData(analysisId,false);}
     @SuppressWarnings("unchecked")
-    public Map<String,Object> advancedData(String analysisId){
+    public Map<String,Object> advancedData(String analysisId,boolean includeTabulationSource){
         var analysis=analyses.get(analysisId);
         var logical=(Map<String,Object>)preparation.bundle((String)analysis.get("preparation_id")).get("logical");
         var dictionary=textDictionary.global();analysis=profileAnalysis(enrichedAnalysis(analysis));
-        return map("result",textProjection.enrich((Map<String,Object>)analysis.get("result"),logical,dictionary.rules(),dictionary.revision(),Set.of(),Set.of(),textDictionary.selections(logical),false),"options",ReportAdvancedProjection.options(textProjection.numericLogical(logical,textDictionary.selections(logical))));
+        var selections=textDictionary.selections(logical);var numericLogical=textProjection.numericLogical(logical,selections);
+        var data=map("result",textProjection.enrich((Map<String,Object>)analysis.get("result"),logical,dictionary.rules(),dictionary.revision(),Set.of(),Set.of(),selections,false),"options",ReportAdvancedProjection.options(numericLogical));
+        if(includeTabulationSource){var source=MultivariableTabulation.source(numericLogical);source.put("analysisId",analysisId);source.put("sourceHash",analysis.get("source_hash"));source.put("hash",CanonicalJson.hash(source));data.put("tabulationSource",source);}
+        return data;
     }
     @Transactional(readOnly=true)
     @SuppressWarnings("unchecked")

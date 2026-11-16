@@ -22,7 +22,12 @@ const ReportChartOptions={
     const category={type:'category',data:labels,axisLabel:{rotate:style==='bars'?0:25,width:100,overflow:'truncate'}},numeric={type:'value',name:v.numeric?v.unit:'Envíos',...(v.numeric?{axisLabel:{formatter:value=>Number(value).toFixed(2)}}:{}),minInterval:v.numeric?0:1};
     return {...base,tooltip:{trigger:'axis',renderMode:'richText',...(v.numeric?{valueFormatter:value=>Number(value).toFixed(2)}:{})},grid:{containLabel:true,left:15,right:20,bottom:80},xAxis:style==='bars'?numeric:category,yAxis:style==='bars'?category:numeric,series:[{type:'bar',colorBy:v.numeric?'series':'data',data:values}]};
   },
-  advanced(a){
+  advanced(a,metric='frequency'){
+    if(a.type==='tabulation'&&metric==='mean'){
+      const groups=new Map();for(const c of a.cells){const key=JSON.stringify(c.codes.slice(1));if(!groups.has(key))groups.set(key,{name:c.labels.slice(1).join(' / ')||a.numeric.label,type:'scatter',symbolSize:12,dimensions:['Categoría','Media','Base numérica'],data:[]});groups.get(key).data.push([c.labels[0],c.mean,c.numeric_n]);}
+      return {animation:false,aria:{enabled:true},tooltip:{trigger:'axis',renderMode:'richText'},legend:{type:'scroll',bottom:0},grid:{containLabel:true,left:20,right:20,bottom:100},xAxis:{type:'category',name:wrapChartAxis(a.dimensions[0].label),data:a.dimensions[0].options.map(o=>o.label),axisLabel:{rotate:25,width:100,overflow:'truncate'}},yAxis:{type:'value',name:'Media ('+(a.numeric.unit||'unidad declarada')+')'},series:[...groups.values()]};
+    }
+    if(a.type==='tabulation')return {animation:false,aria:{enabled:true},tooltip:{trigger:'axis',renderMode:'richText'},grid:{containLabel:true,left:20,right:20,bottom:100},dataZoom:[{type:'slider',start:0,end:Math.min(100,20/a.cells.length*100)}],xAxis:{type:'category',data:a.cells.map(c=>c.labels.join(' / ')),axisLabel:{rotate:25,width:110,overflow:'truncate'}},yAxis:{type:'value',name:'Frecuencia de envíos',minInterval:1},series:[{type:'bar',data:a.cells.map(c=>c.frequency)}]};
     const base={animation:false,aria:{enabled:true},tooltip:{renderMode:'richText',valueFormatter:value=>Array.isArray(value)?value.map((n,i)=>a.type==='scatter'&&i===2?String(n):Number(n).toFixed(2)).join(', '):Number(value).toFixed(2)}};
     if(a.type==='scatter')return {...base,grid:{left:100,right:30,top:30,bottom:100,containLabel:true},xAxis:{type:'value',axisLabel:{formatter:value=>Number(value).toFixed(2)},name:wrapChartAxis(a.x_label+' ('+a.x_unit+')'),nameTextStyle:{fontSize:11,lineHeight:15},nameLocation:'middle',nameGap:35},yAxis:{type:'value',axisLabel:{formatter:value=>Number(value).toFixed(2)},name:wrapChartAxis(a.y_label+' ('+a.y_unit+')',34),nameTextStyle:{fontSize:11,lineHeight:15},nameLocation:'middle',nameGap:55},series:[{type:'scatter',symbolSize:9,dimensions:['X','Y','Frecuencia'],data:a.points}]};
     return {...base,radar:{axisLabel:{formatter:value=>Number(value).toFixed(2)},indicator:a.criteria.map(c=>({name:c.label,min:0,max:100})),radius:'58%',axisName:{width:120,overflow:'truncate'}},series:[{type:'radar',data:[{name:'% acuerdo sustantivo',value:a.criteria.map(c=>c.percentage)}]}]};
@@ -51,9 +56,9 @@ if(typeof window!=='undefined')window.ReportCharts=(main,content,report)=>{
   exports.push({element,chart,title:(saved.display_title||`${c.row_label} × ${c.column_label}`)+' · '+ReportChartOptions.labels[style],note:`Conteos observados. Pares: ${c.table.n}; excluidos: ${c.excluded_pairs}; total: ${c.total_submissions}. Chi-cuadrado: ${c.table.status}. Protocolo: ${c.protocol}. Huella del cruce: ${saved.result_hash}. Bases y diagnóstico en la tabla del reporte.`});
  });
  main.querySelectorAll('[data-report-advanced]').forEach(element=>{
-  const a=content.advanced_charts[Number(element.dataset.reportAdvanced)],chart=echarts.init(element);chart.setOption(ReportChartOptions.advanced(a));charts.push(chart);
-  const bases=a.type==='radar'?a.criteria.map(c=>c.label+': acuerdo '+c.numerator+'/'+c.base+'; No sabe '+c.no_sabe).join('; '):'Pares con valor: '+a.n+'; excluidos: '+a.excluded;
-  exports.push({element,chart,title:a.title,note:a.method+' '+bases});
+  const a=content.advanced_charts[Number(element.dataset.reportAdvanced)],chart=echarts.init(element);chart.setOption(ReportChartOptions.advanced(a,element.dataset.tabulationMetric));charts.push(chart);
+  const bases=a.type==='tabulation'?'Envíos con categorías válidas: '+a.eligible_submissions+'; excluidos: '+a.excluded_submissions+'; menciones: '+a.assignments:a.type==='radar'?a.criteria.map(c=>c.label+': acuerdo '+c.numerator+'/'+c.base+'; No sabe '+c.no_sabe).join('; '):'Pares con valor: '+a.n+'; excluidos: '+a.excluded;
+  exports.push({element,chart,title:a.title+(a.type==='tabulation'?' · '+(element.dataset.tabulationMetric==='mean'?'Media por combinación':'Frecuencia de envíos'):''),note:a.method+' '+bases});
  });
  if(report&&window.ReportDownloads)window.ReportDownloads.attach(main,report,exports);
  const resize=()=>charts.forEach(c=>c.resize());window.addEventListener('resize',resize);

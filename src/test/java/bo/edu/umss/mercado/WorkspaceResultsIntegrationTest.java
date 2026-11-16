@@ -48,6 +48,29 @@ class WorkspaceResultsIntegrationTest {
     @Autowired TextDictionaryService dictionaries;
     @org.springframework.test.context.bean.override.mockito.MockitoBean WikidataTerms wikidataRemote;
     @Autowired ReportPresentationTemplates presentations;
+    @Test @SuppressWarnings("unchecked") void multivariableTabulationIsPreparedVerifiedFrozenAndExported()throws Exception{
+        String v=publish();response(v,"SI",2);response(v,"NO_SABE",8);
+        String analysis=results.materialize(results.load(slug(v),List.of(v),"","",ACTOR),ACTOR);
+        var defaults=ReportCustomization.defaults(analyses.get(analysis),List.of());
+        var settings=List.of(new ReportCustomization.Advanced("tabulation",List.of("q1","q2","duracion"),"Tabulación sintética <segura>","Comentario <sin HTML>",true));
+        var config=new ReportCustomization.Configuration(analysis,defaults.title(),"",true,true,true,"",defaults.questions(),List.of(),List.of(),settings,true,true);
+        String body=CanonicalJson.json(config),endpoint="/admin/reportes/personalizar/preparar";
+        var prepared=json(mvc.perform(post(endpoint).with(csrf()).contentType("application/json").content(body)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var source=(Map<String,Object>)prepared.get("tabulationSource");var sourceBody=new LinkedHashMap<>(source);sourceBody.remove("hash");assertThat(source.get("hash")).isEqualTo(CanonicalJson.hash(sourceBody));
+        assertThat(source.get("sourceHash")).isEqualTo(analyses.get(analysis).get("source_hash"));assertThat(CanonicalJson.json(source)).doesNotContain("contacto-privado@example.test","submission_id","results-admin");
+        var local=MultivariableTabulation.calculate(source,List.of("q1","q2","duracion"));assertThat(local).containsEntry("mean",5.0).containsEntry("numeric_n",2);
+        var preview=json(mvc.perform(post("/admin/reportes/personalizar/vista-previa").with(csrf()).contentType("application/json").content(body)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(preview.get("html").toString()).contains("Tabulación sintética &lt;segura&gt;","Comentario &lt;sin HTML&gt;","Frecuencia de envíos","Base numérica","Frecuencia observada","data-tabulation-metric=\"mean\"");
+        var content=(Map<String,Object>)preview.get("content");var remote=((List<Map<String,Object>>)content.get("advanced_charts")).getFirst();var compared=new LinkedHashMap<>(remote);compared.keySet().retainAll(local.keySet());assertThat(CanonicalJson.hash(compared)).isEqualTo(CanonicalJson.hash(local));
+        assertThatThrownBy(()->reports.generateCustomized(config,"alterada",ACTOR)).isInstanceOf(ResponseStatusException.class);
+        String reportId=reports.generateCustomized(config,preview.get("hash").toString(),ACTOR);var report=reports.get(reportId);
+        response(v,"SI",50);assertThat(reports.get(reportId)).isEqualTo(report);
+        assertThat(ReportExport.rows(report).stream().anyMatch(row->row.stream().anyMatch(value->value.toString().contains("eligible_submissions")))).isTrue();
+        try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(ReportWordExport.docx(report)))){String document="";for(java.util.zip.ZipEntry e;(e=zip.getNextEntry())!=null;)if(e.getName().equals("word/document.xml"))document=new String(zip.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);assertThat(document).contains("Tabulación sintética","% envíos válidos","Base numérica","Media general");}
+        var invalid=new ReportCustomization.Configuration(analysis,defaults.title(),"",true,true,true,"",defaults.questions(),List.of(),List.of(),List.of(new ReportCustomization.Advanced("tabulation",List.of("q1","contacto"),"Inválido","",true)),true,true);
+        mvc.perform(post(endpoint).with(csrf()).contentType("application/json").content(CanonicalJson.json(invalid))).andExpect(status().isBadRequest());
+        var dir=java.nio.file.Path.of(".codex-tmp/tabulation-browser");java.nio.file.Files.createDirectories(dir);java.nio.file.Files.writeString(dir.resolve("preview.json"),CanonicalJson.json(preview));
+    }
     @Test void aLocallyCalculatedPairCanBeVerifiedAndRegisteredWithoutDuplicates() throws Exception {
         String v=publish();response(v,"SI",2);response(v,"NO_SABE",8);
         String analysis=results.materialize(results.load(slug(v),List.of(v),"","",ACTOR),ACTOR);
@@ -108,6 +131,8 @@ class WorkspaceResultsIntegrationTest {
         java.nio.file.Files.writeString(dir.resolve("package.json"),prepared);
         java.nio.file.Files.writeString(dir.resolve("editor.html"),mvc.perform(get("/admin/reportes/nuevo").param("analysisId",analysis)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
         java.nio.file.Files.writeString(dir.resolve("preview.json"),mvc.perform(post("/admin/reportes/personalizar/vista-previa").with(csrf()).contentType("application/json").content(body)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var tabConfig=new ReportCustomization.Configuration(analysis,config.title(),config.introduction(),true,true,true,"",config.questions(),List.of(),List.of(),List.of(new ReportCustomization.Advanced("tabulation",List.of("q2","q1","duracion"),"Tabulación ficticia","",true)),true,true);
+        java.nio.file.Files.writeString(dir.resolve("tabulation-preview.json"),mvc.perform(post("/admin/reportes/personalizar/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(tabConfig))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
         var pair=new ReportCrossComposer.Pair(analysis,"q1","q2",List.of("table","heat"),true,true);
         String crossPreview=mvc.perform(post("/admin/reportes/personalizar/cruces/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(pair))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         java.nio.file.Files.writeString(dir.resolve("cross-preview.json"),crossPreview);

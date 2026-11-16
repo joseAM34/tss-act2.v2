@@ -1,5 +1,9 @@
 # Decisiones del proyecto
 
+## 2026-11-16 — Tabulación multivariable en personalización
+
+El usuario autorizó tabulaciones descriptivas de dos a cuatro variables en total, incluyendo como máximo una magnitud numérica opcional, categorías simples/múltiples y un límite de 2500 combinaciones teóricas. Tienen acceso propio en Personalizar → Tabulaciones cruzadas, con controles a la izquierda, vista previa a la derecha y cálculo local sobre la captura descargada y recálculo/verificación del servidor al registrar. Se conservan ceros, estados, bases explícitas y estratos por origen; la media general cuenta envíos únicos, sin duplicar selecciones múltiples. La definición se respalda y puede reutilizarse como plantilla. La nueva inferencia chi-cuadrado multivariable queda para un incremento posterior; se conserva la inferencia bivariada existente. Alcance y verificación: [TABULACION_MULTIVARIABLE.md](TABULACION_MULTIVARIABLE.md).
+
 ## 2026-11-16 — Trabajo local y comprobación de cambios
 
 El usuario autorizó evolucionar a trabajo offline cifrado, cálculos locales versionados,

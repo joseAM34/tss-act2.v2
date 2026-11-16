@@ -126,12 +126,12 @@ public class ReportController {
                                     HttpServletResponse response,jakarta.servlet.http.HttpServletRequest request) {
         response.setHeader("Cache-Control","no-store");
         if(configuration==null)throw new IllegalArgumentException("Configuración vacía.");
-        var source=reports.advancedData(configuration.analysisId());
+        var source=reports.advancedData(configuration.analysisId(),!metadataOnly);
         if(metadataOnly)return source;
         var expanded=bo.edu.umss.mercado.reporting.ReportLocalPreparation.expand(configuration,(Map<String,Object>)source.get("result"));
         var content=reports.preview(expanded,actor.getName());
         var context=webContext(request,response,Map.of("content",content,"report",Map.of("created_at","Preparación local","actor",actor.getName())));
-        return Map.of("configuration",expanded,"content",content,"advancedOptions",source.get("options"),"sourceHash",CanonicalJson.hash(content),"crossSource",composer.localSource(configuration.analysisId()),
+        return Map.of("configuration",expanded,"content",content,"advancedOptions",source.get("options"),"sourceHash",CanonicalJson.hash(content),"crossSource",composer.localSource(configuration.analysisId()),"tabulationSource",source.get("tabulationSource"),
                 "html",templates.process("fragments/report-document",Set.of("documentContent"),context));
     }
     @PostMapping("/personalizar/vista-previa") @ResponseBody

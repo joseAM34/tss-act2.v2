@@ -25,7 +25,8 @@
   function clearRenderedPreviews(){for(const entry of renderedPreviews.values()){entry.dispose();entry.nodes.forEach(n=>n.remove());}renderedPreviews.clear();}
   // Bounded, page-memory cache. Never persisted to storage or trusted for generation.
   const previewCache=new Map();
-  const offlineEngine=window.ReportOffline.createEngine();let localCrossSource=null,localCompatibilityGeneration=0;
+  const offlineEngine=window.ReportOffline.createEngine();let localCrossSource=null,localCompatibilityGeneration=0,localTabulationSource=null,tabulationEditor;
+  const tabulationResults=new Map();
   const preparation=window.ReportLocal.createReportPreparation({
     usable:()=>document.visibilityState==='visible'&&navigator.onLine,
     download:async(configuration,signal)=>{const packet=await post('/admin/reportes/personalizar/preparar',configuration,signal,bytes=>{
@@ -33,6 +34,10 @@
     });
       if(packet.crossSource?.analysisId!==config.analysisId||packet.crossSource.sourceHash!==packet.content.analysis.source_hash)throw Error('La fuente de cálculo no corresponde a la captura.');
       await offlineEngine.source(packet.crossSource);localCrossSource=packet.crossSource;
+      if(packet.tabulationSource){
+        if(packet.tabulationSource.analysisId!==config.analysisId||packet.tabulationSource.sourceHash!==packet.content.analysis.source_hash)throw Error('La fuente de tabulación no corresponde a la captura.');
+        await offlineEngine.tabulationSource(packet.tabulationSource);localTabulationSource=packet.tabulationSource;tabulationResults.clear();tabulationEditor?.options();
+      }
       updateReportMetadata(packet.content.display_result,packet.advancedOptions);
       compatibilityController?.abort();compatibilityController=null;compatibilityKey='';compatibilityCache.clear();localCompatibilityGeneration++;
       const ids=new Set(localCrossSource.dictionary.map(q=>q.id));
@@ -72,7 +77,7 @@
   async function reconnectEditor(){if(await editorSession.reconnect()){expectedHash='';compatibilityCache.clear();preparation.resume();refresh();if(screen==='cruce-nuevo'){renderCandidates();if(pair.length===2)previewPair();}}}
   $('report-session-reconnect').addEventListener('click',reconnectEditor);
   const hasCrossPreview=id=>latest?.catalog?.crosses?.some(c=>c.id===id);
-  const workingPacket=()=>window.ReportOffline.packetWithCrosses(preparation.packet(),bootstrap.crosses,config);
+  const workingPacket=()=>MultivariableTabulation.packet(window.ReportOffline.packetWithCrosses(preparation.packet(),bootstrap.crosses,config),tabulationResults,config);
   async function restoreLocalCrosses(){
     try{
       for(const item of recovered.value?.ui?.localCrosses||[]){
@@ -184,10 +189,11 @@
   function renderAdvancedList(){
     const container=$('advanced-list');container.replaceChildren();
     config.advanced.forEach((item,index)=>{
+      if(item.type==='tabulation')return;
       const row=node('div');row.className='custom-choice';const label=node('label'),check=node('input');check.type='checkbox';check.checked=item.included;check.setAttribute('aria-label','Incluir '+item.title);check.addEventListener('change',()=>{item.included=check.checked;invalidate();});label.append(check,node('span','Incluir'));
       const button=node('button',item.title);button.type='button';button.dataset.advanced=String(index);button.setAttribute('aria-pressed',String(index===advancedIndex));button.addEventListener('click',()=>{advancedIndex=advancedIndex===index?null:index;renderAdvancedList();render();});row.append(label,button);
       container.append(row);
-    });if(!config.advanced.length)container.append(node('p','No hay gráficos avanzados añadidos.'));
+    });if(!config.advanced.some(a=>a.type!=='tabulation'))container.append(node('p','No hay gráficos avanzados añadidos.'));
   }
   function addAdvanced(type,ids,title){
     const key=type+':'+ids.join('|');let index=config.advanced.findIndex(item=>advancedKey(item)===key);
@@ -243,12 +249,13 @@
     if(hiddenCrosses.size){const restore=node('button','Volver a mostrar comparaciones quitadas ('+hiddenCrosses.size+')');restore.type='button';restore.className='restore-report-cross';restore.addEventListener('click',()=>{hiddenCrosses.clear();renderCrossList();render();});container.append(restore);}
   };
   list($('custom-questions'),questions(),false);renderCrossList();
+  tabulationEditor=window.createReportTabulationEditor({config,engine:offlineEngine,source:()=>localTabulationSource,results:tabulationResults,changed:()=>{advancedIndex=null;invalidate();},prepare:()=>prepareReport(true),draft:recovered.value?.ui?.tabulation});
   function saveDraft(){
     if(localFinished)return;localDirty=true;
     const knownCrosses=new Set(bootstrap.crosses.map(c=>c.id));
     const definitions=new Map((recovered.value?.ui?.localCrosses||[]).filter(c=>knownCrosses.has(c.id)).map(c=>[c.id,c]));
     for(const c of bootstrap.crosses.filter(c=>c.local))definitions.set(c.id,{id:c.id,row:c.localPair.row,column:c.localPair.column});
-    const result=draftStore.save(config,{localCrosses:[...definitions.values()],templateName:$('presentation-template-name').value,saveTemplate:$('save-presentation-template').checked,hiddenCrosses:[...hiddenCrosses],crossLabels:bootstrap.crosses.filter(c=>c.id.startsWith('local-')||config.crossIds.includes(c.id)).map(c=>({id:c.id,row:c.result.row_label,column:c.result.column_label})),pair:[...pair],pairRepresentations:[...pairRepresentations],pairTitle:$('new-cross-title').value,pairComment:$('new-cross-comment').value});
+    const result=draftStore.save(config,{tabulation:tabulationEditor?.draft(),localCrosses:[...definitions.values()],templateName:$('presentation-template-name').value,saveTemplate:$('save-presentation-template').checked,hiddenCrosses:[...hiddenCrosses],crossLabels:bootstrap.crosses.filter(c=>c.id.startsWith('local-')||config.crossIds.includes(c.id)).map(c=>({id:c.id,row:c.result.row_label,column:c.result.column_label})),pair:[...pair],pairRepresentations:[...pairRepresentations],pairTitle:$('new-cross-title').value,pairComment:$('new-cross-comment').value});
     if(result.status==='saved'){
       const url=new URL('/admin/reportes/recuperar',location.origin);url.search=new URLSearchParams({analysisId:config.analysisId,editing:String(editingTemplate),templateId:templateEditor.id||'',templateHash:templateEditor.hash||''});url.hash=location.hash;
       window.history.replaceState(null,'',url);
@@ -276,6 +283,9 @@
   }
   async function refresh(){
     clearTimeout(timer);if(generating||applying||document.visibilityState!=='visible')return;const token=++sequence;controller?.abort();controller=new AbortController();expectedHash='';$('custom-generate').disabled=true;
+    try{await tabulationEditor.ensure();}catch(error){status(error.message,true);return;}
+    if(token!==sequence)return;
+    tabulationEditor.renderList();
     const local=window.ReportLocal.projectReportLocal(workingPacket(),config);
     if(local){latest=local;$('custom-generate').disabled=!navigator.onLine||editorSession.blocked()||editorSession.unavailable();status('Vista local de la captura descargada. La configuración se verificará al generar.');render();return;}
     if(config.crossIds.some(id=>id.startsWith('local-'))){status('Preparando datos para reconstruir las comparaciones pendientes del borrador…');prepareReport();return;}
@@ -411,7 +421,7 @@
     finally{pairSaving=false;renderCandidates();}
   });
   function route(){
-    const next=(location.hash.slice(1)||'reporte');if(!['reporte','personalizar','preguntas','pregunta','cruces','cruce-nuevo','cruce-editar','avanzados','avanzado','presentacion'].includes(next)){location.hash='reporte';return;}
+    const next=(location.hash.slice(1)||'reporte');if(!['reporte','personalizar','preguntas','pregunta','cruces','cruce-nuevo','cruce-editar','avanzados','avanzado','tabulaciones','presentacion'].includes(next)){location.hash='reporte';return;}
     if(next==='preguntas'&&screen!=='pregunta')question=null;if(next==='cruces'&&!['cruces','cruce-editar','cruce-nuevo'].includes(screen))cross=null;
     if(next==='pregunta'&&!question){location.hash='preguntas';return;}
     if(next==='cruce-editar'&&!cross){location.hash='cruces';return;}
@@ -420,7 +430,7 @@
       representationButtons($('new-cross-representations'),pairRepresentations,crossChoices,()=>{saveDraft();pairHash='';pairPreview=null;pairSequence++;pairController?.abort();newDispose?.();newDispose=null;$('new-cross-preview').replaceChildren();renderCandidates();if(pairRepresentations.length)previewPair();else $('new-cross-status').textContent='Activa al menos una representación.';});if(pair.length===2)previewPair();}
     if(next==='avanzados'&&screen!=='avanzado')advancedIndex=null;if(next==='avanzado'&&advancedIndex===null){location.hash='avanzados';return;}
     screen=next;root.querySelectorAll('[data-custom-screen]').forEach(section=>section.hidden=section.dataset.customScreen!==screen);
-    const titles={reporte:'Generar reporte',personalizar:'Personalizar reporte',preguntas:'Preguntas y gráficos',pregunta:'Configurar esta pregunta',cruces:'Comparaciones del reporte','cruce-nuevo':'Crear comparación','cruce-editar':'Editar comparación',avanzados:'Gráficos avanzados',avanzado:'Configurar gráfico avanzado',presentacion:'Presentación y comentarios'};
+    const titles={tabulaciones:'Tabulaciones cruzadas',reporte:'Generar reporte',personalizar:'Personalizar reporte',preguntas:'Preguntas y gráficos',pregunta:'Configurar esta pregunta',cruces:'Comparaciones del reporte','cruce-nuevo':'Crear comparación','cruce-editar':'Editar comparación',avanzados:'Gráficos avanzados',avanzado:'Configurar gráfico avanzado',presentacion:'Presentación y comentarios'};
     $('custom-heading').textContent=screen==='reporte'&&editingTemplate?(templateEditor.id?'Editar plantilla':'Crear plantilla'):titles[screen];$('custom-back').hidden=screen==='reporte';$('custom-back').href=screen==='personalizar'?'#reporte':screen==='pregunta'?'#preguntas':'#personalizar';
     if(screen==='pregunta'){const q=active();$('question-title').value=q.title;$('question-comment').value=q.comment;$('question-original').textContent=bootstrap.result.variables.find(v=>v.question_id===question).label;questionButtons();}
     if(screen==='cruce-editar'){const setting=crossSetting(cross);$('edit-cross-title').value=setting.title;$('edit-cross-comment').value=setting.comment;representationButtons($('edit-cross-representations'),setting.representations,crossChoices,invalidate);if(!hasCrossPreview(cross))refresh();}
@@ -428,6 +438,7 @@
     $('custom-back').textContent=screen.startsWith('cruce-')?'← Comparaciones':screen==='pregunta'?'← Preguntas y gráficos':screen==='personalizar'?'← Volver al reporte':'← Personalizar';
     if(screen==='avanzados')renderAdvancedList();
     if(screen==='avanzado'){const setting=config.advanced[advancedIndex];$('advanced-title').value=setting.title;$('advanced-comment').value=setting.comment;$('custom-back').href='#avanzados';$('custom-back').textContent='← Gráficos avanzados';}
+    if(screen==='tabulaciones')tabulationEditor.show();else tabulationEditor.hide();
     render();$('custom-heading').focus({preventScroll:true});window.scrollTo(0,0);
   }
   $('save-presentation-template').addEventListener('change',()=>{$('presentation-template-name').disabled=!$('save-presentation-template').checked;});
@@ -454,7 +465,11 @@
     try{
       await syncLocalCrosses();hash=expectedHash;
       const serialized=JSON.stringify(config),snapshot=window.ReportDrafts.reportServerConfiguration(config);
-      if(!hash){status('Verificando la revisión exacta antes de registrar…');const verified=await post('/admin/reportes/personalizar/vista-previa',snapshot,AbortSignal.timeout(PREVIEW_TIMEOUT_MS));hash=verified.hash;}
+      if(!hash){status('Verificando la revisión exacta antes de registrar…');const verified=await post('/admin/reportes/personalizar/vista-previa',snapshot,AbortSignal.timeout(PREVIEW_TIMEOUT_MS));
+        for(const setting of config.advanced.filter(a=>a.type==='tabulation'&&a.included)){
+          const key='tabulation:'+setting.questions.join('|'),local=tabulationResults.get(key),remote=verified.content.advanced_charts.find(a=>a.id===key);
+          if(local&&!MultivariableTabulation.equivalent(local,remote))throw Error('La tabulación local no coincide con el servidor. El borrador se conserva y no se registra el reporte.');
+        }hash=verified.hash;}
       if(JSON.stringify(config)!==serialized)throw Error('La configuración cambió durante la verificación. Revisa y vuelve a generar; no se registró esta revisión.');
       if(editingTemplate){const saved=await post('/admin/plantillas-reportes/guardar',{configuration:snapshot,expectedHash:hash,templateId:templateEditor.id||'',templateHash:templateEditor.hash||'',name:$('presentation-template-name').value});localFinished=true;draftStore.clear();location.assign(saved.url);return;}const data=await post(form.action,{configuration:snapshot,expectedHash:hash,saveTemplate:$('save-presentation-template').checked,templateName:$('presentation-template-name').value});localFinished=true;draftStore.clear();location.assign(data.url);}
     catch(error){status(error.message,true);expectedHash='';const local=window.ReportLocal.projectReportLocal(workingPacket(),config);if(local)latest=local;else if(!error.sessionRequired)latest=null;render();$('custom-generate').disabled=!local||!navigator.onLine||editorSession.blocked()||editorSession.unavailable();}

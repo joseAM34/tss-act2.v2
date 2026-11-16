@@ -8,13 +8,14 @@
     worker.onerror=()=>{const error=Error('No se pudo cargar el motor local. Vuelve con conexión para descargarlo.');readyReject(error);for(const p of pending.values())p.reject(error);pending.clear();};
     const call=async(operation,payload)=>{await ready;return new Promise((resolve,reject)=>{const id=++serial;pending.set(id,{resolve,reject});worker.postMessage({id,operation,payload});});};
     const ordered=value=>Array.isArray(value)?value.map(ordered):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,ordered(value[k])])):value;
-    return {ready,async source(source){
+    async function setSource(operation,source){
       const {hash,...body}=source;
       const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(ordered(body))));
       const actual=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
       if(actual!==hash)throw Error('Los datos de cálculo no coinciden con su huella. Vuelve a prepararlos.');
-      return call('source',source);
-    },calculate:pair=>call('calculate',pair),compatibility:pair=>call('compatibility',pair)};
+      return call(operation,source);
+    }
+    return {ready,source:source=>setSource('source',source),tabulationSource:source=>setSource('tabulationSource',source),tabulate:ids=>call('tabulate',ids),calculate:pair=>call('calculate',pair),compatibility:pair=>call('compatibility',pair)};
   }
   function crossHTML(saved,doc=document){
     const r=saved.result,t=r.table,section=doc.createElement('section');section.className='review-card';section.dataset.crossId=saved.id;

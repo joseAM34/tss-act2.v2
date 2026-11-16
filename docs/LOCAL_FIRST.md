@@ -1,5 +1,7 @@
 # Trabajo local y sincronización
 
+La tabulación descriptiva de hasta cuatro variables en Personalizar reporte se detalla en [TABULACION_MULTIVARIABLE.md](TABULACION_MULTIVARIABLE.md): fuente protegida y verificada, cálculo en worker sin nuevas consultas, bases por combinación y verificación al registrar. La definición se respalda; los datos de cálculo continúan en memoria de la pestaña.
+
 ## Acuerdo del usuario — 2026-11-16
 
 Se autoriza evolucionar la aplicación hacia trabajo offline con datos descargados,

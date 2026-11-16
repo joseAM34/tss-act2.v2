@@ -48,6 +48,7 @@ function createReportDraftStore(getStorage, scope, now = Date.now) {
     pairRepresentations: strings(ui.pairRepresentations),
     pairTitle: typeof ui.pairTitle === 'string' ? ui.pairTitle : '',
     pairComment: typeof ui.pairComment === 'string' ? ui.pairComment : '',
+    tabulation: {questions:strings(ui.tabulation?.questions).slice(0,4),title:typeof ui.tabulation?.title==='string'?ui.tabulation.title.slice(0,200):'',comment:typeof ui.tabulation?.comment==='string'?ui.tabulation.comment.slice(0,1000):'',editingKey:typeof ui.tabulation?.editingKey==='string'?ui.tabulation.editingKey:''},
     localCrosses: (Array.isArray(ui.localCrosses)?ui.localCrosses:[]).filter(item=>item&&['id','row','column'].every(key=>typeof item[key]==='string')&&item.id.startsWith('local-')).slice(0,100).map(({id,row,column})=>({id,row,column})),
     crossLabels: (Array.isArray(ui.crossLabels) ? ui.crossLabels : [])
       .filter(item => item && ['id', 'row', 'column'].every(key => typeof item[key] === 'string'))
