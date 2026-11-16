@@ -23,6 +23,31 @@ public class ReportCrossComposer {
     private final GenericCrossService crosses;
     private final JdbcTemplate jdbc;
     public ReportCrossComposer(GenericAnalysisService analyses,GenericCrossService crosses,JdbcTemplate jdbc){this.analyses=analyses;this.crosses=crosses;this.jdbc=jdbc;}
+    @Transactional(readOnly=true)
+    @SuppressWarnings("unchecked")
+    public Map<String,Object> localSource(String analysisId){
+        var analysis=analyses.get(analysisId);
+        var logical=crosses.source((String)analysis.get("preparation_id"));
+        var dictionary=((List<Map<String,Object>>)logical.get("dictionary")).stream()
+                .filter(q->"NOMINAL".equals(q.get("treatment"))&&Set.of("radio","select").contains(q.get("type")))
+                .filter(q->!TextFieldPolicy.sensitive(q.getOrDefault("original_type",q.get("type")),q.get("label")))
+                .map(q->Map.<String,Object>of("id",q.get("question_id"),"label",q.get("label"),"options",q.get("options"))).toList();
+        var rows=new ArrayList<List<Object>>();
+        for(var member:(List<Map<String,Object>>)logical.get("matrix")){
+            var states=(Map<String,Object>)member.get("states");var values=(Map<String,Object>)member.get("values");
+            var row=new ArrayList<Object>();
+            for(var q:dictionary){String id=q.get("id").toString();Object state=states.get(id);
+                row.add(Arrays.asList(state,"CON_VALOR".equals(state)?values.get(id):null));}
+            rows.add(row);
+        }
+        var source=new LinkedHashMap<String,Object>();
+        source.put("protocol","CRUCES_LOCALES_V1");source.put("analysisId",analysisId);
+        source.put("preparationId",analysis.get("preparation_id"));source.put("sourceHash",analysis.get("source_hash"));
+        source.put("totals",bo.edu.umss.mercado.wrangling.GenericPreparationService.TOTAL_RULES.equals(logical.get("rules_version")));
+        source.put("dictionary",dictionary);source.put("rows",rows);
+        source.put("context",Map.of("origin",logical.get("origin"),"mode",logical.get("mode"),"instrument_version",logical.get("instrument_version")));
+        source.put("hash",CanonicalJson.hash(source));return source;
+    }
     @SuppressWarnings("unchecked")
     public List<Map<String,Object>> choices(String analysisId){
         var logical=crosses.source((String)analyses.get(analysisId).get("preparation_id"));

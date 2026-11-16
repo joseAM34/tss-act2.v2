@@ -10,6 +10,7 @@
   <link rel="stylesheet" th:href="@{/css/app.css}">
   <link rel="stylesheet" th:href="@{/css/survey-editor.css}">
   <script defer th:src="@{/js/app.js}"></script>
+  <script defer th:src="@{/js/change-check.js}"></script>
 </head>
 <body>
 <header class="site-header" th:fragment="header(active)">
@@ -30,6 +31,11 @@
     <div><strong>Ingeniería de Sistemas · UMSS</strong><p>Estudio de mercado y perfil profesional</p></div>
     <p class="footer-note">Versión inicial para revisión<br>El acceso a las respuestas está protegido.</p>
     <details class="footer-survey-tools" th:if="${adminPresetTools == true}"><summary>Opciones de encuestas</summary><a th:href="@{/admin/encuestas/predefinidas}">Establecer encuestas predefinidas</a> <a th:href="@{/admin/diccionario}">Alimentar diccionario</a></details>
+    <div th:if="${adminPresetTools == true}" data-change-check th:attr="data-revision-url=@{/admin/sincronizacion/revision},data-revision=${changeRevision}">
+      <button type="button" class="button-text" data-check-now>Verificar cambios</button>
+      <p role="status" aria-live="polite" data-check-status>Sin comprobar cambios.</p>
+      <small data-check-time></small>
+    </div>
   </div>
 </footer>
 <div th:fragment="adminBar" class="admin-bar">

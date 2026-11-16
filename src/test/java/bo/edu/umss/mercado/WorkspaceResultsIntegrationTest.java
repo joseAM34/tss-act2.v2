@@ -48,6 +48,71 @@ class WorkspaceResultsIntegrationTest {
     @Autowired TextDictionaryService dictionaries;
     @org.springframework.test.context.bean.override.mockito.MockitoBean WikidataTerms wikidataRemote;
     @Autowired ReportPresentationTemplates presentations;
+    @Test void aLocallyCalculatedPairCanBeVerifiedAndRegisteredWithoutDuplicates() throws Exception {
+        String v=publish();response(v,"SI",2);response(v,"NO_SABE",8);
+        String analysis=results.materialize(results.load(slug(v),List.of(v),"","",ACTOR),ACTOR);
+        var pair=new ReportCrossComposer.Pair(analysis,"q1","q2",List.of("table","heat"),true,true);
+        var verified=json(mvc.perform(post("/admin/reportes/personalizar/cruces/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(pair))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var request=new ReportCrossComposer.Save(pair,verified.get("hash").toString());
+        String endpoint="/admin/reportes/personalizar/cruces";
+        mvc.perform(post(endpoint).with(csrf()).contentType("application/json").content(CanonicalJson.json(new ReportCrossComposer.Save(pair,"altered")))).andExpect(status().isConflict());
+        var first=json(mvc.perform(post(endpoint).with(csrf()).contentType("application/json").content(CanonicalJson.json(request))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var second=json(mvc.perform(post(endpoint).with(csrf()).contentType("application/json").content(CanonicalJson.json(request))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(second.get("id")).isEqualTo(first.get("id"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_general_cross WHERE preparation_id=?",Long.class,first.get("preparation_id"))).isEqualTo(1);
+        var config=ReportCustomization.defaults(analyses.get(analysis),List.of(first.get("id").toString()));
+        var preview=reports.preview(config,ACTOR);String report=reports.generateCustomized(config,CanonicalJson.hash(preview),ACTOR);assertThat(reports.get(report)).isNotEmpty();
+    }
+    @Test void preparationRejectsOversizeComparisonTitleAndAcceptsBoundedTitle() throws Exception {
+        String v=publish();response(v,"SI",2);response(v,"NO_SABE",8);
+        String analysis=results.materialize(results.load(slug(v),List.of(v),"","",ACTOR),ACTOR);
+        String preparationId=analyses.get(analysis).get("preparation_id").toString();
+        String cross=crosses.create(preparationId,new GenericCrossService.Spec("q1","q2",.05,false,"","",false),ACTOR);
+        var defaults=ReportCustomization.defaults(analyses.get(analysis),List.of(cross));
+        String longTitle="Pregunta extensa de comparación ".repeat(12);
+        var invalid=new ReportCustomization.Configuration(analysis,defaults.title(),"",true,true,true,"",defaults.questions(),List.of(cross),List.of(new ReportCustomization.Cross(cross,longTitle,"",List.of("table","heat"))),List.of(),true,true);
+        mvc.perform(post("/admin/reportes/personalizar/preparar").with(csrf()).contentType("application/json").content(CanonicalJson.json(invalid)))
+                .andExpect(status().isBadRequest()).andExpect(content().string(containsString("Texto de presentación no válido")));
+        var corrected=new ReportCustomization.Configuration(analysis,defaults.title(),"",true,true,true,"",defaults.questions(),List.of(cross),List.of(new ReportCustomization.Cross(cross,longTitle.substring(0,200),"",List.of("table","heat"))),List.of(),true,true);
+        mvc.perform(post("/admin/reportes/personalizar/preparar").with(csrf()).contentType("application/json").content(CanonicalJson.json(corrected)))
+                .andExpect(status().isOk());
+    }
+    @Test void localPreparationIsReadOnlyProtectedAndDoesNotDownloadContactOriginals() throws Exception {
+        String v=publish();response(v,"SI",2);response(v,"NO_SABE",8);
+        String analysis=results.materialize(results.load(slug(v),List.of(v),"","",ACTOR),ACTOR);
+        var defaults=ReportCustomization.defaults(analyses.get(analysis),List.of());
+        var config=new ReportCustomization.Configuration(defaults.analysisId(),defaults.title(),defaults.introduction(),defaults.context(),defaults.tables(),defaults.charts(),defaults.comment(),defaults.questions(),defaults.crossIds(),List.of(),List.of(),true,true);String body=CanonicalJson.json(config);
+        String endpoint="/admin/reportes/personalizar/preparar";
+        mvc.perform(post(endpoint).contentType("application/json").content(body)).andExpect(status().isForbidden());
+        mvc.perform(post(endpoint).with(user("viewer").roles("USER")).with(csrf()).contentType("application/json").content(body)).andExpect(status().isForbidden());
+        long reportCount=jdbc.queryForObject("SELECT COUNT(*) FROM generated_report",Long.class);
+        String revision=jdbc.queryForObject("SELECT revision FROM app_change_revision WHERE id=1",String.class);
+        var prepared=mvc.perform(post(endpoint).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        var data=json(prepared);
+        assertThat(prepared).doesNotContain("contacto-privado@example.test");
+        @SuppressWarnings("unchecked") var source=(Map<String,Object>)data.get("crossSource");
+        assertThat(source.get("protocol")).isEqualTo("CRUCES_LOCALES_V1");
+        @SuppressWarnings("unchecked") var fields=(List<Map<String,Object>>)source.get("dictionary");
+        assertThat(fields.stream().map(q->q.get("id"))).containsExactly("q1","q2");
+        assertThat((List<?>)source.get("rows")).hasSize(2);
+        String sourceHash=source.remove("hash").toString();assertThat(sourceHash).isEqualTo(CanonicalJson.hash(source));source.put("hash",sourceHash);
+        assertThat(CanonicalJson.json(source)).doesNotContain("contacto","response_id","text_content","actor");
+        assertThat(data.get("sourceHash")).isEqualTo(CanonicalJson.hash(data.get("content")));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM generated_report",Long.class)).isEqualTo(reportCount);
+        assertThat(jdbc.queryForObject("SELECT revision FROM app_change_revision WHERE id=1",String.class)).isEqualTo(revision);
+        @SuppressWarnings("unchecked") var settings=(Map<String,Object>)data.get("configuration");
+        assertThat(CanonicalJson.json(settings)).contains("pie","bars","histogram").doesNotContain("text-content");
+        var dir=java.nio.file.Path.of(".codex-tmp/report-local-browser");java.nio.file.Files.createDirectories(dir);
+        java.nio.file.Files.writeString(dir.resolve("package.json"),prepared);
+        java.nio.file.Files.writeString(dir.resolve("editor.html"),mvc.perform(get("/admin/reportes/nuevo").param("analysisId",analysis)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        java.nio.file.Files.writeString(dir.resolve("preview.json"),mvc.perform(post("/admin/reportes/personalizar/vista-previa").with(csrf()).contentType("application/json").content(body)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var pair=new ReportCrossComposer.Pair(analysis,"q1","q2",List.of("table","heat"),true,true);
+        String crossPreview=mvc.perform(post("/admin/reportes/personalizar/cruces/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(pair))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        java.nio.file.Files.writeString(dir.resolve("cross-preview.json"),crossPreview);
+        java.nio.file.Files.writeString(dir.resolve("cross-saved.json"),mvc.perform(post("/admin/reportes/personalizar/cruces").with(csrf()).contentType("application/json").content(CanonicalJson.json(new ReportCrossComposer.Save(pair,json(crossPreview).get("hash").toString())))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+    }
     @Test void freeNumericContextAndProportionsAreVersionedAndReachBothManagers() throws Exception {
         String v=drafts.create("Pesos ficticios","Prueba",ACTOR);drafts.section(v,0,null,"Datos",ACTOR);String section=drafts.get(v).sections().getFirst().id();drafts.question(v,1,section,new Question("peso","Datos","¿Cuánto pesa el producto?","text",false,List.of(),null,null,0,1,"",null,null),true,ACTOR);publications.publish(v,2,ACTOR);
         var values=new LinkedMultiValueMap<String,String>();values.set("consent","SI");values.set("peso","1500 gramos");responses.savePublished(v,UUID.randomUUID().toString(),validator.validate(publications.get(v).content().definition(),values));

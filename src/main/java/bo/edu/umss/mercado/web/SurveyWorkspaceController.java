@@ -47,6 +47,7 @@ public class SurveyWorkspaceController {
         if(!w.legacy() && !w.selected().draft()) model.addAttribute("publication",publications.get(w.selected().id()));
         if(section.equals("respuestas")) model.addAttribute("responses",responses.selected(slug,w.selected().code()));
         if(section.equals("resultados")) {
+            model.addAttribute("resultsOwner",bo.edu.umss.mercado.data.CanonicalJson.hash(actor.getName()));
             model.addAttribute("prepared",workspaces.preparations(w));model.addAttribute("savedAnalyses",workspaces.analyses(w));
             model.addAttribute("resultsMode","total");model.addAttribute("resultCuts",w.legacy()?List.of():results.cuts(slug));
             model.addAttribute("resultsFrom","");model.addAttribute("resultsUntil","");model.addAttribute("selectedVersions",List.of(w.selected().id()));

@@ -2,6 +2,16 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createResultsCoordinator,resultRepresentations}=require('../../main/resources/static/js/workspace-results.js');
 const {textRepresentationAvailability}=require('../../main/resources/static/js/workspace-results.js');
+const {numericDictionaryLabel,responseExportFilename}=require('../../main/resources/static/js/workspace-results.js');
+test('identifica diccionarios cuantificables compartidos con nombre y revisión efectiva',()=>{
+  assert.equal(numericDictionaryLabel({revision:3,definition:{shared_id:'g',shared_name:'Duración',shared_revision:7}}),'Normalización compartida «Duración» · revisión 7');
+  assert.equal(numericDictionaryLabel({revision:3,definition:{}}),'Normalización privada · revisión 3');
+});
+test('descargas protegidas conservan el nombre del servidor sin rutas ni caracteres de control',()=>{
+  assert.equal(responseExportFilename('attachment; filename="encuesta-respuestas.csv"',false),'encuesta-respuestas.csv');
+  assert.equal(responseExportFilename("attachment; filename*=UTF-8''Encuesta%20de%20prueba.xlsx",true),'Encuesta de prueba.xlsx');
+  assert.equal(responseExportFilename('attachment; filename="../privado.csv"',false),'.._privado.csv');
+});
 test('polígono y ojiva se habilitan solo con la distribución numérica preparada',()=>{
   const enabled=v=>resultRepresentations(v).filter(([id])=>['polygon','ogive'].includes(id)).map(([, ,active])=>active);
   assert.deepEqual(enabled({type:'radio'}),[false,false]);assert.deepEqual(enabled({numeric:{n:0},univariate:{intervals:[]}}),[false,false]);assert.deepEqual(enabled({numeric:{n:2},univariate:{intervals:[{count:2}]}}),[true,true]);

@@ -1,0 +1,96 @@
+'use strict';
+// Verificación opcional: node scripts/verify-cross-presentation.cjs [ruta-a-chrome]
+// Solo utiliza casos sintéticos y recursos locales; no necesita credenciales ni base de datos.
+const fs=require('node:fs'),http=require('node:http'),path=require('node:path'),{spawn}=require('node:child_process'),assert=require('node:assert/strict');
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{
+  const base=path.resolve(__dirname,'..'),staticDir=path.join(base,'src/main/resources/static');
+  const chromePath=process.argv[2]||'C:/Program Files/Google/Chrome/Application/chrome.exe';
+  assert(fs.existsSync(chromePath),'No se encontró Chrome. Indica su ruta como primer argumento.');
+  assert.equal(typeof WebSocket,'function','Este verificador necesita Node.js con WebSocket disponible.');
+  const html='<!doctype html><html lang="es"><head><meta charset="utf-8"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/report-customizer.css"><link rel="stylesheet" href="/css/report-presentation.css"><script defer src="/vendor/echarts-6.0.0.min.js"></script><script defer src="/js/offline-statistics.js"></script><script defer src="/js/report-offline.js"></script><script defer src="/js/report-charts.js"></script><script defer src="/js/report-guides.js"></script></head><body><main class="container" data-report-customizer><div id="preview"></div></main><footer class="site-footer"><div class="footer-inner"></div></footer></body></html>';
+  const pageHtml=html.replace('</head>','<link rel="stylesheet" href="/css/survey-editor.css"><script defer src="/js/report-local.js"></script></head>');
+  const server=http.createServer((req,res)=>{
+    const u=new URL(req.url,'http://localhost');
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'self'");
+    if(u.pathname.startsWith('/css/')||u.pathname.startsWith('/js/')||u.pathname.startsWith('/vendor/')){res.setHeader('Content-Type',u.pathname.endsWith('.js')?'application/javascript':'text/css');res.end(fs.readFileSync(path.join(staticDir,u.pathname)));return;}
+    res.setHeader('Content-Type','text/html; charset=utf-8');res.end(pageHtml);
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const profile=path.join(base,'.codex-tmp/cross-presentation-chrome-'+process.pid+'-'+Date.now());
+  fs.mkdirSync(path.dirname(profile),{recursive:true});
+  const chrome=spawn(chromePath,['--headless=new','--no-first-run','--no-default-browser-check','--disable-extensions','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{windowsHide:true,stdio:'ignore'});
+  let ws;
+  try{
+    let port;for(let i=0;i<100;i++){try{port=Number(fs.readFileSync(path.join(profile,'DevToolsActivePort'),'utf8').split('\n')[0]);break;}catch{await delay(100);}}assert(port);
+    const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);await new Promise(r=>ws.addEventListener('open',r,{once:true}));
+    let id=0;const pending=new Map(),errors=[];
+    ws.addEventListener('message',event=>{const m=JSON.parse(event.data);if(m.id){pending.get(m.id)?.(m);pending.delete(m.id);}if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.exception?.description||m.params.exceptionDetails.text);});
+    const call=(method,params={})=>new Promise(resolve=>{const n=++id;pending.set(n,resolve);ws.send(JSON.stringify({id:n,method,params}));});
+    const run=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.result.exceptionDetails)throw Error(JSON.stringify(r.result.exceptionDetails));return r.result.result.value;};
+    const wait=async expression=>{for(let i=0;i<100;i++){if(await run(expression))return;await delay(100);}throw Error('Timeout: '+expression);};
+    await call('Runtime.enable');await call('Page.enable');await call('Emulation.setDeviceMetricsOverride',{width:1200,height:950,deviceScaleFactor:1,mobile:false});
+    await call('Page.navigate',{url:'http://127.0.0.1:'+server.address().port});await wait('!!window.ReportOffline && !!document.querySelector(".report-guide-toggle")');
+    const render=async counts=>run(`(()=>{const counts=${JSON.stringify(counts)},table=OfflineStatistics.contingency(counts,true,false,.05,true),saved={id:'preview',local:true,localPair:{assumeIndependent:true},source_hash:'fixture',report_graphs:['heat'],result:{row_label:'Variable sintética de filas',column_label:'Variable sintética de columnas',row_options:counts.map((_,i)=>({label:'Fila '+(i+1)})),column_options:counts[0].map((_,i)=>({label:'Columna '+(i+1)})),total_submissions:table.n,excluded_pairs:0,origin:'SINTETICO',instrument_version:'Prueba',table}};window.dispose?.();document.getElementById('preview').innerHTML=ReportOffline.crossHTML(saved);window.dispose=ReportCharts(document.getElementById('preview'),{analysis:{result:{variables:[]}},crosses:[saved]});return table;})()`);
+    const result=await render([[70,18,7,11],[15,5,3,9]]);assert.equal(result.status,'EXPLORATORIO');assert.equal(result.df,3);
+    assert.equal(await run("getComputedStyle(document.querySelector('.chi-comparison')).display!=='none'"),true);
+    assert.equal(await run("document.querySelector('.chi-comparison').textContent.includes('χ² crítico')"),true);
+    assert.equal(await run("document.querySelector('.chi-comparison-values').textContent"),'χ² calculado 7.10 < χ² crítico 7.81');
+    assert.equal(await run("getComputedStyle(document.querySelector('.site-calculation-help')).display"),'none');
+    assert.equal(await run("!!(document.querySelector('.chi-comparison').compareDocumentPosition(document.querySelector('.chi-square-details')) & Node.DOCUMENT_POSITION_FOLLOWING)"),true);
+    const conclusion=await run("document.querySelector('.chi-conclusion').textContent");assert(conclusion.includes('exploratoria'));
+    const matrix=caption=>`(()=>{const table=[...document.querySelectorAll('#preview table')].find(t=>t.caption?.textContent===${JSON.stringify(caption)});return table?[...table.tBodies[0].rows].map(r=>[...r.cells].map(c=>c.textContent)):null;})()`;
+    const observed=await run(matrix('Matriz de frecuencias observadas (O)'));
+    assert.deepEqual(observed,[['Fila 1','70','18','7','11','106'],['Fila 2','15','5','3','9','32'],['Total columna','85','23','10','20','138']]);
+    const expected=await run(matrix('Tabla de frecuencias esperadas; no son datos observados'));assert(expected);assert.equal(expected[0].length,6);assert.equal(expected[2][5],'138');
+    const matricesVisible="['Matriz de frecuencias observadas (O)','Tabla de frecuencias esperadas; no son datos observados'].every(caption=>{const table=[...document.querySelectorAll('#preview table')].find(t=>t.caption?.textContent===caption);return table&&table.getClientRects().length>0&&getComputedStyle(table).visibility!=='hidden';})";
+    assert.equal(await run(matricesVisible),true,'Las matrices O/E deben estar visibles con las guías ocultas.');
+    assert(Math.abs(Number(expected[0][1])-result.expected[0][0])<1e-5);
+    assert.equal(await run("document.querySelector('#preview .chi-square-details').textContent.includes('Frecuencias observadas')"),true);
+    assert.equal(await run("[...document.querySelectorAll('#preview h4')].some(n=>n.textContent==='Mapa de calor de frecuencias observadas')"),true);
+    assert.equal(await run("document.querySelector('#preview').textContent.includes('Sin base%')"),false);
+    await run("document.querySelector('.report-guide-toggle').click()");
+    assert.equal(await run("getComputedStyle(document.querySelector('.site-calculation-help')).display"),'block');
+    assert.equal(await run("document.querySelector('.report-guide-toggle').getAttribute('aria-pressed')"),'true');
+    assert.equal(await run("[...document.querySelectorAll('.site-calculation-help')].some(d=>getComputedStyle(d).display!=='none'&&d.querySelector('summary').textContent==='Ver cómo se calcula cada frecuencia esperada')"),true);
+    assert.equal(await run("!![...document.querySelectorAll('#preview caption')].find(c=>c.textContent==='Cálculo de la matriz esperada')"),true);
+    assert.equal(await run("getComputedStyle(document.querySelector('.cross-technical')).display"),'block');
+    assert.equal(await run("document.querySelector('#preview a[href*=\"cruces-generales\"]')===null"),true);
+    await run("[...document.querySelectorAll('.site-calculation-help')].find(d=>d.querySelector('summary').textContent.includes('esperadas')).open=true");
+    assert.equal(await run("[...document.querySelectorAll('.site-calculation-help')].some(d=>d.open&&d.textContent.includes('Eᵢⱼ'))"),true);
+    await run("document.querySelector('.report-guide-toggle').click()");
+    assert.equal(await run("getComputedStyle(document.querySelector('.site-calculation-help')).display"),'none');
+    assert.equal(await run("document.querySelector('.chi-conclusion').textContent"),conclusion);
+    assert.deepEqual(await run(matrix('Matriz de frecuencias observadas (O)')),observed);
+    assert.deepEqual(await run(matrix('Tabla de frecuencias esperadas; no son datos observados')),expected);
+    assert.equal(await run(matricesVisible),true,'Ocultar guías no debe ocultar O/E ni sus márgenes.');
+    const image=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(base,'.codex-tmp/cross-presentation-desktop.png'),Buffer.from(image.result.data,'base64'));
+    await call('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    assert.equal(await run("getComputedStyle(document.querySelector('.chi-comparison')).display!=='none'"),true);
+    assert.equal(await run("document.documentElement.scrollWidth<=innerWidth"),true);
+    await render([[80,0,0],[20,0,0]]);
+    assert.equal(await run("document.querySelector('.chi-comparison').textContent.includes('dos filas y dos columnas')"),true);
+    assert.equal(await run("[...document.querySelectorAll('.chi-comparison caption')].length"),0);
+    assert.deepEqual(await run(matrix('Matriz de frecuencias observadas (O)')),[['Fila 1','80','0','0','80'],['Fila 2','20','0','0','20'],['Total columna','100','0','0','100']]);
+    assert.equal(await run("document.querySelector('#preview').textContent.includes('Sin base%')"),false);
+    await render([[0,0],[0,0]]);
+    assert.deepEqual(await run(matrix('Tabla de frecuencias esperadas; no son datos observados')),[['Fila 1','Sin base','Sin base','0'],['Fila 2','Sin base','Sin base','0'],['Total columna','0','0','0']]);
+    assert.equal(await run("document.querySelectorAll('#preview [data-report-cross]').length"),0);
+    await run("document.querySelector('.report-guide-toggle').click()");assert.equal(await run("getComputedStyle(document.querySelector('.chi-comparison')).display!=='none'"),true);
+    const projection=await run('('+function(){
+      const q1={id:'q1',included:true,title:'Valor',comment:'',representations:['table','columns','histogram','box','line']},q2={id:'q2',included:true,title:'Comentario',comment:'',representations:['table','columns','text-content','text-bars'],sensitiveAcknowledged:true};
+      const advanced={type:'scatter',questions:['q1','q2'],title:'Dispersión',comment:'',included:true};
+      const configuration={analysisId:'a',title:'Reporte',introduction:'Original',comment:'Original',context:true,tables:true,charts:true,questions:[q1,q2],crossIds:['c1','c2'],crossSettings:[],advanced:[advanced],assumeIndependent:true,exploratorySmallCounts:true};
+      const equivalent=kind=>'<details data-report-equivalent-table="'+kind+'" open><summary hidden>Consultar tabla</summary><table><caption>Tabla de frecuencias: Valor</caption><tbody><tr><td>1</td></tr></tbody></table></details>';
+      const html='<div class="report-document"><h1 data-report-title>Reporte</h1><p class="report-cutoff">Recepción: 2020-01-01 a 2020-02-01 · America/La_Paz</p><p>BORRADOR · SINTETICO · versión original</p><p data-report-generation>Preparación local · Por: administrador sintético</p><p data-report-introduction class="report-prose">Original</p><section data-report-section="context"><h2>Contexto y fuentes</h2><p>Estudio y huellas conservados</p></section><section data-report-section="descriptives"><h2>Resultados descriptivos</h2><section data-question-id="q1"><h3>Valor</h3>'+equivalent('variable')+'<div data-report-representation-detail="histogram">Intervalos de histograma</div><div data-report-representation-detail="box">Resumen de caja</div><div data-report-representation-detail="time">Meses</div><div data-report-variable="0" data-representation="columns"></div><div data-report-variable="0" data-representation="histogram"></div></section><section data-question-id="q2"><h3>Comentario</h3>'+equivalent('variable')+'<aside data-report-sensitive-text-notice>Incluidos textos sensibles</aside><section data-report-text-content>Respuesta sintética</section><section data-report-text-counts>Coincidencias sintéticas</section></section><details class="result-strata"><summary>Origen</summary><section><h3>Sintético</h3><div class="table-scroll"><table><caption>Valor · con valor: 1</caption></table></div><div class="table-scroll"><table><caption>Comentario · con valor: 1</caption></table></div></section></details><section data-advanced-id="scatter:q1|q2"><h3>Dispersión</h3><p class="report-prose"></p>'+equivalent('advanced')+'<div data-report-advanced="0"></div></section></section><section data-report-section="crosses"><h2>Cruces seleccionados</h2><section data-cross-id="c1"><h3>Primero</h3></section><section data-cross-id="c2"><h3>Segundo</h3></section></section><section data-report-section="comments"><h2>Comentarios e interpretación</h2><p>Texto administrativo</p><p data-report-comment class="report-prose">Original</p></section></div>';
+      const packet={configuration,html,content:{template:{title:'Reporte'},context:{},display_result:{variables:[{question_id:'q1',label:'Valor'},{question_id:'q2',label:'Comentario',text_content:['Respuesta sintética'],text_counts:{},sensitive_text:true}],strata:[{variables:[{question_id:'q1',label:'Valor'},{question_id:'q2',label:'Comentario'}]}]},display_crosses:[{id:'c1',result:{row_label:'X',column_label:'Y'}},{id:'c2',result:{row_label:'X',column_label:'Z'}}],advanced_charts:[{id:'scatter:q1|q2',type:'scatter',questions:['q1','q2']}]}};
+      const config=JSON.parse(JSON.stringify(configuration));config.title='Nuevo reporte';config.context=false;config.tables=false;config.charts=false;config.introduction='Línea uno\nLínea dos';config.comment='Comentario uno\nComentario dos';config.questions[0].title='Valor renombrado';config.questions[0].representations=['table','columns'];config.questions[1].representations=['table','columns'];config.questions[1].sensitiveAcknowledged=false;config.crossIds=['c2','c1'];
+      const projected=ReportLocal.projectReportLocal(packet,config);const host=document.getElementById('preview');window.dispose?.();host.innerHTML=projected.html;
+      const local2=ReportLocal.projectReportLocal(packet,{...config,questions:[config.questions[0],{...config.questions[1],included:false}],crossIds:[]});const detached=document.createElement('div');detached.innerHTML=local2.html;
+      return {header:host.textContent.includes('2020-01-01 a 2020-02-01')&&host.textContent.includes('BORRADOR')&&host.textContent.includes('Por: administrador'),contextRemoved:!host.querySelector('[data-report-section="context"]'),headings:[...host.querySelectorAll('h2')].map(h=>h.textContent),crossOrder:[...host.querySelectorAll('[data-cross-id]')].map(e=>e.dataset.crossId),intro:host.querySelector('[data-report-introduction]').textContent,whiteSpace:getComputedStyle(host.querySelector('[data-report-comment]')).whiteSpace,renamed:host.querySelector('[data-question-id="q1"] caption').textContent,closed:[...host.querySelectorAll('[data-report-equivalent-table]')].every(d=>!d.open),noAux:!host.querySelector('[data-report-representation-detail]'),noText:!host.querySelector('[data-report-text-content],[data-report-text-counts],[data-report-sensitive-text-notice]')&&projected.content.display_result.variables[1].text_content===undefined&&projected.content.display_result.variables[1].text_counts===undefined,noCharts:!host.querySelector('[data-report-variable],[data-report-advanced]'),advancedBeforeCross:!!(host.querySelector('[data-advanced-id]').compareDocumentPosition(host.querySelector('[data-report-section="crosses"]'))&Node.DOCUMENT_POSITION_FOLLOWING),noCrossMessage:detached.querySelector('[data-report-section="crosses"]').textContent.includes('No se seleccionaron cruces.'),strataFiltered:detached.querySelectorAll('.result-strata > section > div.table-scroll').length===1,packetIntact:packet.content.display_result.variables[1].text_content[0]==='Respuesta sintética'};
+    }.toString()+')()');
+    assert.equal(projection.header,true);assert.equal(projection.contextRemoved,true);assert.deepEqual(projection.headings,['Resultados descriptivos','Cruces seleccionados','Comentarios e interpretación']);assert.deepEqual(projection.crossOrder,['c2','c1']);assert.equal(projection.intro,'Línea uno\nLínea dos');assert.equal(projection.whiteSpace,'pre-wrap');assert.equal(projection.renamed,'Tabla de frecuencias: Valor renombrado');
+    for(const key of ['closed','noAux','noText','noCharts','advancedBeforeCross','noCrossMessage','strataFiltered','packetIntact'])assert.equal(projection[key],true,key);
+    assert.deepEqual(errors,[]);console.log('Chrome OK: matrices/guías y proyección íntegra de contexto, secciones, orden, tablas, textos, títulos, comentarios y estratos.');
+  }finally{ws?.close();chrome.kill();server.closeAllConnections();server.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

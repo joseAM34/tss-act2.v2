@@ -17,6 +17,8 @@ import org.thymeleaf.context.Context;
 
 @Controller @RequestMapping("/admin/espacio/{slug}/resultados")
 public class WorkspaceResultsController {
+    @ModelAttribute("resultsOwner")
+    String resultsOwner(Principal actor){return CanonicalJson.hash(actor.getName());}
     private final WorkspaceResultsService results;
     private final SurveyWorkspaceService spaces;
     private final SurveyPublicationService publications;
@@ -117,7 +119,7 @@ public class WorkspaceResultsController {
     String delete(@PathVariable String slug,@PathVariable String id,@RequestParam String expectedHash,@RequestParam(defaultValue="false") boolean confirm,Principal actor){if(!confirm)throw new IllegalArgumentException("Confirma la eliminación del corte y los productos indicados.");results.deleteCut(slug,id,expectedHash,actor.getName());return "redirect:/admin/espacio/"+slug+"/resultados";}
     @PostMapping("/reporte-total")
     @SuppressWarnings("unchecked")
-    String report(@PathVariable String slug,@RequestParam String version,@RequestParam(defaultValue="") String frameId,@RequestParam(defaultValue="{}") String representations,Principal actor,HttpSession session,HttpServletResponse response){
+    Object report(@PathVariable String slug,@RequestParam String version,@RequestParam(defaultValue="") String frameId,@RequestParam(defaultValue="{}") String representations,Principal actor,HttpSession session,HttpServletResponse response,HttpServletRequest request){
         response.setHeader("Cache-Control","no-store");var f=frameId.isBlank()?frame(slug,version,null,false,"","","",false,actor.getName(),session):cached(slug,frameId,session);
         if(representations.length()>131072)throw new IllegalArgumentException("Demasiadas representaciones.");Map<?,?> prefs;try{prefs=CanonicalJson.read(representations,Map.class);}catch(RuntimeException ex){throw new IllegalArgumentException("Representaciones no válidas.");}if(prefs==null)throw new IllegalArgumentException("Representaciones no válidas.");
         var presentationResult=DescriptiveProfile.enrich(results.presentation(f,actor.getName()),f.logical());
@@ -126,7 +128,9 @@ public class WorkspaceResultsController {
         var candidate=new ReportCustomization.Configuration(f.id(),defaults.title(),"",true,true,true,"",questions,List.of());ReportCustomization.validate(candidate,Map.of("id",f.id(),"result",presentationResult));
         String analysisId=results.materialize(f,actor.getName());var config=new ReportCustomization.Configuration(analysisId,candidate.title(),candidate.introduction(),candidate.context(),candidate.tables(),candidate.charts(),candidate.comment(),candidate.questions(),candidate.crossIds());
         synchronized(session){var previous=session.getAttribute("workspaceReportPreferences");var saved=previous instanceof Map<?,?>?new LinkedHashMap<>((Map<String,ReportCustomization.Configuration>)previous):new LinkedHashMap<String,ReportCustomization.Configuration>();saved.put(analysisId,config);while(saved.size()>12)saved.remove(saved.keySet().iterator().next());session.setAttribute("workspaceReportPreferences",saved);}
-        return "redirect:/admin/reportes/nuevo?analysisId="+analysisId;
+        String url="/admin/reportes/nuevo?analysisId="+analysisId;
+        if(Objects.toString(request.getHeader("Accept"),"").contains("application/json"))return ResponseEntity.ok(Map.of("url",url));
+        return "redirect:"+url;
     }
     @ExceptionHandler({IllegalArgumentException.class,IllegalStateException.class,java.time.DateTimeException.class,ResponseStatusException.class,org.springframework.dao.DataAccessException.class})
     Object error(Exception ex,HttpServletRequest request,HttpServletResponse response,Model model){int status=ex instanceof ResponseStatusException r?r.getStatusCode().value():ex instanceof IllegalStateException||ex instanceof org.springframework.dao.DataAccessException?409:400;String message=ex instanceof ResponseStatusException r?r.getReason():ex instanceof org.springframework.dao.DataAccessException?"No se pudo completar la operación de forma consistente. Los datos se conservan; vuelve a intentar.":ex.getMessage();response.setHeader("Cache-Control","no-store");

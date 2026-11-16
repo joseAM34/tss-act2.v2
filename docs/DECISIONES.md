@@ -1,5 +1,34 @@
 # Decisiones del proyecto
 
+## 2026-11-16 — Trabajo local y comprobación de cambios
+
+El usuario autorizó evolucionar a trabajo offline cifrado, cálculos locales versionados,
+capturas inmutables y sincronización de modificaciones pequeñas en segundo plano.
+El backend conserva permisos, auditoría, recepción definitiva y verificación por revisión.
+La comprobación de novedades se fija en 12 minutos con página visible y conexión, más
+el botón «Verificar cambios» en el footer. No confundir guardado local, sincronización
+y envío confirmado. El primer incremento implementa detección administrativa global
+mediante revisión transaccional y ETag; no implementa todavía el modo offline completo.
+Alcance, siguientes etapas y límites en [LOCAL_FIRST.md](LOCAL_FIRST.md).
+
+El usuario autorizó preparación autónoma al entrar a Crear reporte, descargando lo
+necesario y pausando al salir. Se incorpora paquete temporal en memoria con representaciones
+compatibles, progreso inferior, pausa/reintento y proyección local de las cifras descargadas.
+El cierre/recarga todavía requiere servidor; no se presenta como persistencia offline
+cifrada terminada. Generar conserva verificación y confirmación en backend.
+
+Se añade, por autorización del usuario, aviso de sesión/conexión dentro del editor,
+login en otra pestaña y recuperación explícita del CSRF para la misma cuenta, sin
+recargar ni reenviar guardados automáticamente. Esto preserva el trabajo abierto;
+no equivale a persistencia offline cifrada tras cerrar el navegador.
+
+El usuario autorizó implementar cálculos offline. Se incorpora motor local versionado
+para nuevas comparaciones nominales de selección única sobre la captura descargada,
+sin contactos ni identificadores de envíos. Añadir es una operación de borrador local;
+al generar, el backend verifica y registra mediante sus cálculos y huellas. Se conserva
+la distinción de categorías/faltantes, aplicabilidad, aproximación exploratoria y
+ausencia de aprobación institucional automática. Alcance y evidencia en LOCAL_FIRST.md.
+
 ## 2026-11-04 — Vocabulario de frecuencias del documento de referencia
 
 El usuario solicita utilizar términos que pueda reconocer en el documento. Se unifican frecuencia absoluta (fi), relativa (hi), acumulada (Fi) y porcentaje, con una explicación breve del denominador. Las columnas sobre selecciones se muestran únicamente en selección múltiple. Se conservan valores congelados, bases, estados y contratos de datos. Alcance y verificación: [TERMINOS_TABLAS.md](TERMINOS_TABLAS.md).

@@ -11,7 +11,8 @@
       Object.assign(config,saved);localDirty=true;
       // Sensitive content always requires a fresh acknowledgement after recovery.
       config.questions.forEach(q=>{if(bootstrap.result.variables.find(v=>v.question_id===q.id)?.sensitive_text)q.representations=(q.representations||[]).filter(r=>!r.startsWith('text-'));});
-      for(const item of recovered.value.ui?.crossLabels||[])if(config.crossIds.includes(item.id)&&!bootstrap.crosses.some(c=>c.id===item.id))bootstrap.crosses.push({id:item.id,result:{row_label:item.row,column_label:item.column}});
+      for(const item of recovered.value.ui?.crossLabels||[])if((config.crossIds.includes(item.id)||(recovered.value.ui?.localCrosses||[]).some(c=>c.id===item.id))&&!bootstrap.crosses.some(c=>c.id===item.id))bootstrap.crosses.push({id:item.id,result:{row_label:item.row,column_label:item.column}});
+      for(const item of recovered.value.ui?.localCrosses||[])if(!bootstrap.crosses.some(c=>c.id===item.id))bootstrap.crosses.push({id:item.id,result:{row_label:bootstrap.crossChoices?.find(q=>q.id===item.row)?.label||item.row,column_label:bootstrap.crossChoices?.find(q=>q.id===item.column)?.label||item.column}});
     }else{draftStore.clear();recovered={status:'invalid'};}
   }
   const draftStatus=$('custom-draft-status');
@@ -24,7 +25,84 @@
   function clearRenderedPreviews(){for(const entry of renderedPreviews.values()){entry.dispose();entry.nodes.forEach(n=>n.remove());}renderedPreviews.clear();}
   // Bounded, page-memory cache. Never persisted to storage or trusted for generation.
   const previewCache=new Map();
+  const offlineEngine=window.ReportOffline.createEngine();let localCrossSource=null,localCompatibilityGeneration=0;
+  const preparation=window.ReportLocal.createReportPreparation({
+    usable:()=>document.visibilityState==='visible'&&navigator.onLine,
+    download:async(configuration,signal)=>{const packet=await post('/admin/reportes/personalizar/preparar',configuration,signal,bytes=>{
+      $('report-preparation-status').textContent='Descargando datos del reporte: '+(bytes/1024/1024).toFixed(1)+' MB recibidos…';
+    });
+      if(packet.crossSource?.analysisId!==config.analysisId||packet.crossSource.sourceHash!==packet.content.analysis.source_hash)throw Error('La fuente de cálculo no corresponde a la captura.');
+      await offlineEngine.source(packet.crossSource);localCrossSource=packet.crossSource;
+      updateReportMetadata(packet.content.display_result,packet.advancedOptions);
+      compatibilityController?.abort();compatibilityController=null;compatibilityKey='';compatibilityCache.clear();localCompatibilityGeneration++;
+      const ids=new Set(localCrossSource.dictionary.map(q=>q.id));
+      for(const choice of bootstrap.crossChoices||[])if(choice.eligible&&!ids.has(choice.id)){choice.eligible=false;choice.reason='Campo identificativo excluido de los cálculos locales.';}
+      return packet;
+    },
+    report(state,detail){
+      $('report-preparation-status').closest('.report-preparation-bar').hidden=state==='ready';
+      const messages={paused:'Preparación pausada. Se reanudará al volver con conexión.',downloading:'Descargando representaciones y datos del reporte…',ready:'Datos preparados en esta pestaña: puedes editar títulos, selección y gráficos descargados sin conexión.',error:'No se completó la preparación. Lo ya cargado se conserva; puedes reintentar.'};
+      $('report-preparation-status').textContent=messages[state]+(state==='error'&&detail?' Motivo: '+detail:'');
+      $('report-preparation-retry').disabled=state==='downloading';
+      if(state==='ready')restoreLocalCrosses();
+    }
+  });
+  function prepareReport(force=false){
+    if(!force&&window.ReportLocal.reportLocalCoverage(workingPacket(),config))return;
+    const request=window.ReportLocal.reportPreparationConfiguration(config,bootstrap.crosses||[]);
+    preparation.request(request);
+  }
+  $('report-preparation-retry').addEventListener('click',()=>prepareReport(true));
+  const sessionNotice=$('report-session-notice');
+  const editorSession=window.ReportSession.createReportSession({
+    owner:root.dataset.draftOwner,endpoint:sessionNotice.dataset.sessionUrl,fetcher:(...args)=>fetch(...args),
+    updateToken:token=>{csrf.value=token;},
+    report(state){
+      const messages={required:'La sesión o los permisos necesitan verificarse. Tu trabajo sigue abierto; no recargues esta página.',
+        unavailable:localCrossSource?'Servidor no disponible. Puedes crear comparaciones con los datos descargados. Registrar el reporte requiere reconectar; conserva esta pestaña abierta.':'Servidor no disponible. Puedes continuar con lo ya cargado. Descarga los datos de cálculo al reconectar para crear comparaciones sin conexión; conserva esta pestaña abierta.',
+        checking:'Verificando la sesión sin salir del editor…',
+        different:'Se inició sesión con otra cuenta. Vuelve a la cuenta que abrió este reporte; no se enviaron tus cambios.',
+        restored:'Sesión verificada. Puedes continuar y volver a pulsar Guardar o Generar cuando estés listo.'};
+      sessionNotice.hidden=false;$('report-session-message').textContent=messages[state];
+      $('report-session-login').hidden=!['required','different'].includes(state);
+      $('report-session-reconnect').disabled=state==='checking';
+      if(['required','different','unavailable'].includes(state)){preparation.pause();expectedHash='';$('custom-generate').disabled=true;}
+    }
+  });
+  async function reconnectEditor(){if(await editorSession.reconnect()){expectedHash='';compatibilityCache.clear();preparation.resume();refresh();if(screen==='cruce-nuevo'){renderCandidates();if(pair.length===2)previewPair();}}}
+  $('report-session-reconnect').addEventListener('click',reconnectEditor);
   const hasCrossPreview=id=>latest?.catalog?.crosses?.some(c=>c.id===id);
+  const workingPacket=()=>window.ReportOffline.packetWithCrosses(preparation.packet(),bootstrap.crosses,config);
+  async function restoreLocalCrosses(){
+    try{
+      for(const item of recovered.value?.ui?.localCrosses||[]){
+        if(bootstrap.crosses.some(c=>c.id===item.id&&c.result?.table))continue;
+        const setting=config.crossSettings.find(c=>c.id===item.id);
+        const calculated=await offlineEngine.calculate({analysisId:config.analysisId,row:item.row,column:item.column,representations:setting?.representations||['table','heat'],assumeIndependent:config.assumeIndependent,exploratorySmallCounts:config.exploratorySmallCounts});
+        const index=bootstrap.crosses.findIndex(c=>c.id===item.id);const saved={...calculated,id:item.id};
+        if(index<0)bootstrap.crosses.push(saved);else bootstrap.crosses[index]=saved;
+      }
+      renderCrossList();refresh();if(screen==='cruce-nuevo'){renderCandidates();if(pair.length===2)previewPair();}
+    }catch(error){$('report-preparation-status').closest('.report-preparation-bar').hidden=false;$('report-preparation-status').textContent='No se pudo reconstruir una comparación local: '+error.message;}
+  }
+  async function syncLocalCrosses(){
+    for(const id of [...config.crossIds]){
+      const local=bootstrap.crosses.find(c=>c.id===id&&c.local);
+      if(!local){if(id.startsWith('local-'))throw Error('Descarga los datos para reconstruir la comparación pendiente antes de registrar.');continue;}
+      const setting=config.crossSettings.find(c=>c.id===id);
+      const pair={...local.localPair,representations:setting?.representations||['table','heat'],assumeIndependent:config.assumeIndependent,exploratorySmallCounts:config.exploratorySmallCounts};
+      const calculated=await offlineEngine.calculate(pair);
+      status('Verificando comparación calculada en este dispositivo…');
+      const verified=await post('/admin/reportes/personalizar/cruces/vista-previa',pair,AbortSignal.timeout(PREVIEW_TIMEOUT_MS));
+      if(verified.cross.source_hash!==calculated.source_hash||!OfflineStatistics.equivalent(calculated.result.table,verified.cross.result.table)||calculated.result.excluded_pairs!==verified.cross.result.excluded_pairs)
+        throw Error('El cálculo local no coincide con el servidor. Se conserva el borrador y no se registra este cruce.');
+      const saved={...await post('/admin/reportes/personalizar/cruces',{pair,expectedHash:verified.hash}),localVerified:true};
+      bootstrap.crosses=bootstrap.crosses.filter(c=>c.id!==id&&c.id!==saved.id);bootstrap.crosses.push(saved);
+      config.crossIds=[...new Set(config.crossIds.map(value=>value===id?saved.id:value))];
+      config.crossSettings=[...new Map(config.crossSettings.map(c=>{const setting=c.id===id?{...c,id:saved.id}:c;return [setting.id,setting];})).values()];
+      if(cross===id)cross=saved.id;expectedHash='';saveDraft();
+    }
+  }
 
   config.crossSettings=config.crossSettings||[];config.advanced=config.advanced||[];
   config.questions.forEach(item=>item.representations=item.representations||['table','columns']);
@@ -44,9 +122,9 @@
     for(const group of [...new Set(choices.map(item=>item[3]))]){
       const field=node('fieldset');field.append(node('legend',group));const buttons=node('div');buttons.className='representation-buttons';
       choices.filter(item=>item[3]===group).forEach(([id,label,reason])=>{
-        const button=node('button');button.type='button';button.dataset.representation=id;button.disabled=!!reason;button.title=reason||label;button.setAttribute('aria-pressed',String(values.includes(id)));
+        const button=node('button');button.type='button';button.dataset.representation=id;button.disabled=!!reason&&!values.includes(id);button.title=reason?(values.includes(id)?'Esta representación ya no es compatible; pulsa para desmarcarla. '+reason:reason):label;button.setAttribute('aria-pressed',String(values.includes(id)));
         const icon=node('span',icons[id]||icons[id.replace('text-','')]||icons.table);icon.className='representation-icon';icon.setAttribute('aria-hidden','true');button.append(icon,node('span',label));
-        button.addEventListener('click',()=>{const index=values.indexOf(id);if(index<0)values.push(id);else values.splice(index,1);button.setAttribute('aria-pressed',String(values.includes(id)));onChange();});if(reason){const hint=node('span');hint.className='representation-unavailable';hint.title=reason;hint.tabIndex=0;hint.setAttribute('aria-label',label+': '+reason);button.setAttribute('aria-label',label+': '+reason);hint.append(button);buttons.append(hint);}else buttons.append(button);
+        button.addEventListener('click',()=>{const index=values.indexOf(id);if(index<0&&reason)return;if(index<0)values.push(id);else values.splice(index,1);button.disabled=!!reason&&!values.includes(id);button.setAttribute('aria-pressed',String(values.includes(id)));onChange();});if(reason){const hint=node('span');hint.className='representation-unavailable';hint.title=reason;hint.tabIndex=0;hint.setAttribute('aria-label',label+': '+reason);button.setAttribute('aria-label',label+': '+reason);hint.append(button);buttons.append(hint);}else buttons.append(button);
       });field.append(buttons);const unavailable=choices.filter(item=>item[3]===group&&item[2]);
       if(unavailable.length){const details=node('details');details.append(node('summary','¿Por qué hay opciones en gris?'));unavailable.forEach(([,label,reason])=>details.append(node('p',label+': '+reason)));field.append(details);}container.append(field);
     }
@@ -67,7 +145,7 @@
   }
   const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
   const status=(message,error=false)=>{$('custom-status').textContent=message;$('custom-status').dataset.error=String(error);if(error&&message.includes('/admin/diccionario/recuperar')){const link=node('a',' Abrir recuperación del diccionario');link.href='/admin/diccionario/recuperar';link.target='_blank';link.rel='noopener';$('custom-status').append(link);}if($('custom-retry'))$('custom-retry').hidden=!error;};
-  $('custom-retry')?.addEventListener('click',()=>{previewCache.clear();clearRenderedPreviews();refresh();});
+  $('custom-retry')?.addEventListener('click',()=>{preparation.clear();previewCache.clear();clearRenderedPreviews();refresh();});
   const questions=()=>config.questions;
   const active=()=>questions().find(q=>q.id===question);
   const input=(id,value,change,checked=false)=>{const element=$(id);element[checked?'checked':'value']=value;element.addEventListener(checked?'change':'input',()=>{change(element[checked?'checked':'value']);invalidate();});};
@@ -117,12 +195,19 @@
     advancedIndex=index;renderAdvancedList();invalidate();$('advanced-status').textContent='Gráfico añadido a la configuración. Revisa su vista previa y sus bases.';
   }
   const advancedOptions=bootstrap.advancedOptions||{numeric:[],radar:[]};
-  for(const id of ['scatter-x','scatter-y'])advancedOptions.numeric.forEach(item=>{const option=node('option',item.label+' ('+item.unit+')');option.value=item.id;$(id).append(option);});
-  if(advancedOptions.numeric.length>1)$('scatter-y').selectedIndex=1;
-  $('add-scatter').disabled=advancedOptions.numeric.length<2;
+  function updateReportMetadata(result,options){
+    for(const v of result?.variables||[]){const original=bootstrap.result.variables.find(q=>q.question_id===v.question_id);if(!original)continue;for(const key of ['numeric','converted','quality','univariate','advanced','unit','pending','method','text_counts','text_available','sensitive_text']){if(v[key]===undefined)delete original[key];else original[key]=v[key];}}
+    if(options){Object.assign(advancedOptions,options);renderAdvancedOptions();}
+    if(screen==='pregunta')questionButtons();
+  }
+  function renderAdvancedOptions(){
+    for(const id of ['scatter-x','scatter-y']){const selected=$(id).value;$(id).replaceChildren();advancedOptions.numeric.forEach(item=>{const option=node('option',item.label+' ('+item.unit+')');option.value=item.id;$(id).append(option);});if(advancedOptions.numeric.some(item=>item.id===selected))$(id).value=selected;else if(id==='scatter-y'&&advancedOptions.numeric.length>1)$(id).selectedIndex=1;}
+    $('add-scatter').disabled=advancedOptions.numeric.length<2;$('radar-options').replaceChildren();
+    advancedOptions.radar.forEach(item=>{const button=node('button',item.title);button.type='button';button.className='button button-outline';button.addEventListener('click',()=>addAdvanced('radar',item.questions,item.title));$('radar-options').append(button);});
+    if(!advancedOptions.radar.length)$('radar-options').append(node('p','No hay paneles compatibles de cinco criterios de empleadores con su escala original en este conjunto.'));
+  }
+  renderAdvancedOptions();
   $('add-scatter').addEventListener('click',()=>{const x=$('scatter-x').value,y=$('scatter-y').value;if(!x||!y||x===y){$('advanced-status').textContent='Selecciona dos magnitudes distintas.';return;}addAdvanced('scatter',[x,y],advancedOptions.numeric.find(item=>item.id===x).label+' × '+advancedOptions.numeric.find(item=>item.id===y).label);});
-  advancedOptions.radar.forEach(item=>{const button=node('button',item.title);button.type='button';button.className='button button-outline';button.addEventListener('click',()=>addAdvanced('radar',item.questions,item.title));$('radar-options').append(button);});
-  if(!advancedOptions.radar.length)$('radar-options').append(node('p','No hay paneles compatibles de cinco criterios de empleadores con su escala original en este conjunto.'));
   const questionKinds=()=>[...root.querySelectorAll('[data-question-kind]:checked')].map(input=>input.dataset.questionKind);
   const visibleQuestionIds=()=>reportVisibleQuestions(questions(),bootstrap.result.variables,questionKinds());
   function applyQuestionFilters(){
@@ -160,7 +245,10 @@
   list($('custom-questions'),questions(),false);renderCrossList();
   function saveDraft(){
     if(localFinished)return;localDirty=true;
-    const result=draftStore.save(config,{templateName:$('presentation-template-name').value,saveTemplate:$('save-presentation-template').checked,hiddenCrosses:[...hiddenCrosses],crossLabels:bootstrap.crosses.filter(c=>config.crossIds.includes(c.id)).map(c=>({id:c.id,row:c.result.row_label,column:c.result.column_label})),pair:[...pair],pairRepresentations:[...pairRepresentations],pairTitle:$('new-cross-title').value,pairComment:$('new-cross-comment').value});
+    const knownCrosses=new Set(bootstrap.crosses.map(c=>c.id));
+    const definitions=new Map((recovered.value?.ui?.localCrosses||[]).filter(c=>knownCrosses.has(c.id)).map(c=>[c.id,c]));
+    for(const c of bootstrap.crosses.filter(c=>c.local))definitions.set(c.id,{id:c.id,row:c.localPair.row,column:c.localPair.column});
+    const result=draftStore.save(config,{localCrosses:[...definitions.values()],templateName:$('presentation-template-name').value,saveTemplate:$('save-presentation-template').checked,hiddenCrosses:[...hiddenCrosses],crossLabels:bootstrap.crosses.filter(c=>c.id.startsWith('local-')||config.crossIds.includes(c.id)).map(c=>({id:c.id,row:c.result.row_label,column:c.result.column_label})),pair:[...pair],pairRepresentations:[...pairRepresentations],pairTitle:$('new-cross-title').value,pairComment:$('new-cross-comment').value});
     if(result.status==='saved'){
       const url=new URL('/admin/reportes/recuperar',location.origin);url.search=new URLSearchParams({analysisId:config.analysisId,editing:String(editingTemplate),templateId:templateEditor.id||'',templateHash:templateEditor.hash||''});url.hash=location.hash;
       window.history.replaceState(null,'',url);
@@ -168,21 +256,39 @@
     draftStatus.textContent=result.status==='saved'?'Cambios respaldados en este navegador · '+new Date(result.updatedAt).toLocaleTimeString('es-BO'):result.status==='conflict'?'Otra pestaña cambió la copia local. Esta pestaña conserva tus cambios en memoria; evita cerrarla hasta guardar.':'No se pudo guardar la copia local. Evita cerrar esta página hasta guardar en el servidor.';
   }
   function invalidate(){saveDraft();expectedHash='';$('custom-generate').disabled=true;sequence++;controller?.abort();status('Actualizando vista previa…');clearTimeout(timer);timer=setTimeout(refresh,250);}
-  async function post(url,body,signal){
-    const response=await fetch(url,{method:'POST',credentials:'same-origin',cache:'no-store',signal,headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf.value,Accept:'application/json'},body:JSON.stringify(body)});
+  async function post(url,body,signal,progress){
+    const sessionError=()=>Object.assign(Error('Verifica la sesión desde el aviso. Tu trabajo permanece abierto y no se confirmó el guardado.'),{sessionRequired:true});
+    const connectionError=()=>Object.assign(Error('Servidor no disponible. Esta operación necesita conexión con Spring Boot; vuelve a iniciarlo y pulsa «Verificar sesión y continuar». Tus elecciones se conservan.'),{connectionUnavailable:true});
+    if(editorSession.blocked())throw sessionError();
+    if(editorSession.unavailable())throw connectionError();
+    let response;
+    try{response=await fetch(url,{method:'POST',credentials:'same-origin',cache:'no-store',signal,headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf.value,Accept:'application/json'},body:JSON.stringify(body)});}
+    catch(error){if(error.name==='AbortError')throw error;editorSession.markUnavailable();throw connectionError();}
+    if(response.status===401||response.status===403||response.redirected){editorSession.require();throw sessionError();}
+    if(response.status>=500){editorSession.markUnavailable();throw connectionError();}
     if(response.redirected||!response.headers.get('Content-Type')?.includes('application/json'))throw Error('La sesión expiró o la respuesta no se pudo verificar. Inicia sesión o vuelve a intentar.');
-    const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(data.message||'No se pudo verificar la vista previa. Revisa la configuración y la sesión.');return data;
+    let data;
+    if(progress&&response.ok&&response.body){
+      const reader=response.body.getReader(),decoder=new TextDecoder();let text='',bytes=0;
+      try{while(true){const chunk=await reader.read();if(chunk.done)break;bytes+=chunk.value.byteLength;if(bytes>24*1024*1024){await reader.cancel();throw Error('El paquete supera el límite local de 24 MB. Puedes seguir usando la vista con conexión.');}text+=decoder.decode(chunk.value,{stream:true});progress(bytes);}text+=decoder.decode();data=JSON.parse(text);}finally{reader.releaseLock();}
+    }else data=await response.json().catch(()=>({}));
+    if(!response.ok)throw Object.assign(Error(data.message||'No se pudo verificar la vista previa. Revisa la configuración y la sesión.'),{status:response.status});return data;
   }
   async function refresh(){
-    clearTimeout(timer);if(generating||applying)return;const token=++sequence;controller?.abort();controller=new AbortController();expectedHash='';$('custom-generate').disabled=true;
+    clearTimeout(timer);if(generating||applying||document.visibilityState!=='visible')return;const token=++sequence;controller?.abort();controller=new AbortController();expectedHash='';$('custom-generate').disabled=true;
+    const local=window.ReportLocal.projectReportLocal(workingPacket(),config);
+    if(local){latest=local;$('custom-generate').disabled=!navigator.onLine||editorSession.blocked()||editorSession.unavailable();status('Vista local de la captura descargada. La configuración se verificará al generar.');render();return;}
+    if(config.crossIds.some(id=>id.startsWith('local-'))){status('Preparando datos para reconstruir las comparaciones pendientes del borrador…');prepareReport();return;}
+    if(!navigator.onLine){latest=null;status('Esta combinación necesita datos que todavía no se descargaron. Tu personalización se conserva; vuelve con conexión para prepararla.',true);render();return;}
+    preparation.pause();
     status('Preparando la vista previa. Puede tardar hasta 90 segundos…');
     const requestController=controller,timeout=setTimeout(()=>requestController.abort(),PREVIEW_TIMEOUT_MS);
     try{
       const key=JSON.stringify([config,cross]);
-      const data=previewCache.get(key)||await post('/admin/reportes/personalizar/vista-previa'+(cross?'?focusCross='+encodeURIComponent(cross):''),config,controller.signal);
+      const data=previewCache.get(key)||await post('/admin/reportes/personalizar/vista-previa'+(cross?'?focusCross='+encodeURIComponent(cross):''),window.ReportDrafts.reportServerConfiguration(config),controller.signal);
       if(token===sequence){if(previewCache.size>=6)previewCache.delete(previewCache.keys().next().value);previewCache.set(key,data);}
-      if(token!==sequence)return;latest=data;for(const v of data.catalog?.display_result?.variables||[]){const original=bootstrap.result.variables.find(q=>q.question_id===v.question_id);if(original){if(v.text_counts)original.text_counts=v.text_counts;else delete original.text_counts;}}if(screen==='pregunta')questionButtons();expectedHash=data.hash;$('custom-generate').disabled=false;status('Vista previa verificada con el corte congelado.');render();
-    }catch(error){if(token!==sequence)return;latest=null;expectedHash='';status(error.name==='AbortError'?'La vista previa superó el tiempo de espera. Puedes volver a intentar; se conserva el mismo corte de datos.':error.message,true);render();}
+      if(token!==sequence)return;latest=data;for(const v of data.catalog?.display_result?.variables||[]){const original=bootstrap.result.variables.find(q=>q.question_id===v.question_id);if(original){if(v.text_counts)original.text_counts=v.text_counts;else delete original.text_counts;}}if(screen==='pregunta')questionButtons();expectedHash=data.hash;$('custom-generate').disabled=false;status('Vista previa verificada con el corte congelado.');render();prepareReport();
+    }catch(error){if(token!==sequence)return;if(!error.sessionRequired)latest=null;expectedHash='';status(error.name==='AbortError'?'La vista previa superó el tiempo de espera. Puedes volver a intentar; se conserva el mismo corte de datos.':error.message+(error.sessionRequired&&latest?' La vista mostrada corresponde a la última revisión cargada.':''),true);render();}
     finally{clearTimeout(timeout);}
   }
   function render(){
@@ -221,9 +327,16 @@
   }
   const compatibilityCache=new Map();let compatibilityController,compatibilityKey='';
   function checkCandidatePairs(){
-    if(!pair.length)return;
+    if(!pair.length||document.visibilityState!=='visible')return;
     const key=pair[0]+'|'+!!config.assumeIndependent+'|'+!!config.exploratorySmallCounts;
     if(compatibilityCache.has(key)||compatibilityKey===key)return;
+    if(localCrossSource){
+      compatibilityKey=key;const token=++localCompatibilityGeneration;
+      offlineEngine.compatibility({analysisId:config.analysisId,row:pair[0],assumeIndependent:config.assumeIndependent,exploratorySmallCounts:config.exploratorySmallCounts}).then(choices=>{
+        if(token!==localCompatibilityGeneration)return;compatibilityCache.set(key,new Map(choices.map(c=>[c.id,c])));compatibilityKey='';if(screen==='cruce-nuevo')renderCandidates();
+      }).catch(error=>{if(token!==localCompatibilityGeneration)return;compatibilityKey='';$('new-cross-status').textContent=error.message;});return;
+    }
+    if(!navigator.onLine||editorSession.unavailable()||editorSession.blocked())return;
     compatibilityController?.abort();compatibilityController=new AbortController();compatibilityKey=key;
     const request=compatibilityController;
     post('/admin/reportes/personalizar/cruces/compatibilidad',{analysisId:config.analysisId,row:pair[0],column:'',assumeIndependent:config.assumeIndependent,exploratorySmallCounts:config.exploratorySmallCounts},request.signal).then(result=>{
@@ -261,6 +374,15 @@
     newDispose=window.ReportCharts(container,{analysis:{result:{variables:[]}},crosses:[pairPreview.cross]});
   }
   async function previewPair(){
+    if(localCrossSource&&pair.length===2){
+      const token=++pairSequence;pairController?.abort();pairHash='';$('new-cross-status').textContent='Calculando en este dispositivo…';
+      try{
+        const snapshot=await offlineEngine.calculate({analysisId:config.analysisId,row:pair[0],column:pair[1],representations:[...pairRepresentations],assumeIndependent:config.assumeIndependent,exploratorySmallCounts:config.exploratorySmallCounts});
+        if(token!==pairSequence)return;pairPreview={cross:snapshot,html:window.ReportOffline.crossHTML(snapshot)};pairHash='local';
+        $('new-cross-status').textContent='Calculado sin servidor. Puedes añadirlo al borrador; se verificará al registrar el reporte.';drawNewCross();renderCandidates();
+      }catch(error){if(token===pairSequence){pairHash='';$('new-cross-status').textContent=error.message;renderCandidates();}}return;
+    }
+    if(!navigator.onLine||editorSession.unavailable()||editorSession.blocked()){pairHash='';$('add-report-cross').disabled=true;$('new-cross-status').textContent='Crear una comparación nueva necesita conexión con el servidor. Se conservan tus preguntas seleccionadas; las comparaciones descargadas siguen disponibles.';return;}
     if(pair.length!==2){$('new-cross-status').textContent='Selecciona dos preguntas compatibles.';return;}
     const token=++pairSequence;pairController?.abort();pairController=new AbortController();$('new-cross-status').textContent='Calculando desde el conjunto congelado…';
     const requestController=pairController,timeout=setTimeout(()=>requestController.abort(),PREVIEW_TIMEOUT_MS);
@@ -273,12 +395,15 @@
   for(const id of ['new-cross-title','new-cross-comment'])$(id).addEventListener('input',drawNewCross);
   $('add-report-cross').addEventListener('click',async()=>{
     if(pairSaving||!pairHash||pair.length!==2)return;
-    if(config.crossIds.length>=10){$('new-cross-status').textContent='Ya hay diez comparaciones incluidas. Quita una antes de añadir otra.';return;}
+    const previousLocal=window.ReportDrafts.reportLocalCrossForPair(bootstrap.crosses,pairPreview?.cross);
+    if(config.crossIds.length>=10&&(!previousLocal||!config.crossIds.includes(previousLocal.id))){$('new-cross-status').textContent='Ya hay diez comparaciones incluidas. Quita una antes de añadir otra.';return;}
     pairSaving=true;renderCandidates();const title=$('new-cross-title').value.trim(),comment=$('new-cross-comment').value;
     const representations=[...pairRepresentations],request={pair:{analysisId:config.analysisId,row:pair[0],column:pair[1],representations,assumeIndependent:config.assumeIndependent,exploratorySmallCounts:config.exploratorySmallCounts},expectedHash:pairHash};
     try{
-      const saved=await post('/admin/reportes/personalizar/cruces',request);
-      if(!bootstrap.crosses.some(item=>item.id===saved.id))bootstrap.crosses.unshift(saved);
+      let saved;
+      if(pairPreview?.cross.local){saved={...pairPreview.cross,id:previousLocal?.id||'local-'+crypto.randomUUID()};}
+      else saved=await post('/admin/reportes/personalizar/cruces',request);
+      const existingIndex=bootstrap.crosses.findIndex(item=>item.id===saved.id);if(existingIndex<0)bootstrap.crosses.unshift(saved);else bootstrap.crosses[existingIndex]=saved;
       if(!config.crossIds.includes(saved.id))config.crossIds.push(saved.id);
       config.crossSettings=config.crossSettings.filter(item=>item.id!==saved.id);config.crossSettings.push({id:saved.id,title:title||crossName(saved).slice(0,200),comment,representations});
       hiddenCrosses.delete(saved.id);cross=saved.id;renderCrossList();invalidate();location.hash='cruces';
@@ -311,21 +436,29 @@
     try{
       const data=await post('/admin/reportes/personalizar/plantillas/aplicar',{templateId:$('presentation-template').value,analysisId:config.analysisId});
       for(const item of data.crosses)if(!bootstrap.crosses.some(c=>c.id===item.id))bootstrap.crosses.push(item);
-      Object.assign(config,data.configuration);hiddenCrosses.clear();
+      Object.assign(config,window.ReportDrafts.reportTemplateConfiguration(data.configuration,config));hiddenCrosses.clear();
       config.crossSettings=config.crossSettings||[];config.advanced=config.advanced||[];
       config.questions.forEach(q=>q.representations=q.representations||['table','columns']);
       config.crossSettings.forEach(c=>c.representations=c.representations||['table','heat']);
       for(const [id,key,checked] of [['reportTitle','title',false],['custom-introduction','introduction',false],['custom-comment','comment',false],['custom-context','context',true],['custom-tables','tables',true],['custom-charts','charts',true]])$(id)[checked?'checked':'value']=config[key];
+      $('assume-independent').checked=!!config.assumeIndependent;syncIndependenceButtons();
+      compatibilityController?.abort();compatibilityController=null;compatibilityCache.clear();compatibilityKey='';localCompatibilityGeneration++;pairHash='';pairPreview=null;pairSequence++;pairController?.abort();
       question=null;cross=null;advancedIndex=null;$('custom-questions').replaceChildren();list($('custom-questions'),questions(),false);renderCrossList();renderAdvancedList();applying=false;invalidate();button.disabled=false;$('presentation-template-status').textContent='Plantilla aplicada. Revisa la vista previa antes de generar.';
 
     }catch(error){applying=false;$('presentation-template-status').textContent=error.message;button.disabled=false;refresh();}
   });
   form.addEventListener('submit',async event=>{
-    event.preventDefault();if(generating||applying||!expectedHash||$('custom-generate').disabled||screen!=='reporte')return;
-    generating=true;$('custom-generate').disabled=true;const hash=expectedHash;
-    try{if(editingTemplate){const saved=await post('/admin/plantillas-reportes/guardar',{configuration:config,expectedHash:hash,templateId:templateEditor.id||'',templateHash:templateEditor.hash||'',name:$('presentation-template-name').value});localFinished=true;draftStore.clear();location.assign(saved.url);return;}const data=await post(form.action,{configuration:config,expectedHash:hash,saveTemplate:$('save-presentation-template').checked,templateName:$('presentation-template-name').value});localFinished=true;draftStore.clear();location.assign(data.url);}
-    catch(error){status(error.message,true);expectedHash='';latest=null;render();}
-    finally{generating=false;}
+    event.preventDefault();if(generating||applying||$('custom-generate').disabled||screen!=='reporte')return;
+    if(!navigator.onLine){status('Sin conexión. El reporte todavía no está registrado en el servidor.',true);return;}
+    generating=true;preparation.pause();form.inert=true;root.setAttribute('aria-busy','true');$('custom-generate').disabled=true;let hash=expectedHash;
+    try{
+      await syncLocalCrosses();hash=expectedHash;
+      const serialized=JSON.stringify(config),snapshot=window.ReportDrafts.reportServerConfiguration(config);
+      if(!hash){status('Verificando la revisión exacta antes de registrar…');const verified=await post('/admin/reportes/personalizar/vista-previa',snapshot,AbortSignal.timeout(PREVIEW_TIMEOUT_MS));hash=verified.hash;}
+      if(JSON.stringify(config)!==serialized)throw Error('La configuración cambió durante la verificación. Revisa y vuelve a generar; no se registró esta revisión.');
+      if(editingTemplate){const saved=await post('/admin/plantillas-reportes/guardar',{configuration:snapshot,expectedHash:hash,templateId:templateEditor.id||'',templateHash:templateEditor.hash||'',name:$('presentation-template-name').value});localFinished=true;draftStore.clear();location.assign(saved.url);return;}const data=await post(form.action,{configuration:snapshot,expectedHash:hash,saveTemplate:$('save-presentation-template').checked,templateName:$('presentation-template-name').value});localFinished=true;draftStore.clear();location.assign(data.url);}
+    catch(error){status(error.message,true);expectedHash='';const local=window.ReportLocal.projectReportLocal(workingPacket(),config);if(local)latest=local;else if(!error.sessionRequired)latest=null;render();$('custom-generate').disabled=!local||!navigator.onLine||editorSession.blocked()||editorSession.unavailable();}
+    finally{generating=false;form.inert=false;root.removeAttribute('aria-busy');}
   });
   if(editingTemplate){$('save-presentation-template').checked=true;$('save-presentation-template').closest('label').hidden=true;$('presentation-template-name').disabled=false;$('presentation-template-name').value=templateEditor.name||'';$('custom-generate').textContent=templateEditor.id?'Guardar cambios de plantilla':'Guardar plantilla';}
   if(recovered.status==='restored'){
@@ -337,5 +470,16 @@
     pairRepresentations=ui.pairRepresentations||['table','heat'];$('new-cross-title').value=ui.pairTitle||'';$('new-cross-comment').value=ui.pairComment||'';
   }
   root.addEventListener('input',saveDraft);root.addEventListener('change',saveDraft);
-  window.addEventListener('focus',()=>{if(dictionaryOpened){dictionaryOpened=false;previewCache.clear();clearRenderedPreviews();invalidate();}});window.addEventListener('hashchange',route);window.addEventListener('pagehide',()=>{compatibilityController?.abort();if(localDirty)saveDraft();previewCache.clear();clearRenderedPreviews();controller?.abort();clearTimeout(timer);newDispose?.();pairController?.abort();});route();refresh();
+  window.addEventListener('focus',async()=>{if(dictionaryOpened){dictionaryOpened=false;sequence++;controller?.abort();clearTimeout(timer);preparation.clear();previewCache.clear();clearRenderedPreviews();try{const metadata=await post('/admin/reportes/personalizar/preparar?metadataOnly=true',{analysisId:config.analysisId},AbortSignal.timeout(PREVIEW_TIMEOUT_MS));updateReportMetadata(metadata.result,metadata.options);invalidate();}catch(error){status('No se pudieron actualizar las opciones del diccionario. Tus elecciones se conservan. '+error.message,true);}}});
+  window.addEventListener('focus',()=>{if(editorSession.blocked())reconnectEditor();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState!=='visible'){preparation.pause();sequence++;controller?.abort();compatibilityController?.abort();compatibilityKey='';pairSequence++;pairController?.abort();clearTimeout(timer);}
+    else{preparation.resume();refresh();}
+  });
+  window.addEventListener('online',()=>{preparation.resume();refresh();});
+  window.addEventListener('offline',()=>{editorSession.markUnavailable();preparation.pause();sequence++;controller?.abort();refresh();});
+  window.addEventListener('hashchange',route);
+  window.addEventListener('pagehide',()=>{preparation.pause();compatibilityController?.abort();if(localDirty)saveDraft();previewCache.clear();clearRenderedPreviews();controller?.abort();clearTimeout(timer);newDispose?.();pairController?.abort();});
+  window.addEventListener('pageshow',event=>{if(event.persisted){preparation.resume();refresh();}});
+  route();refresh();
 })();

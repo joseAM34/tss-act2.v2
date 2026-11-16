@@ -1,8 +1,42 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
-const {createReportDraftStore, reportDraftConfiguration} = require('../../main/resources/static/js/report-draft.js');
+const {createReportDraftStore, reportDraftConfiguration, reportServerConfiguration, reportTemplateConfiguration, reportLocalCrossForPair} = require('../../main/resources/static/js/report-draft.js');
 const scope = {owner: 'admin-a', analysisId: 'cut-a', mode: 'report', templateHash: ''};
+test('respalda definiciones de cruces locales sin guardar conteos ni datos de participantes',()=>{
+  const storage=memory(),store=createReportDraftStore(()=>storage,scope);store.load();
+  store.save(config(),{localCrosses:[{id:'local-one',row:'q1',column:'q2',rows:['privado'],result:{n:123}}]});
+  const saved=createReportDraftStore(()=>storage,scope).load();
+  assert.deepEqual(saved.value.ui.localCrosses,[{id:'local-one',row:'q1',column:'q2'}]);assert(![...storage.data.values()][0].includes('privado'));
+});
 const config = () => ({analysisId: 'cut-a', title: 'Mi reporte', introduction: 'Texto pendiente', context: true, tables: true, charts: true, comment: 'Comentario', questions: [{id: 'q1', included: true, title: 'Título', comment: 'Nota', representations: ['bars'], sensitiveAcknowledged: true}], crossIds: ['c1'], crossSettings: [{id: 'c1', title: 'Comparación', comment: '', representations: ['heat']}], advanced: [{type: 'scatter', questions: ['q1','q2'], title: 'Dispersión', comment: '', included: true}]});
+test('payload al backend excluye settings temporales sin borrar el borrador ni confirmaciones sensibles',()=>{
+  const source=config();source.crossSettings.push({id:'local-unchecked',title:'Local pendiente',representations:['table']});
+  const outgoing=reportServerConfiguration(source);
+  assert.deepEqual(outgoing.crossSettings.map(c=>c.id),['c1']);assert.equal(source.crossSettings.length,2);
+  assert.equal(outgoing.questions[0].sensitiveAcknowledged,true);
+  source.crossIds.push('local-unchecked');assert.throws(()=>reportServerConfiguration(source),/Verifica las comparaciones/);
+});
+test('aplicar plantilla conserva supuestos de la sesión, incluidas elecciones falsas',()=>{
+  const incoming={...config(),assumeIndependent:null,exploratorySmallCounts:null};
+  assert.deepEqual([reportTemplateConfiguration(incoming,{assumeIndependent:false,exploratorySmallCounts:true}).assumeIndependent,reportTemplateConfiguration(incoming,{assumeIndependent:false,exploratorySmallCounts:true}).exploratorySmallCounts],[false,true]);
+  assert.equal(reportTemplateConfiguration({...incoming,assumeIndependent:true},{assumeIndependent:false}).assumeIndependent,false);
+  assert.equal(reportTemplateConfiguration(incoming,{}).assumeIndependent,true);
+});
+test('recupera cruces locales no incluidos o quitados sin perder sus definiciones',()=>{
+  const storage=memory(),store=createReportDraftStore(()=>storage,scope);store.load();
+  const localCrosses=Array.from({length:12},(_,i)=>({id:'local-'+i,row:'q1',column:'q2'}));
+  const source=config();source.crossIds=[];source.crossSettings=localCrosses.map(c=>({id:c.id,title:'Comparación',comment:'',representations:['table']}));
+  assert.equal(store.save(source,{localCrosses,hiddenCrosses:['local-1']}).status,'saved');
+  const restored=createReportDraftStore(()=>storage,scope).load().value;
+  assert.equal(restored.ui.localCrosses.length,12);assert.equal(restored.configuration.crossSettings.length,12);assert.deepEqual(restored.ui.hiddenCrosses,['local-1']);
+  assert.equal(reportServerConfiguration(restored.configuration).crossSettings.length,0);
+});
+test('reutiliza una comparación local del mismo par y captura sin mezclar fuentes o invertir ejes',()=>{
+  const stored={id:'local-one',local:true,source_hash:'snapshot-a',localPair:{analysisId:'cut-a',row:'q1',column:'q2'}};
+  assert.equal(reportLocalCrossForPair([stored],{...stored,id:'preview'}).id,'local-one');
+  assert.equal(reportLocalCrossForPair([stored],{...stored,source_hash:'snapshot-b'}),null);
+  assert.equal(reportLocalCrossForPair([stored],{...stored,localPair:{...stored.localPair,row:'q2',column:'q1'}}),null);
+});
 function memory() {
   const data = new Map();
   return {getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: key => data.delete(key), data};

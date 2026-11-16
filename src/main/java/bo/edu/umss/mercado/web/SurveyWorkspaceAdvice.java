@@ -16,8 +16,12 @@ public class SurveyWorkspaceAdvice {
     private final JdbcTemplate jdbc;
     public SurveyWorkspaceAdvice(SurveyWorkspaceService workspaces,JdbcTemplate jdbc) { this.workspaces=workspaces;this.jdbc=jdbc; }
     @ModelAttribute("adminPresetTools")
-    boolean adminPresetTools(HttpServletRequest request) {
+    boolean adminPresetTools(HttpServletRequest request, Model model) {
         String path=request.getRequestURI().substring(request.getContextPath().length());
+        if (request.isUserInRole("ADMIN") && (path.equals("/admin") || path.startsWith("/admin/"))
+                && !path.equals("/admin/sincronizacion/revision")) {
+            model.addAttribute("changeRevision", jdbc.queryForObject("SELECT revision FROM app_change_revision WHERE id = 1", String.class));
+        }
         return request.isUserInRole("ADMIN") && (path.equals("/admin") || path.startsWith("/admin/"));
     }
     @ModelAttribute

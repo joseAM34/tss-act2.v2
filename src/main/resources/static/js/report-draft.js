@@ -1,5 +1,30 @@
 'use strict';
 
+// La configuración de edición puede conservar cruces locales no incluidos.
+// Ningún identificador temporal se envía al backend.
+function reportServerConfiguration(configuration) {
+  if ((configuration.crossIds || []).some(id => id.startsWith('local-'))) {
+    throw Error('Verifica las comparaciones locales incluidas antes de registrar el reporte.');
+  }
+  const copy = JSON.parse(JSON.stringify(configuration));
+  copy.crossSettings = (copy.crossSettings || []).filter(c => !c.id.startsWith('local-'));
+  return copy;
+}
+
+// Las plantillas adaptan presentación, no sustituyen los supuestos elegidos en esta sesión.
+function reportTemplateConfiguration(incoming, current) {
+  return {...incoming,
+    assumeIndependent: current.assumeIndependent ?? true,
+    exploratorySmallCounts: current.exploratorySmallCounts ?? true};
+}
+
+function reportLocalCrossForPair(crosses, snapshot) {
+  if (!snapshot?.local || !snapshot.localPair) return null;
+  return crosses.find(c => c.local && c.source_hash === snapshot.source_hash
+    && c.localPair?.analysisId === snapshot.localPair.analysisId
+    && c.localPair.row === snapshot.localPair.row && c.localPair.column === snapshot.localPair.column) || null;
+}
+
 // Only presentation choices are persisted: never bootstrap results, HTML, tokens or hashes of previews.
 function reportDraftConfiguration(config) {
   const pick = (item, fields) => Object.fromEntries(fields.map(key => [key, item[key]]));
@@ -23,6 +48,7 @@ function createReportDraftStore(getStorage, scope, now = Date.now) {
     pairRepresentations: strings(ui.pairRepresentations),
     pairTitle: typeof ui.pairTitle === 'string' ? ui.pairTitle : '',
     pairComment: typeof ui.pairComment === 'string' ? ui.pairComment : '',
+    localCrosses: (Array.isArray(ui.localCrosses)?ui.localCrosses:[]).filter(item=>item&&['id','row','column'].every(key=>typeof item[key]==='string')&&item.id.startsWith('local-')).slice(0,100).map(({id,row,column})=>({id,row,column})),
     crossLabels: (Array.isArray(ui.crossLabels) ? ui.crossLabels : [])
       .filter(item => item && ['id', 'row', 'column'].every(key => typeof item[key] === 'string'))
       .map(({id, row, column}) => ({id, row, column}))
@@ -65,5 +91,5 @@ function createReportDraftStore(getStorage, scope, now = Date.now) {
   };
 }
 
-if (typeof module !== 'undefined') module.exports = {createReportDraftStore, reportDraftConfiguration};
-if (typeof window !== 'undefined') window.ReportDrafts = {createReportDraftStore};
+if (typeof module !== 'undefined') module.exports = {createReportDraftStore, reportDraftConfiguration, reportServerConfiguration, reportTemplateConfiguration, reportLocalCrossForPair};
+if (typeof window !== 'undefined') window.ReportDrafts = {createReportDraftStore, reportServerConfiguration, reportTemplateConfiguration, reportLocalCrossForPair};
