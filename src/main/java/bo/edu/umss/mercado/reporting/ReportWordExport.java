@@ -109,7 +109,10 @@ public final class ReportWordExport {
     }
     private static void cross(WordDocument doc,Map<String,Object> saved,boolean charts)throws IOException{
         var c=map(saved.get("result"));var table=map(c.get("table"));String title=Objects.toString(saved.get("display_title"),s(c.get("row_label"))+" × "+s(c.get("column_label")));
-        doc.heading(title,3);if(saved.get("report_comment")!=null)doc.paragraph(saved.get("report_comment"));doc.paragraph("Total: "+s(c.get("total_submissions"))+" · Pares con valor: "+s(table.get("n"))+" · Excluidos: "+s(c.get("excluded_pairs")));
+        doc.heading(title,3);if(saved.get("report_comment")!=null)doc.paragraph(saved.get("report_comment"));
+        boolean multiple=Boolean.TRUE.equals(c.get("multiple_memberships"));
+        doc.paragraph("Total: "+s(c.get("total_submissions"))+(multiple?" · Pertenencias a celdas: ":" · Pares con valor: ")+s(table.get("n"))+" · Excluidos: "+s(c.get("excluded_pairs")));
+        if(c.containsKey("unique_submissions"))doc.paragraph("Envíos únicos incluidos: "+s(c.get("unique_submissions"))+" · Fuera de los cortes: "+s(c.get("outside_cut")));
         var detail=bo.edu.umss.mercado.statistics.ChiSquareDetails.describe(table);
         if(Boolean.TRUE.equals(table.get("independence_assumed")))doc.paragraph("Independencia de las observaciones asumida para este ejercicio; no verificada en la recolección.");
         var comparison=bo.edu.umss.mercado.statistics.ChiSquareDetails.comparison(table);
@@ -124,7 +127,7 @@ public final class ReportWordExport {
         doc.heading("Hipótesis de chi-cuadrado de Pearson",4);doc.paragraph(detail.get("h0"));doc.paragraph(detail.get("h1"));
         var columns=maps(c.get("column_options"));var rows=maps(c.get("row_options"));
         for(String metric:List.of("observed","row_percentages","column_percentages","total_percentages","expected")){
-            doc.heading(switch(metric){case "observed"->"Conteos observados";case "row_percentages"->"% sobre total de cada fila";case "column_percentages"->"% sobre total de cada columna";case "total_percentages"->"% sobre pares con valor";default->"Frecuencias esperadas (diagnóstico)";},4);
+            doc.heading(switch(metric){case "observed"->"Conteos observados";case "row_percentages"->"% sobre total de cada fila";case "column_percentages"->"% sobre total de cada columna";case "total_percentages"->multiple?"% sobre pertenencias a celdas":"% sobre pares con valor";default->"Frecuencias esperadas (diagnóstico)";},4);
             doc.table(matrix(rows,columns,list(table.get(metric))));
         }
         doc.paragraph("Totales de fila: "+s(table.get("row_totals"))+" · Totales de columna: "+s(table.get("column_totals")));
@@ -136,7 +139,7 @@ public final class ReportWordExport {
         doc.paragraph("Aplicabilidad: "+s(table.get("status"))+" · Motivo: "+s(table.get("reason"))+" · Alpha: "+s(table.get("alpha")));
         for(String metric:List.of("min_expected","below_five_count","chi_square","df","p","cramers_v","reject_h0"))doc.paragraph(metric+": "+s(table.get(metric)));
         if(table.get("p")==null)doc.paragraph("Prueba no ejecutada; la ausencia de p no significa ausencia de asociación.");
-        doc.paragraph(c.get("multiplicity"));doc.paragraph("Estados de pares: "+s(c.get("pair_states")));doc.paragraph("Protocolo: "+s(c.get("protocol"))+" · Huella del cruce: "+s(saved.get("result_hash")));details(doc,map(saved.get("spec")));
+        doc.paragraph(c.get("multiplicity"));doc.paragraph("Estados de pares: "+s(c.get("pair_states")));doc.paragraph("Protocolo: "+s(c.get("protocol"))+" · Huella del cruce: "+s(saved.get("result_hash")));details(doc,ReportExport.crossSpecification(saved.get("spec")));
         if(!charts||!positive(table.get("n")))return;
         for(String rep:graphs(saved,"heat")){
             if(rep.equals("heat")){doc.heading("Mapa de calor: tabla coloreada editable",4);doc.paragraph("Los colores representan magnitudes de los conteos observados; Word utiliza celdas editables en lugar de una imagen.");doc.table(matrix(rows,columns,list(table.get("observed"))),true);continue;}

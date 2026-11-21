@@ -26,10 +26,29 @@ public class ReportService {
     private final GenericCrossService crosses;
     private final GenericPreparationService preparation;
     private final ReportTextProjection textProjection;
+    private final ReportCrossCuts crossCuts;
     private final bo.edu.umss.mercado.statistics.TextDictionaryService textDictionary;
-    public ReportService(JdbcTemplate jdbc, GenericAnalysisService analyses, GenericCrossService crosses, GenericPreparationService preparation,ReportTextProjection textProjection,bo.edu.umss.mercado.statistics.TextDictionaryService textDictionary) {
+    public ReportService(JdbcTemplate jdbc, GenericAnalysisService analyses, GenericCrossService crosses, GenericPreparationService preparation,ReportTextProjection textProjection,bo.edu.umss.mercado.statistics.TextDictionaryService textDictionary,ReportCrossCuts crossCuts) {
         this.jdbc = jdbc; this.analyses = analyses; this.crosses = crosses; this.preparation = preparation;
-        this.textProjection=textProjection;this.textDictionary=textDictionary;
+        this.textProjection=textProjection;this.textDictionary=textDictionary;this.crossCuts=crossCuts;
+    }
+    @Transactional(readOnly=true)
+    public Map<String,Object> previewTabulation(String analysisId,ReportCustomization.Advanced setting){
+        if(setting==null||!"tabulation".equals(setting.type())||!setting.personalized())
+            throw new IllegalArgumentException("Configura los cortes de la tabulación.");
+        var logical=crosses.source((String)analyses.get(analysisId).get("preparation_id"));
+        var selections=textDictionary.selections(logical);
+        return personalizedTabulation(logical,MultivariableTabulation.source(textProjection.numericLogical(logical,selections)),selections,setting);
+    }
+    private Map<String,Object> personalizedTabulation(Map<String,Object> logical,Map<String,Object> source,
+            Map<String,Map<String,Object>> selections,ReportCustomization.Advanced setting){
+        return PersonalizedTabulation.calculate(source,setting,logical,(id,cut)->crossCuts.resolve(logical,id,cut,selections));
+    }
+    private List<Map<String,Object>> advancedCharts(ReportCustomization.Configuration configuration,Map<String,Object> logical,
+            Map<String,Map<String,Object>> selections){
+        var numeric=textProjection.numericLogical(logical,selections);
+        return ReportAdvancedProjection.charts(configuration,numeric,
+                setting->personalizedTabulation(logical,MultivariableTabulation.source(numeric),selections,setting));
     }
     @Transactional
     public String createTemplate(Template definition, String actor) {
@@ -190,7 +209,7 @@ public class ReportService {
         }
         if(ReportCustomization.advanced(config)){
             @SuppressWarnings("unchecked") var logical=(Map<String,Object>)preparation.bundle((String)analysis.get("preparation_id")).get("logical");
-            content.put("format","REPORTE_HTML_V6");content.put("advanced_charts",ReportAdvancedProjection.charts(config,textProjection.numericLogical(logical,textSelections)));
+            content.put("format","REPORTE_HTML_V6");content.put("advanced_charts",advancedCharts(config,logical,textSelections));
             @SuppressWarnings("unchecked") var originals=(List<Map<String,Object>>)content.get("crosses");
             content.put("display_crosses",ReportCustomization.displayCrosses(config,originals));
         }
@@ -242,7 +261,7 @@ public class ReportService {
             }
             ReportCustomization.validate(config,analysis);
             if(!advanced&&ReportCustomization.multiple(config)!= "REPORTE_HTML_V5".equals(content.get("format")))throw corrupt();
-            if(advanced){var logical=(Map<String,Object>)preparation.bundle((String)analysis.get("preparation_id")).get("logical");if(!CanonicalJson.hash(ReportAdvancedProjection.charts(config,textProjection.numericLogical(logical,(Map<String,Map<String,Object>>)content.getOrDefault("text_dictionaries",Map.of())))).equals(CanonicalJson.hash(content.get("advanced_charts"))))throw corrupt();}
+            if(advanced){var logical=(Map<String,Object>)preparation.bundle((String)analysis.get("preparation_id")).get("logical");if(!CanonicalJson.hash(advancedCharts(config,logical,(Map<String,Map<String,Object>>)content.getOrDefault("text_dictionaries",Map.of()))).equals(CanonicalJson.hash(content.get("advanced_charts"))))throw corrupt();}
             if(!CanonicalJson.hash(ReportCustomization.display(config,analysis)).equals(CanonicalJson.hash(content.get("display_result"))))throw corrupt();
             if(!CanonicalJson.hash(ReportCustomization.template(config)).equals(CanonicalJson.hash(content.get("template"))) || !config.comment().equals(content.get("comment")))throw corrupt();
             if(!config.crossIds().equals(((List<Map<String,Object>>)content.get("crosses")).stream().map(c->c.get("id")).toList()))throw corrupt();

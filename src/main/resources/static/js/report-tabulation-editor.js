@@ -1,41 +1,247 @@
 'use strict';
-window.createReportTabulationEditor=({config,engine,source,results,changed,prepare,draft,textQuestions=()=>[],dictionaryOpened=()=>{}})=>{
-  const $=id=>document.getElementById(id),container=$('tabulation-options'),list=$('tabulation-list'),status=$('tabulation-status');let editing=null,previewSerial=0,order=[],dispose,previewTimer,visible=false,currentPreview=null;
-  const clearPreview=()=>{previewSerial++;clearTimeout(previewTimer);dispose?.();dispose=null;currentPreview=null;$('tabulation-preview').replaceChildren();$('tabulation-hint').textContent='Selecciona una tabulación o elige sus variables para previsualizarla.';$('tabulation-hint').hidden=false;};
-  const node=(tag,text='')=>{const el=document.createElement(tag);el.textContent=text;return el;},key=a=>'tabulation:'+a.questions.join('|');
-  const selected=()=>order.concat($('tabulation-numeric').value?[$('tabulation-numeric').value]:[]);
-  function validate(){try{const p=MultivariableTabulation.plan(source(),selected());status.textContent=p.combinations+' combinaciones teóricas de hasta 2500. '+p.dimensions.length+' variables categóricas'+(p.numeric?' + una numérica.':'.');$('tabulation-add').disabled=false;return p;}catch(error){status.textContent=error.message;$('tabulation-add').disabled=true;return null;}}
-  function options(){
-    extractionOptions();
-    const ids=selected(),data=source();container.replaceChildren();const numeric=$('tabulation-numeric');numeric.replaceChildren();const empty=node('option','Sin magnitud numérica');empty.value='';numeric.append(empty);
-    if(!data){status.textContent='Prepara los datos del reporte para crear tabulaciones sin conexión.';$('tabulation-add').disabled=true;return;}
-    order=order.filter(id=>data.dictionary.some(f=>!f.numeric&&f.id===id));
-    for(const f of data.dictionary){if(f.numeric){const extracted=textQuestions().some(q=>q.question_id===f.id),o=node('option',f.label+' ('+(f.unit||'unidad declarada')+')'+(extracted?' · Datos extraídos':''));o.value=f.id;numeric.append(o);continue;}const label=node('label'),check=node('input');check.type='checkbox';check.value=f.id;check.checked=ids.includes(f.id);check.addEventListener('change',()=>{order=order.filter(id=>id!==f.id);if(check.checked)order.push(f.id);validate();});label.append(check,node('span',f.label+(f.multiple?' · Selección múltiple':'')));container.append(label,node('br',''));}
-    if(ids.includes(numeric.value))numeric.value=ids.at(-1);else if(ids.some(id=>data.dictionary.find(f=>f.id===id)?.numeric))numeric.value=ids.find(id=>data.dictionary.find(f=>f.id===id)?.numeric);
-    if(draft){order=(draft.questions||[]).filter(id=>data.dictionary.some(f=>!f.numeric&&f.id===id));container.querySelectorAll('input').forEach(el=>el.checked=order.includes(el.value));numeric.value=data.dictionary.find(f=>f.numeric&&(draft.questions||[]).includes(f.id))?.id||'';$('tabulation-title').value=draft.title||'';$('tabulation-comment').value=draft.comment||'';editing=config.advanced.findIndex(a=>a.type==='tabulation'&&key(a)===draft.editingKey);if(editing<0)editing=null;draft=null;}
-    validate();if(visible)livePreview();
+window.createReportTabulationEditor=({config,engine,source,results,changed,prepare,draft,textQuestions=()=>[],numericQuestions=()=>[],questions=()=>[],openCut,calculateCuts,dictionaryOpened=()=>{}})=>{
+  const $=id=>document.getElementById(id),container=$('tabulation-options'),list=$('tabulation-list'),status=$('tabulation-status');let editing=null,previewSerial=0,order=[],dispose,previewTimer,visible=false,saving=false;
+  const nonzero=$('tabulation-nonzero'),nonzeroOption=$('tabulation-nonzero-option');
+  const group=$('tabulation-group'),groupOption=$('tabulation-group-option');
+  const viewOptions=$('tabulation-view-options');
+  function updateCombinationView(){
+    MultivariableTabulation.updateCombinationView($('tabulation-preview'),{nonzero:!!nonzero?.checked,group:!!group?.checked});
   }
-  function renderList(){if(editing!==null&&config.advanced[editing]?.type!=='tabulation')editing=null;list.replaceChildren();config.advanced.forEach((a,index)=>{if(a.type!=='tabulation')return;const row=node('div','');row.className='custom-choice';const label=node('label'),check=node('input');check.type='checkbox';check.checked=a.included;check.addEventListener('change',()=>{a.included=check.checked;changed();});check.setAttribute('aria-label','Incluir '+a.title);label.append(check,node('span','Incluir'));row.append(label);
-      const edit=node('button',a.title);edit.type='button';edit.setAttribute('aria-label','Editar y previsualizar '+a.title);edit.addEventListener('click',()=>{editing=index;order=a.questions.filter(id=>source()?.dictionary.some(f=>!f.numeric&&f.id===id));container.querySelectorAll('input').forEach(el=>el.checked=a.questions.includes(el.value));$('tabulation-numeric').value=source()?.dictionary.find(f=>f.numeric&&a.questions.includes(f.id))?.id||'';$('tabulation-title').value=a.title;$('tabulation-comment').value=a.comment;$('tabulation-builder').open=true;validate();preview(a);});row.append(edit);
-      const remove=node('button','Quitar');remove.type='button';remove.addEventListener('click',()=>{config.advanced.splice(index,1);editing=null;renderList();clearPreview();changed();});row.append(remove);list.append(row);
-    });}
-  async function calculate(ids){const snapshot=source(),result=await engine.tabulate(ids);if(snapshot!==source())throw Error('Se actualizaron los datos descargados. Vuelve a calcular la tabulación.');return result;}
-  function extractionOptions(){const select=$('tabulation-extraction-question'),previous=select.value;select.replaceChildren();for(const q of textQuestions()){const option=node('option',q.label);option.value=q.question_id;select.append(option);}if([...select.options].some(o=>o.value===previous))select.value=previous;extractionLink();}
-  function extractionLink(){const id=$('tabulation-extraction-question').value,link=$('tabulation-dictionary');link.hidden=!id;if(id)link.href='/admin/diccionario?'+new URLSearchParams({analysisId:config.analysisId,questionId:id,sensitiveAcknowledged:'false'});$('tabulation-extraction-empty').hidden=!!id;}
-  $('tabulation-extraction-question').addEventListener('change',extractionLink);
-  $('tabulation-dictionary').addEventListener('click',dictionaryOpened);
-  $('tabulation-refresh-data').addEventListener('click',()=>prepare());
-  async function ensure(){const keys=new Set(config.advanced.filter(a=>a.type==='tabulation').map(key));for(const id of results.keys())if(!keys.has(id))results.delete(id);if(!source())return;for(const a of config.advanced.filter(a=>a.type==='tabulation'&&a.included)){const id=key(a);if(!results.has(id))results.set(id,await calculate(a.questions));}}
-  async function preview(a){currentPreview=a;if(!visible)return;const serial=++previewSerial;try{const result=results.get(key(a))||await calculate(a.questions);if(serial!==previewSerial||!visible)return;if(config.advanced.some(item=>item.type==='tabulation'&&key(item)===key(a)))results.set(key(a),result);const chart={...result,id:key(a),title:a.title,comment:a.comment},holder=$('tabulation-preview');dispose?.();holder.innerHTML=MultivariableTabulation.html(chart);const saved=config.advanced.find(item=>item.type==='tabulation'&&key(item)===key(a)&&item.title===a.title&&item.comment===a.comment);$('tabulation-hint').textContent=saved?(saved.included?'Tabulación incluida en el borrador. Registrar el reporte requiere servidor.':'Esta tabulación está excluida del reporte.'):'Vista previa de cambios pendientes. Pulsa «Añadir o actualizar tabulación» para incluirlos en el borrador.';$('tabulation-hint').hidden=false;dispose=window.ReportCharts(holder,{advanced_charts:[chart]});}catch(error){if(serial===previewSerial)status.textContent=error.message;}}
-  function livePreview(){clearTimeout(previewTimer);if(!visible)return;previewSerial++;const ids=selected();try{MultivariableTabulation.plan(source(),ids);}catch{clearPreview();return;}const title=$('tabulation-title').value.trim()||ids.map(id=>source().dictionary.find(f=>f.id===id).label).join(' × ').slice(0,200);previewTimer=setTimeout(()=>preview({type:'tabulation',questions:ids,title,comment:$('tabulation-comment').value,included:true}),200);}
-  for(const event of ['change','input'])$('tabulation-builder').addEventListener(event,livePreview);
-  $('tabulation-numeric').addEventListener('change',validate);
-  $('tabulation-new').addEventListener('click',()=>{editing=null;order=[];container.querySelectorAll('input').forEach(el=>el.checked=false);$('tabulation-numeric').value='';$('tabulation-title').value='';$('tabulation-comment').value='';clearPreview();validate();});
+  for(const input of [nonzero,group])input?.addEventListener('change',updateCombinationView);
+  const showViewOptions=visible=>{
+    for(const option of [nonzeroOption,groupOption])if(option)option.hidden=!visible;
+    if(viewOptions)viewOptions.hidden=!visible;
+    const legacyOrigin=$('tabulation-origin-option');if(legacyOrigin)legacyOrigin.hidden=true;
+  };
+  const clearPreview=()=>{previewSerial++;clearTimeout(previewTimer);dispose?.();dispose=null;showViewOptions(false);$('tabulation-preview').replaceChildren();$('tabulation-hint').textContent='Selecciona una tabulación o elige sus variables para previsualizarla.';$('tabulation-hint').hidden=false;};
+  const node=(tag,text='')=>{const el=document.createElement(tag);el.textContent=text;return el;},key=a=>'tabulation:'+a.questions.join('|');
+  const savedPanel=$('tabulation-saved'),builder=$('tabulation-builder'),presentation=$('tabulation-presentation');
+  const editButton=$('tabulation-edit');
+  const toggle=$('tabulation-toggle')||node('button','Marcar todo');
+  if(!toggle.isConnected){toggle.type='button';toggle.className='button button-outline';list.before(toggle);}
+  let viewing=null, building=false;
+  let cuts=Object.create(null),mean=null;
+  const field=id=>source()?.dictionary.find(item=>item.id===id);
+  const hasTerms=id=>textQuestions().find(item=>item.question_id===id)?.text_counts?.distribution?.some(term=>term.count>0);
+  const hasNumeric=id=>!!field(id)?.numeric||numericQuestions().some(item=>item.id===id);
+  const defaultCut=id=>!hasNumeric(id)&&hasTerms(id)?{source:'terms'}:null;
+  const defaultMean=id=>!!field(id)?.numeric&&!cuts[id];
+  function selected(){
+    return [...order.filter(id=>!defaultMean(id)),...order.filter(defaultMean)];
+  }
+  function customization(){
+    const activeCuts=Object.fromEntries(order.map(id=>[id,cuts[id]||defaultCut(id)]).filter(([,cut])=>cut));
+    return Object.keys(activeCuts).length?{cuts:activeCuts,...(order.includes(mean)&&activeCuts[mean]?{mean}: {})}:{};
+  }
+  const personalized=a=>!!a.cuts&&Object.keys(a.cuts).length>0;
+  const signature=a=>JSON.stringify([a.questions,a.cuts||{},a.mean||null]);
+  function showBuilder(open){
+    building=open;
+    if(savedPanel){savedPanel.hidden=open;builder.hidden=!open;presentation.hidden=!open;}
+    else if(builder instanceof HTMLDetailsElement)builder.open=open;
+    if(editButton)editButton.hidden=open||!viewing;
+  }
+  function syncVariables(){
+    const roles=['Filas','Columnas','Capa 1','Capa 2'];
+    const full=selected().length>=4;
+    container.querySelectorAll('input[type="checkbox"]').forEach(check=>{
+      const id=check.value,chosen=order.includes(id),cut=cuts[id];
+      const index=selected().filter(id=>!defaultMean(id)).indexOf(id);
+      check.checked=chosen;
+      check.disabled=!chosen&&(full||!field(id)&&!cut&&!defaultCut(id));
+      check.closest('.cross-candidate')?.classList.toggle('chosen',check.checked);
+      const role=chosen?(defaultMean(id)?'Promedio':roles[index]+(mean===id?' y promedio':'')):'';
+      const label=cut?(cut.source==='numeric'?'Cantidades extraídas':cut.source==='terms'?'Términos extraídos':'Datos de origen')
+        +' · '+(cut.ranges?.length?cut.ranges.map(window.reportCrossRangeLabel).join(', '):cut.values?cut.values.length+' seleccionados':'Todos los términos'):check.dataset.kind;
+      check.closest('label').nextElementSibling.textContent=[role,label].filter(Boolean).join(' · ');
+      const edit=check.closest('.cross-candidate').querySelector('button');
+      if(edit)edit.textContent=cut?'Editar cortes':'Realizar cortes';
+    });
+  }
+  function validate(){
+    try{
+      const ids=selected();
+      if(!ids.length||ids.length<2||ids.length>4)throw Error('Selecciona de dos a cuatro preguntas.');
+      const custom=customization();
+      if(custom.cuts){
+        const means=ids.filter(id=>defaultMean(id)||id===custom.mean);
+        if(means.length>1)throw Error('Selecciona una sola magnitud para el promedio.');
+        if(ids.every(defaultMean))throw Error('Añade al menos un eje.');
+        status.textContent='Los cortes se calculan en el servidor.';
+      }else{
+        const p=MultivariableTabulation.plan(source(),ids);
+        status.textContent=p.combinations+' combinaciones teóricas de hasta 2500.';
+      }
+      $('tabulation-add').disabled=saving;return true;
+    }catch(error){status.textContent=error.message;$('tabulation-add').disabled=true;return false;}
+  }
+  function options(){
+    const data=source();container.replaceChildren();
+    $('tabulation-extraction-question')?.closest('details')?.remove();
+    const oldNumeric=$('tabulation-numeric');
+    if(oldNumeric){document.querySelector('label[for="tabulation-numeric"]')?.remove();oldNumeric.hidden=true;}
+    const catalog=questions();
+    const choices=new Map(catalog.map(item=>[item.id,item]));
+    for(const f of data?.dictionary||[])if(!choices.has(f.id))choices.set(f.id,{...f,configurable:true});
+    for(const f of numericQuestions())if(!choices.has(f.id))choices.set(f.id,{...f,configurable:true});
+    const groups=new Map();
+    const group=name=>{
+      if(!groups.has(name)){const panel=node('details');panel.open=true;panel.append(node('summary',name));groups.set(name,panel);container.append(panel);}
+      return groups.get(name);
+    };
+    if([...choices.keys()].some(hasNumeric))group('Preguntas cuantificables');
+    if([...choices.keys()].some(id=>defaultCut(id)))group('Preguntas con términos extraídos');
+    for(const f of choices.values()){
+      const card=node('div'),label=node('label'),check=node('input');
+      card.className='cross-candidate';check.type='checkbox';check.value=f.id;
+      const original=field(f.id), open=textQuestions().some(q=>q.question_id===f.id);
+      check.dataset.kind=hasNumeric(f.id)?(open?'Cantidades extraídas':'Datos cuantificables')+' · Promedio por defecto'
+        :defaultCut(f.id)?'Términos extraídos · Todas las categorías por defecto'
+        :original?.multiple?'Selección múltiple':original?'Datos de origen':f.configurable?'Configura la fuente y sus cortes.':'Campo excluido de las tabulaciones.';
+      check.addEventListener('change',()=>{order=order.filter(id=>id!==f.id);if(check.checked)order.push(f.id);syncVariables();validate();});
+      label.append(check,node('span',f.label));card.append(label,node('small'));
+      if(openCut&&f.configurable){
+        const edit=node('button','Realizar cortes');edit.type='button';edit.className='button button-outline';edit.dataset.cutQuestionId=f.id;
+        edit.addEventListener('click',()=>openCut(f,cuts[f.id]||defaultCut(f.id),{allowMean:true,mean:mean===f.id,apply:(id,cut,average)=>{
+          if(cut)cuts[id]=cut;else delete cuts[id];
+          if(average)mean=id;else if(mean===id)mean=null;
+          if(!cut&&!field(id)&&!defaultCut(id))order=order.filter(value=>value!==id);
+          results.delete(key({questions:selected()}));syncVariables();validate();livePreview();
+          builder.dispatchEvent(new Event('change',{bubbles:true}));
+        }}));
+        card.append(edit);
+      }
+      if(open){
+        const dictionary=node('a','Configurar diccionario');dictionary.className='button button-outline';
+        dictionary.href='/admin/diccionario?'+new URLSearchParams({analysisId:config.analysisId,questionId:f.id,sensitiveAcknowledged:'false'});
+        dictionary.target='_blank';dictionary.rel='noopener';dictionary.addEventListener('click',dictionaryOpened);card.append(dictionary);
+      }
+      const section=hasNumeric(f.id)?'Preguntas cuantificables':defaultCut(f.id)?'Preguntas con términos extraídos':f.group;
+      (section?group(section):container).append(card);
+    }
+    if(draft&&data){
+      const ids=draft.questions||[];
+      order=[...ids];cuts=Object.assign(Object.create(null),draft.cuts);mean=draft.mean||null;
+      $('tabulation-title').value=draft.title||'';$('tabulation-comment').value=draft.comment||'';
+      editing=config.advanced.findIndex(a=>a.type==='tabulation'&&key(a)===draft.editingKey);
+      viewing=config.advanced[editing]||null;
+      if(editing<0)editing=null;
+      if(ids.length||draft.title||draft.comment)showBuilder(true);
+      draft=null;
+    }
+    syncVariables();validate();if(visible&&building)livePreview();else if(visible&&viewing)preview(viewing);
+  }
+  const saved=()=>config.advanced.filter(item=>item.type==='tabulation');
+  function syncSelection(){
+    const items=saved();
+    toggle.disabled=!items.length;
+    toggle.textContent=items.length&&items.every(item=>item.included)?'Desmarcar todo':'Marcar todo';
+    list.querySelectorAll('input[type="checkbox"]').forEach((check,index)=>{check.checked=!!items[index]?.included;});
+  }
+  toggle.addEventListener('click',()=>{
+    const items=saved(),include=items.some(item=>!item.included);
+    items.forEach(item=>{item.included=include;});
+    syncSelection();if(viewing)preview(viewing);changed();
+  });
+  function edit(a){
+    editing=config.advanced.indexOf(a);
+    order=[...a.questions];cuts=Object.assign(Object.create(null),a.cuts);mean=a.mean||null;
+    $('tabulation-title').value=a.title;$('tabulation-comment').value=a.comment;
+    showBuilder(true);syncVariables();validate();preview(a);
+  }
+  editButton?.addEventListener('click',()=>{if(viewing)edit(viewing);});
+  $('tabulation-back')?.addEventListener('click',()=>{if(saving)return;showBuilder(false);if(viewing)preview(viewing);else clearPreview();});
+  function renderList(){
+    const items=saved();
+    if(editing!==null&&config.advanced[editing]?.type!=='tabulation')editing=null;
+    if(viewing&&!items.includes(viewing)){viewing=null;clearPreview();}
+    if(editButton)editButton.hidden=building||!viewing;
+    list.replaceChildren();
+    if(!items.length)list.append(node('p','Todavía no hay tabulaciones guardadas.'));
+    for(const a of items){
+      const row=node('div'),label=node('label'),check=node('input');
+      row.className='custom-choice';check.type='checkbox';
+      check.setAttribute('aria-label','Incluir '+a.title);
+      check.addEventListener('change',()=>{a.included=check.checked;syncSelection();if(viewing===a)preview(a);changed();});
+      label.append(check,node('span','Incluir'));row.append(label);
+      const title=node('button',a.title);title.type='button';title.dataset.tabulationKey=key(a);
+      title.setAttribute('aria-pressed',String(viewing===a));
+      title.addEventListener('click',()=>{
+        viewing=a;
+        if(!editButton){edit(a);return;}
+        editButton.hidden=false;
+        list.querySelectorAll('[data-tabulation-key]').forEach(button=>button.setAttribute('aria-pressed',String(button===title)));
+        preview(a);
+      });row.append(title);
+      const remove=node('button','Quitar');remove.type='button';remove.className='remove-report-cross';
+      remove.setAttribute('aria-label','Quitar '+a.title);
+      remove.addEventListener('click',()=>{
+        const index=config.advanced.indexOf(a);
+        config.advanced.splice(index,1);
+        if(editing===index)editing=null;
+        else if(editing!==null&&editing>index)editing--;
+        renderList();changed();
+      });row.append(remove);list.append(row);
+    }
+    syncSelection();
+  }
+  async function calculate(a){
+    if(personalized(a))return calculateCuts(a);
+    const snapshot=source(),result=await engine.tabulate(a.questions);
+    if(snapshot!==source())throw Error('Se actualizaron los datos descargados. Vuelve a calcular la tabulación.');
+    return result;
+  }
+  function selection(){
+    const ids=selected();
+    const title=$('tabulation-title').value.trim()||ids.map(id=>field(id)?.label||questions().find(q=>q.id===id)?.label||id).join(' × ').slice(0,200);
+    return {type:'tabulation',questions:ids,title,comment:$('tabulation-comment').value,included:config.advanced[editing]?.included??true,...customization()};
+  }
+  async function ensure(){
+    const settings=config.advanced.filter(a=>a.type==='tabulation'&&!personalized(a));
+    const keys=new Set(settings.map(key));
+    for(const id of results.keys())if(!keys.has(id))results.delete(id);
+    if(source())for(const a of settings.filter(a=>a.included))if(!results.has(key(a)))results.set(key(a),await calculate(a));
+  }
+  async function preview(a,calculated){
+    if(!visible)return;
+    const serial=++previewSerial;
+    try{
+      const result=calculated||(!personalized(a)&&results.get(key(a)))||await calculate(a);
+      if(serial!==previewSerial||!visible)return;
+      const chart={...result,id:key(a),title:a.title,comment:a.comment},holder=$('tabulation-preview');
+      dispose?.();holder.innerHTML=MultivariableTabulation.html(chart,0,document,false);
+      showViewOptions(true);
+      updateCombinationView();
+      const saved=config.advanced.find(item=>item.type==='tabulation'&&signature(item)===signature(a)&&item.title===a.title&&item.comment===a.comment);
+      $('tabulation-hint').textContent=saved?(saved.included?'Tabulación incluida en el borrador. Registrar el reporte requiere servidor.':'Esta tabulación está excluida del reporte.'):'Vista previa de cambios pendientes. Pulsa «Añadir o actualizar tabulación» para guardar los cambios.';
+      $('tabulation-hint').hidden=false;dispose=window.ReportCharts(holder,{advanced_charts:[chart]});
+    }catch(error){
+      if(serial!==previewSerial)return;
+      dispose?.();dispose=null;showViewOptions(false);$('tabulation-preview').replaceChildren();$('tabulation-hint').textContent=error.message;
+    }
+  }
+  function livePreview(){
+    clearTimeout(previewTimer);if(!visible)return;
+    previewSerial++;
+    if(!validate()){clearPreview();return;}
+    previewTimer=setTimeout(()=>preview(selection()),200);
+  }
+  for(const event of ['change','input']){
+    builder.addEventListener(event,livePreview);
+    presentation?.addEventListener(event,livePreview);
+  }
+  $('tabulation-new').addEventListener('click',()=>{editing=null;order=[];cuts=Object.create(null);mean=null;$('tabulation-title').value='';$('tabulation-comment').value='';showBuilder(true);syncVariables();clearPreview();validate();});
   $('tabulation-prepare').addEventListener('click',prepare);
   $('tabulation-add').addEventListener('click',async()=>{
-    if(!validate())return;if(editing===null&&config.advanced.length>=100){status.textContent='El reporte admite hasta 100 gráficos y tabulaciones avanzadas.';return;}const ids=selected(),title=$('tabulation-title').value.trim()||ids.map(id=>source().dictionary.find(f=>f.id===id).label).join(' × ').slice(0,200),a={type:'tabulation',questions:ids,title,comment:$('tabulation-comment').value,included:true};
+    if(saving||!validate())return;if(editing===null&&config.advanced.length>=100){status.textContent='El reporte admite hasta 100 gráficos y tabulaciones avanzadas.';return;}const a=selection();
     if(config.advanced.some((item,i)=>i!==editing&&key(item)===key(a)&&item.type==='tabulation')){status.textContent='Esta combinación ya está en el reporte. Edítala desde la lista.';return;}
-    const button=$('tabulation-add');button.disabled=true;try{const r=await calculate(ids);results.set(key(a),r);if(editing===null){config.advanced.push(a);editing=config.advanced.length-1;}else config.advanced[editing]=a;renderList();await preview(a);changed();status.textContent='Tabulación añadida al borrador. El servidor volverá a calcularla al registrar el reporte.';}catch(error){status.textContent=error.message;}finally{button.disabled=false;}
+    const button=$('tabulation-add');saving=true;button.disabled=true;
+    try{
+      const r=await calculate(a);
+      if(personalized(a))results.delete(key(a));else results.set(key(a),r);
+      if(editing===null)config.advanced.push(a);else config.advanced[editing]=a;
+      editing=null;viewing=a;showBuilder(false);renderList();await preview(a,r);changed();
+    }catch(error){status.textContent=error.message;}finally{saving=false;button.disabled=false;}
   });
-  options();renderList();return {options,renderList,ensure,show(){visible=true;renderList();if(currentPreview)preview(currentPreview);else livePreview();},hide(){visible=false;previewSerial++;clearTimeout(previewTimer);dispose?.();dispose=null;},draft:()=>draft||({questions:selected(),title:$('tabulation-title').value,comment:$('tabulation-comment').value,editingKey:editing===null||!config.advanced[editing]?'':key(config.advanced[editing])})};
+  options();renderList();return {options,renderList,ensure,show(){visible=true;renderList();if(building)livePreview();else if(viewing)preview(viewing);},hide(){visible=false;previewSerial++;clearTimeout(previewTimer);dispose?.();dispose=null;},draft:()=>draft||(building?{...selection(),editingKey:editing===null||!config.advanced[editing]?'':key(config.advanced[editing])}:null)};
 };

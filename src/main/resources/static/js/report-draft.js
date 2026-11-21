@@ -18,6 +18,37 @@ function reportTemplateConfiguration(incoming, current) {
     exploratorySmallCounts: current.exploratorySmallCounts ?? true};
 }
 
+function reconcileReportQuestions(config, variables, mustAcknowledge = false) {
+  const byId = new Map(variables.map(variable => [variable.question_id, variable]));
+  let changed = false;
+  for (const question of config.questions) {
+    const variable = byId.get(question.id);
+    if (!variable || !Array.isArray(question.representations)) continue;
+    const allowed = new Set(['table', 'columns', 'bars']);
+    if (variable.text_counts && (!variable.sensitive_text || (!mustAcknowledge && question.sensitiveAcknowledged))) {
+      ['text-content', 'text-table', 'text-bars', 'text-pie', 'text-donut'].forEach(key => allowed.add(key));
+    }
+    if (['radio', 'select', 'coverage'].includes(variable.type) && variable.numeric == null) {
+      allowed.add('pie'); allowed.add('donut');
+    }
+    if (variable.advanced?.histogram) allowed.add('histogram');
+    if (variable.advanced?.box) allowed.add('box');
+    if (variable.advanced?.time) { allowed.add('line'); allowed.add('area'); }
+    if (variable.univariate?.n > 0 || (variable.quality?.kind === 'NUMERIC' && variable.quality.n > 0)) {
+      allowed.add('polygon'); allowed.add('ogive');
+    }
+    const retained = question.representations.filter(key => allowed.has(key));
+    if (retained.length === question.representations.length) continue;
+    if (question.included && !retained.some(key => ['table','text-content','text-table'].includes(key) ? config.tables : config.charts)) {
+      if (config.tables) retained.push('table');
+      else if (config.charts) retained.push('columns');
+    }
+    question.representations = retained;
+    changed = true;
+  }
+  return changed;
+}
+
 function reportLocalCrossForPair(crosses, snapshot) {
   if (!snapshot?.local || !snapshot.localPair) return null;
   return crosses.find(c => c.local && c.source_hash === snapshot.source_hash
@@ -32,7 +63,7 @@ function reportDraftConfiguration(config) {
   copy.questions = config.questions.map(q => ({...pick(q, ['id', 'included', 'title', 'comment', 'representations']), sensitiveAcknowledged: false}));
   copy.crossIds = [...config.crossIds];
   copy.crossSettings = (config.crossSettings || []).map(c => pick(c, ['id', 'title', 'comment', 'representations']));
-  copy.advanced = (config.advanced || []).map(a => pick(a, ['type', 'questions', 'title', 'comment', 'included']));
+  copy.advanced = (config.advanced || []).map(a => pick(a, ['type', 'questions', 'title', 'comment', 'included','cuts','mean']));
   return JSON.parse(JSON.stringify(copy));
 }
 
@@ -46,9 +77,16 @@ function createReportDraftStore(getStorage, scope, now = Date.now) {
     saveTemplate: ui.saveTemplate === true,
     hiddenCrosses: strings(ui.hiddenCrosses), pair: strings(ui.pair).slice(0, 2),
     pairRepresentations: strings(ui.pairRepresentations),
+    pairCuts: (Array.isArray(ui.pairCuts) ? ui.pairCuts : []).slice(0,2)
+      .filter(item => item && typeof item.id === 'string' && ['original','original-text','terms','numeric'].includes(item.source))
+      .map(item => ({id:item.id, source:item.source, values:strings(item.values).slice(0,2500),
+        ranges:(Array.isArray(item.ranges) ? item.ranges : []).slice(0,2500)
+          .filter(range => range && typeof range.minimum === 'string' && typeof range.maximum === 'string')
+          .map(({minimum,maximum}) => ({minimum,maximum}))})),
     pairTitle: typeof ui.pairTitle === 'string' ? ui.pairTitle : '',
     pairComment: typeof ui.pairComment === 'string' ? ui.pairComment : '',
-    tabulation: {questions:strings(ui.tabulation?.questions).slice(0,4),title:typeof ui.tabulation?.title==='string'?ui.tabulation.title.slice(0,200):'',comment:typeof ui.tabulation?.comment==='string'?ui.tabulation.comment.slice(0,1000):'',editingKey:typeof ui.tabulation?.editingKey==='string'?ui.tabulation.editingKey:''},
+    tabulation: {questions:strings(ui.tabulation?.questions).slice(0,4),title:typeof ui.tabulation?.title==='string'?ui.tabulation.title.slice(0,200):'',comment:typeof ui.tabulation?.comment==='string'?ui.tabulation.comment.slice(0,1000):'',editingKey:typeof ui.tabulation?.editingKey==='string'?ui.tabulation.editingKey:'',
+      ...(ui.tabulation?.cuts?{cuts:ui.tabulation.cuts}:{}), ...(typeof ui.tabulation?.mean==='string'?{mean:ui.tabulation.mean}:{})},
     localCrosses: (Array.isArray(ui.localCrosses)?ui.localCrosses:[]).filter(item=>item&&['id','row','column'].every(key=>typeof item[key]==='string')&&item.id.startsWith('local-')).slice(0,100).map(({id,row,column})=>({id,row,column})),
     crossLabels: (Array.isArray(ui.crossLabels) ? ui.crossLabels : [])
       .filter(item => item && ['id', 'row', 'column'].every(key => typeof item[key] === 'string'))
@@ -92,5 +130,5 @@ function createReportDraftStore(getStorage, scope, now = Date.now) {
   };
 }
 
-if (typeof module !== 'undefined') module.exports = {createReportDraftStore, reportDraftConfiguration, reportServerConfiguration, reportTemplateConfiguration, reportLocalCrossForPair};
-if (typeof window !== 'undefined') window.ReportDrafts = {createReportDraftStore, reportServerConfiguration, reportTemplateConfiguration, reportLocalCrossForPair};
+if (typeof module !== 'undefined') module.exports = {createReportDraftStore, reportDraftConfiguration, reportServerConfiguration, reportTemplateConfiguration, reportLocalCrossForPair, reconcileReportQuestions};
+if (typeof window !== 'undefined') window.ReportDrafts = {createReportDraftStore, reportServerConfiguration, reportTemplateConfiguration, reportLocalCrossForPair, reconcileReportQuestions};

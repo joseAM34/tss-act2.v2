@@ -1,6 +1,6 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
-const {createReportDraftStore, reportDraftConfiguration, reportServerConfiguration, reportTemplateConfiguration, reportLocalCrossForPair} = require('../../main/resources/static/js/report-draft.js');
+const {createReportDraftStore, reportDraftConfiguration, reportServerConfiguration, reportTemplateConfiguration, reportLocalCrossForPair, reconcileReportQuestions} = require('../../main/resources/static/js/report-draft.js');
 const scope = {owner: 'admin-a', analysisId: 'cut-a', mode: 'report', templateHash: ''};
 test('respalda definiciones de cruces locales sin guardar conteos ni datos de participantes',()=>{
   const storage=memory(),store=createReportDraftStore(()=>storage,scope);store.load();
@@ -9,6 +9,15 @@ test('respalda definiciones de cruces locales sin guardar conteos ni datos de pa
   assert.deepEqual(saved.value.ui.localCrosses,[{id:'local-one',row:'q1',column:'q2'}]);assert(![...storage.data.values()][0].includes('privado'));
 });
 const config = () => ({analysisId: 'cut-a', title: 'Mi reporte', introduction: 'Texto pendiente', context: true, tables: true, charts: true, comment: 'Comentario', questions: [{id: 'q1', included: true, title: 'Título', comment: 'Nota', representations: ['bars'], sensitiveAcknowledged: true}], crossIds: ['c1'], crossSettings: [{id: 'c1', title: 'Comparación', comment: '', representations: ['heat']}], advanced: [{type: 'scatter', questions: ['q1','q2'], title: 'Dispersión', comment: '', included: true}]});
+test('recupera el borrador con las representaciones vigentes tras cambiar la extracción', () => {
+  const draft = config();
+  draft.questions[0].representations = ['histogram', 'pie'];
+  assert.equal(reconcileReportQuestions(draft,[{question_id:'q1',type:'coverage',numeric:{n:2}}],true),true);
+  assert.deepEqual(draft.questions[0].representations,['table']);
+  draft.questions[0].representations = ['text-content','bars'];
+  assert.equal(reconcileReportQuestions(draft,[{question_id:'q1',type:'coverage',sensitive_text:true,text_counts:{}}],true),true);
+  assert.deepEqual(draft.questions[0].representations,['bars']);
+});
 test('payload al backend excluye settings temporales sin borrar el borrador ni confirmaciones sensibles',()=>{
   const source=config();source.crossSettings.push({id:'local-unchecked',title:'Local pendiente',representations:['table']});
   const outgoing=reportServerConfiguration(source);

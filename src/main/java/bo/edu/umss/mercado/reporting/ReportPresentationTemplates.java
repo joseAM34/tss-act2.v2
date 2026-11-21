@@ -2,6 +2,7 @@ package bo.edu.umss.mercado.reporting;
 
 import bo.edu.umss.mercado.data.CanonicalJson;
 import bo.edu.umss.mercado.statistics.GenericCrossService;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,7 +14,13 @@ import org.springframework.web.server.ResponseStatusException;
 /** Reusable presentation recipes: no source rows, source identifiers or report comments. */
 @Service
 public class ReportPresentationTemplates {
-    public record Recipe(String row,String column,String title,List<String> representations) {}
+    public record Recipe(String row,String column,String title,List<String> representations,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) ReportCrossCuts.Cut rowCut,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) ReportCrossCuts.Cut columnCut) {
+        public Recipe(String row,String column,String title,List<String> representations) {
+            this(row,column,title,representations,null,null);
+        }
+    }
     public record Definition(String instrumentHash,ReportCustomization.Configuration configuration,List<Recipe> crosses) {}
     public record Summary(String id,String name) {}
     public record Stored(String id,String name,String hash,Definition definition) {}
@@ -32,7 +39,7 @@ public class ReportPresentationTemplates {
     @Transactional public String duplicate(String id,String hash,String name,String actor){var previous=lock(id,hash);String copy=UUID.randomUUID().toString();var d=previous.definition();var definition=new Definition(d.instrumentHash(),clean(d.configuration(),"",List.of(),List.of()),d.crosses());jdbc.update("INSERT INTO report_presentation_template(id,name,actor,created_at,definition_json,definition_hash) VALUES(?,?,?,?,?,?)",copy,name(name),actor,OffsetDateTime.now(),CanonicalJson.json(definition),CanonicalJson.hash(definition));event(copy,"DUPLICAR",actor,Map.of("source",id,"template",stored(copy)));return copy;}
     @Transactional public String save(ReportCustomization.Configuration config,String previewHash,String id,String expectedHash,String name,String actor){
         var content=reports.preview(config,actor);if(!CanonicalJson.hash(content).equals(previewHash))throw new ResponseStatusException(HttpStatus.CONFLICT,"Revisa la vista previa actual antes de guardar la plantilla.");
-        var recipes=new ArrayList<Recipe>();for(String crossId:config.crossIds()){var source=crosses.get(crossId);var spec=CanonicalJson.read(CanonicalJson.json(source.get("spec")),GenericCrossService.Spec.class);var setting=config.crossSettings()==null?null:config.crossSettings().stream().filter(c->c.id().equals(crossId)).findFirst().orElse(null);recipes.add(new Recipe(spec.rowQuestion(),spec.columnQuestion(),setting==null?"Comparación":setting.title(),setting==null?null:setting.representations()));}
+        var recipes=new ArrayList<Recipe>();for(String crossId:config.crossIds()){var source=crosses.get(crossId);var spec=CanonicalJson.read(CanonicalJson.json(source.get("spec")),GenericCrossService.Spec.class);var setting=config.crossSettings()==null?null:config.crossSettings().stream().filter(c->c.id().equals(crossId)).findFirst().orElse(null);recipes.add(new Recipe(spec.rowQuestion(),spec.columnQuestion(),setting==null?"Comparación":setting.title(),setting==null?null:setting.representations(),recipeCut(spec.rowAxis()),recipeCut(spec.columnAxis())));}
         var definition=new Definition(Objects.toString(((Map<?,?>)content.get("context")).get("definition_hash")),clean(config,"",List.of(),List.of()),recipes);String title=name(name==null||name.isBlank()?config.title():name);
         if(id==null||id.isBlank()){id=UUID.randomUUID().toString();jdbc.update("INSERT INTO report_presentation_template(id,name,actor,created_at,definition_json,definition_hash) VALUES(?,?,?,?,?,?)",id,title,actor,OffsetDateTime.now(),CanonicalJson.json(definition),CanonicalJson.hash(definition));event(id,"CREAR",actor,stored(id));}
         else{var previous=lock(id,expectedHash);if(!previous.definition().instrumentHash().equals(definition.instrumentHash()))throw new IllegalArgumentException("La fuente no corresponde al instrumento de esta plantilla.");jdbc.update("UPDATE report_presentation_template SET name=?,actor=?,definition_json=?,definition_hash=? WHERE id=?",title,actor,CanonicalJson.json(definition),CanonicalJson.hash(definition),id);event(id,"EDITAR",actor,Map.of("before",previous,"after",stored(id)));}
@@ -57,7 +64,7 @@ public class ReportPresentationTemplates {
         if(!definition.instrumentHash().equals(((Map<?,?>)preview.get("context")).get("definition_hash")))throw new IllegalArgumentException("La plantilla requiere la misma definición del instrumento. Selecciona una compatible.");
         var ids=new ArrayList<String>();var settings=new ArrayList<ReportCustomization.Cross>();
         for(var recipe:definition.crosses()){
-            var pair=new ReportCrossComposer.Pair(analysisId,recipe.row(),recipe.column(),recipe.representations());
+            var pair=new ReportCrossComposer.Pair(analysisId,recipe.row(),recipe.column(),recipe.representations(),null,null,recipe.rowCut(),recipe.columnCut());
             var saved=composer.save(new ReportCrossComposer.Save(pair,CanonicalJson.hash(composer.preview(pair))),actor);
             String crossId=(String)saved.get("id");ids.add(crossId);settings.add(new ReportCustomization.Cross(crossId,recipe.title(),"",recipe.representations()));
         }
@@ -67,7 +74,20 @@ public class ReportPresentationTemplates {
         var adapted=new ReportCustomization.Configuration(analysisId,c.title(),c.introduction(),c.context(),c.tables(),c.charts(),"",questions,ids,settings,c.advanced());
         var applied=clean(adapted,analysisId,ids,settings);reports.preview(applied,actor);return applied;
     }
+    private static ReportCrossCuts.Cut recipeCut(GenericCrossService.Axis axis) {
+        if (axis == null) return null;
+        if ("original-text".equals(axis.source())) {
+            throw new IllegalArgumentException("Para guardar una plantilla reutilizable, usa términos o cantidades en los cortes de texto abierto. Los números de respuesta original pertenecen al conjunto actual.");
+        }
+        return new ReportCrossCuts.Cut(axis.source(), axis.values(),
+                axis.ranges().stream().map(range -> new ReportCrossCuts.Range(range.getFirst(), range.getLast())).toList());
+    }
     private static ReportCustomization.Configuration clean(ReportCustomization.Configuration c,String analysis,List<String> ids,List<ReportCustomization.Cross> settings){
-        return new ReportCustomization.Configuration(analysis,c.title(),c.introduction(),c.context(),c.tables(),c.charts(),"",c.questions().stream().map(q->new ReportCustomization.Question(q.id(),q.included(),q.title(),"",q.sensitiveAcknowledged()?List.of("table"):q.representations())).toList(),ids,settings,c.advanced()==null?null:c.advanced().stream().map(a->new ReportCustomization.Advanced(a.type(),a.questions(),a.title(),"",a.included())).toList());
+        return new ReportCustomization.Configuration(analysis,c.title(),c.introduction(),c.context(),c.tables(),c.charts(),"",c.questions().stream().map(q->new ReportCustomization.Question(q.id(),q.included(),q.title(),"",q.sensitiveAcknowledged()?List.of("table"):q.representations())).toList(),ids,settings,c.advanced()==null?null:c.advanced().stream().map(ReportPresentationTemplates::cleanAdvanced).toList());
+    }
+    private static ReportCustomization.Advanced cleanAdvanced(ReportCustomization.Advanced a){
+        if(a.cuts()!=null&&a.cuts().values().stream().anyMatch(cut->"original-text".equals(cut.source())))
+            throw new IllegalArgumentException("Para reutilizar una tabulación en una plantilla, agrupa el texto abierto por términos o cantidades. Los números de respuesta original pertenecen al conjunto actual.");
+        return new ReportCustomization.Advanced(a.type(),a.questions(),a.title(),"",a.included(),a.cuts(),a.mean());
     }
 }

@@ -69,7 +69,90 @@ class WorkspaceResultsIntegrationTest {
         String preview=mvc.perform(post("/admin/reportes/personalizar/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(config))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         java.nio.file.Files.writeString(dir.resolve("preview.json"),preview);java.nio.file.Files.writeString(dir.resolve("tabulation-preview.json"),preview);
         String report=reports.generateCustomized(config,CanonicalJson.hash(content),ACTOR),frozen=CanonicalJson.json(reports.get(report));
+        String cutEndpoint="/admin/reportes/personalizar/cruces";
+        mvc.perform(get(cutEndpoint+"/cortes").param("analysisId",analysis).param("question","vida_profesional")
+                .with(user("viewer").roles("USER"))).andExpect(status().isForbidden());
+        mvc.perform(get(cutEndpoint+"/cortes").param("analysisId",analysis).param("question","vida_profesional"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sources[?(@.id == 'numeric')].maximum").value("1.5"));
+        var overlap = new ReportCrossCuts.Cut("numeric", List.of(), List.of(new ReportCrossCuts.Range("1","1.3"),new ReportCrossCuts.Range("1.25","1.5")));
+        var invalid = new ReportCrossComposer.Pair(analysis,"sector","vida_profesional",List.of("table"),true,true,null,overlap);
+        mvc.perform(post(cutEndpoint+"/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(invalid)))
+                .andExpect(status().isBadRequest());
+        var ranges = new ReportCrossCuts.Cut("numeric", List.of(), List.of(new ReportCrossCuts.Range("1.5","1.5"),new ReportCrossCuts.Range("1","1.5")));
+        var rangePair = new ReportCrossComposer.Pair(analysis,"sector","vida_profesional",List.of("table"),true,true,null,ranges);
+        mvc.perform(post(cutEndpoint+"/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(rangePair)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cross.result.unique_submissions").value(2))
+                .andExpect(jsonPath("$.cross.result.table.observed[0][0]").value(1))
+                .andExpect(jsonPath("$.cross.result.table.observed[0][1]").value(1))
+                .andExpect(jsonPath("$.cross.result.column_options[1].label").value("≥ 1 y < 1.5 años"));
+        var cut = new ReportCrossCuts.Cut("numeric", List.of("1.50","1.25"), List.of());
+        var customizedTab = new ReportCustomization.Advanced("tabulation",List.of("sector","vida_profesional"),
+                "Experiencia agrupada","",true,Map.of("vida_profesional",cut),"vida_profesional");
+        String tabEndpoint="/admin/reportes/personalizar/tabulaciones/vista-previa";
+        mvc.perform(post(tabEndpoint).param("analysisId",analysis).contentType("application/json").content(CanonicalJson.json(customizedTab)))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(tabEndpoint).param("analysisId",analysis).with(csrf()).contentType("application/json").content(CanonicalJson.json(customizedTab)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.dimensions.length()").value(2))
+                .andExpect(jsonPath("$.eligible_submissions").value(1)).andExpect(jsonPath("$.numeric_n").value(1))
+                .andExpect(jsonPath("$.mean").value(1.5)).andExpect(jsonPath("$.cells[1].frequency").value(0));
+        var customizedConfig=new ReportCustomization.Configuration(analysis,defaults.title(),"",true,true,true,"",
+                defaults.questions(),List.of(),List.of(),List.of(customizedTab),true,true);
+        var customizedContent=reports.preview(customizedConfig,ACTOR);
+        String customizedReport=reports.generateCustomized(customizedConfig,CanonicalJson.hash(customizedContent),ACTOR);
+        String frozenCustomized=CanonicalJson.json(reports.get(customizedReport));
+        var pair = new ReportCrossComposer.Pair(analysis,"sector","vida_profesional",List.of("table"),true,true,null,cut);
+        var cutPreview = json(mvc.perform(post(cutEndpoint+"/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(pair)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cross.result.unique_submissions").value(1))
+                .andExpect(jsonPath("$.cross.result.outside_cut").value(1)).andExpect(jsonPath("$.cross.result.table.observed[0][1]").value(0))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var saved = json(mvc.perform(post(cutEndpoint).with(csrf()).contentType("application/json")
+                .content(CanonicalJson.json(new ReportCrossComposer.Save(pair,cutPreview.get("hash").toString()))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        String crossId = saved.get("id").toString(), frozenCross = CanonicalJson.json(crosses.get(crossId));
         dictionaries.saveNumeric(frame.logical(),"vida_profesional",1,true,"años","1=1 año\n1.5=18 meses\n2=2 años",ACTOR);assertThat(CanonicalJson.json(reports.get(report))).isEqualTo(frozen);
+        assertThat(CanonicalJson.json(crosses.get(crossId))).isEqualTo(frozenCross);
+        assertThat(CanonicalJson.json(reports.get(customizedReport))).isEqualTo(frozenCustomized);
+        mvc.perform(get("/admin/cruces-generales/"+crossId)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Fuera de los cortes")));
+    }
+
+    @Test void extractedTermsCountUniqueSubmissionsAndNeverEnableChiSquare() throws Exception {
+        String v = drafts.create("Herramientas ficticias", "Prueba", ACTOR);
+        drafts.section(v,0,null,"Datos",ACTOR);
+        String section = drafts.get(v).sections().getFirst().id();
+        drafts.question(v,1,section,new Question("sector","Datos","Sector","radio",false,
+                List.of(new Question.Option("A","A"),new Question.Option("B","B")),null,null,0,1,"",null,null),true,ACTOR);
+        drafts.question(v,2,section,new Question("tools","Datos","Herramientas utilizadas","text",false,
+                List.of(),null,null,0,1,"",null,null),true,ACTOR);
+        publications.publish(v,3,ACTOR);
+        for (var input : List.of(List.of("A","Java y Python"), List.of("B","Java"), List.of("B","Ruby"))) {
+            var values = new LinkedMultiValueMap<String,String>();
+            values.set("consent","SI"); values.set("sector",input.getFirst()); values.set("tools",input.getLast());
+            responses.savePublished(v,UUID.randomUUID().toString(),validator.validate(publications.get(v).content().definition(),values));
+        }
+        var frame = results.load(slug(v),List.of(v),"","",ACTOR);
+        dictionaries.saveScoped(frame.logical(),"tools","PRIVATE",0,0,"java=java\npython=python",ACTOR);
+        String analysis = results.materialize(frame,ACTOR);
+        var cut = new ReportCrossCuts.Cut("terms",List.of("java","python"),List.of());
+        var defaultTerms = new ReportCustomization.Advanced("tabulation",List.of("sector","tools"),"Herramientas","",true,
+                Map.of("tools",new ReportCrossCuts.Cut("terms",null,null)),null);
+        mvc.perform(post("/admin/reportes/personalizar/tabulaciones/vista-previa").param("analysisId",analysis).with(csrf())
+                .contentType("application/json").content(CanonicalJson.json(defaultTerms)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.dimensions[1].options.length()").value(2))
+                .andExpect(jsonPath("$.eligible_submissions").value(2)).andExpect(jsonPath("$.assignments").value(3));
+        var pair = new ReportCrossComposer.Pair(analysis,"sector","tools",List.of("table"),true,true,null,cut);
+        String endpoint = "/admin/reportes/personalizar/cruces";
+        mvc.perform(post(endpoint+"/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(pair)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cross.result.unique_submissions").value(2))
+                .andExpect(jsonPath("$.cross.result.outside_cut").value(1)).andExpect(jsonPath("$.cross.result.table.n").value(3))
+                .andExpect(jsonPath("$.cross.result.table.status").value("SELECCION_MULTIPLE"))
+                .andExpect(jsonPath("$.cross.result.table.p").doesNotExist())
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Java y Python"))));
+        var raw = new ReportCrossCuts.Cut("original-text",List.of("1"),List.of());
+        var rawPair = new ReportCrossComposer.Pair(analysis,"sector","tools",List.of("table"),false,false,null,raw);
+        mvc.perform(post(endpoint+"/vista-previa").with(csrf()).contentType("application/json").content(CanonicalJson.json(rawPair)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.cross.result.column_options[0].label").value("Respuesta original 1"))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Java y Python"))));
     }
     @Test @SuppressWarnings("unchecked") void multivariableTabulationIsPreparedVerifiedFrozenAndExported()throws Exception{
         String v=publish();response(v,"SI",2);response(v,"NO_SABE",8);

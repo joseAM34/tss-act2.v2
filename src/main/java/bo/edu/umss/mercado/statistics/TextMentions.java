@@ -38,6 +38,11 @@ public final class TextMentions {
     public static List<Map<String,Object>> highlights(String text,String rules){
         return highlights(text,parse(rules),rules);
     }
+    public static List<List<Object>> matchedThemes(List<String> answers, String rules) {
+        var themes = parse(rules);
+        return answers.stream().map(text -> text == null ? null : highlights(text, themes, rules).stream()
+                .map(match -> match.get("theme")).distinct().toList()).toList();
+    }
     private static List<Map<String,Object>> highlights(String text,List<Theme> themes,String rules){
         var matcher=Pattern.compile("[\\p{L}\\p{N}]+(?:\\+\\+|#)?").matcher(text);var words=new ArrayList<String>();var starts=new ArrayList<Integer>();var ends=new ArrayList<Integer>();
         while(matcher.find()){words.add(normalize(matcher.group()));starts.add(matcher.start());ends.add(matcher.end());}

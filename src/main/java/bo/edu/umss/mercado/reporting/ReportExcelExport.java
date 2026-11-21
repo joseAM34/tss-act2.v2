@@ -192,11 +192,12 @@ public final class ReportExcelExport {
             var c=map(saved.get("result"));var t=map(c.get("table"));var rows=maps(c.get("row_options"));var cols=maps(c.get("column_options"));int nr=rows.size(),nc=cols.size();if(nr==0||nc==0)return;
             var s=book.sheet("C%03d".formatted(++crosses));String title=Objects.toString(saved.get("display_title"),text(c.get("row_label"))+" × "+text(c.get("column_label")));entry(s,title,text(c.get("origin")));
             s.row(1,title);s.row(2,"Estado congelado",t.get("status"),"Motivo",t.get("reason"));s.row(3,"Diagnóstico descriptivo. Editar celdas no documenta independencia ni autoriza una prueba suspendida.");
+            if(c.containsKey("unique_submissions"))s.row(4,"Envíos únicos incluidos",c.get("unique_submissions"),"Fuera de los cortes",c.get("outside_cut"));
             int first=7,last=6+nr,totalRow=last+1,totalCol=nc+2;s.put(6,1,"Observadas",1);for(int j=0;j<nc;j++)s.put(6,j+2,cols.get(j).get("label"),1);s.put(6,totalCol,"Total fila",1);
             var observed=list(t.get("observed"));var rowTotals=list(t.get("row_totals"));var colTotals=list(t.get("column_totals"));
             for(int i=0;i<nr;i++){int r=first+i;s.put(r,1,rows.get(i).get("label"));for(int j=0;j<nc;j++){Object o=list(observed.get(i)).get(j);s.put(r,j+2,o,2);check("O["+i+","+j+"]",o,s,r,j+2);}calculated(s,r,totalCol,"SUM(B"+r+":"+ReportExport.column(nc+1)+r+")",rowTotals.get(i),rowTotals.get(i),"Total fila");}
             for(int j=0;j<nc;j++)calculated(s,totalRow,j+2,"SUM("+range(j+2,first,last)+")",colTotals.get(j),colTotals.get(j),"Total columna");
-            calculated(s,totalRow,totalCol,"SUM("+range(totalCol,first,last)+")",t.get("n"),t.get("n"),"Pares con valor");String n="$"+ReportExport.column(totalCol)+"$"+totalRow;
+            calculated(s,totalRow,totalCol,"SUM("+range(totalCol,first,last)+")",t.get("n"),t.get("n"),Boolean.TRUE.equals(c.get("multiple_memberships"))?"Pertenencias a celdas":"Pares con valor");String n="$"+ReportExport.column(totalCol)+"$"+totalRow;
             var styles=graphs(saved,"heat");if(charts&&styles.contains("heat"))s.heats.add("B"+first+":"+ReportExport.column(nc+1)+last);
             int expectedStart=0;for(String metric:List.of("expected","row_percentages","column_percentages","total_percentages")){
                 int heading=s.lastRow+3,start=heading+1;if(metric.equals("expected"))expectedStart=start;s.put(heading,1,metric,1);for(int j=0;j<nc;j++)s.put(heading,j+2,cols.get(j).get("label"),1);

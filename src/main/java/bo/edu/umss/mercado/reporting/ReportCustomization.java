@@ -14,7 +14,13 @@ public final class ReportCustomization {
         public Cross(String id,String title,String comment){this(id,title,comment,null);}
         public Cross { representations=representations==null?null:List.copyOf(representations); }
     }
-    public record Advanced(String type,List<String> questions,String title,String comment,boolean included) {
+    public record Advanced(String type,List<String> questions,String title,String comment,boolean included,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Map<String,ReportCrossCuts.Cut> cuts,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String mean) {
+        public Advanced(String type,List<String> questions,String title,String comment,boolean included){
+            this(type,questions,title,comment,included,null,null);
+        }
+        public boolean personalized(){return cuts!=null&&!cuts.isEmpty()||mean!=null;}
         public Advanced { questions=questions==null?null:List.copyOf(questions); }
     }
     public record Configuration(String analysisId,String title,String introduction,boolean context,boolean tables,boolean charts,
@@ -107,7 +113,8 @@ public final class ReportCustomization {
             if(Boolean.TRUE.equals(config.assumeIndependent())||Boolean.TRUE.equals(config.exploratorySmallCounts())){
                 @SuppressWarnings("unchecked") var originalResult=(Map<String,Object>)original.get("result");
                 @SuppressWarnings("unchecked") var originalTable=(Map<String,Object>)originalResult.get("table");
-                if(Boolean.TRUE.equals(config.assumeIndependent())&&!Boolean.TRUE.equals(originalTable.get("independence_documented"))||Boolean.TRUE.equals(config.exploratorySmallCounts())&&"FRECUENCIAS_INSUFICIENTES".equals(originalTable.get("status"))){
+                if(!Boolean.TRUE.equals(originalResult.get("multiple_memberships"))
+                        && (Boolean.TRUE.equals(config.assumeIndependent())&&!Boolean.TRUE.equals(originalTable.get("independence_documented"))||Boolean.TRUE.equals(config.exploratorySmallCounts())&&"FRECUENCIAS_INSUFICIENTES".equals(originalTable.get("status")))){
                     @SuppressWarnings("unchecked") var observed=(List<List<Number>>)originalTable.get("observed");
                     long[][] counts=observed.stream().map(r->r.stream().mapToLong(Number::longValue).toArray()).toArray(long[][]::new);
                     var table=bo.edu.umss.mercado.statistics.StatisticalMath.contingency(counts,Boolean.TRUE.equals(config.assumeIndependent())||Boolean.TRUE.equals(originalTable.get("independence_documented")),Boolean.TRUE.equals(originalTable.get("structural_zeros")),((Number)originalTable.get("alpha")).doubleValue(),Boolean.TRUE.equals(config.exploratorySmallCounts()));

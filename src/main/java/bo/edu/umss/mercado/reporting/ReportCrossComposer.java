@@ -12,7 +12,10 @@ import org.springframework.web.server.ResponseStatusException;
 /** Builds exploratory comparisons from an analysis' exact frozen preparation. */
 @Service
 public class ReportCrossComposer {
-    public record Pair(String analysisId,String row,String column,List<String> representations,Boolean assumeIndependent,Boolean exploratorySmallCounts) {
+    public record Pair(String analysisId,String row,String column,List<String> representations,Boolean assumeIndependent,Boolean exploratorySmallCounts,ReportCrossCuts.Cut rowCut,ReportCrossCuts.Cut columnCut) {
+        public Pair(String analysisId,String row,String column,List<String> representations,Boolean assumeIndependent,Boolean exploratorySmallCounts){
+            this(analysisId,row,column,representations,assumeIndependent,exploratorySmallCounts,null,null);
+        }
         public Pair(String analysisId,String row,String column,List<String> representations,Boolean assumeIndependent){this(analysisId,row,column,representations,assumeIndependent,null);}
         public Pair(String analysisId,String row,String column,List<String> representations){this(analysisId,row,column,representations,null);}
         public Pair(String analysisId,String row,String column){this(analysisId,row,column,null);}
@@ -22,7 +25,13 @@ public class ReportCrossComposer {
     private final GenericAnalysisService analyses;
     private final GenericCrossService crosses;
     private final JdbcTemplate jdbc;
-    public ReportCrossComposer(GenericAnalysisService analyses,GenericCrossService crosses,JdbcTemplate jdbc){this.analyses=analyses;this.crosses=crosses;this.jdbc=jdbc;}
+    private final ReportCrossCuts cuts;
+    public ReportCrossComposer(GenericAnalysisService analyses,GenericCrossService crosses,JdbcTemplate jdbc,ReportCrossCuts cuts){this.analyses=analyses;this.crosses=crosses;this.jdbc=jdbc;this.cuts=cuts;}
+
+    public List<Map<String,Object>> cutOptions(String analysisId, String question) {
+        var analysis = analyses.get(analysisId);
+        return cuts.options(crosses.source((String) analysis.get("preparation_id")), question);
+    }
     @Transactional(readOnly=true)
     @SuppressWarnings("unchecked")
     public Map<String,Object> localSource(String analysisId){
@@ -30,7 +39,7 @@ public class ReportCrossComposer {
         var logical=crosses.source((String)analysis.get("preparation_id"));
         var dictionary=((List<Map<String,Object>>)logical.get("dictionary")).stream()
                 .filter(q->"NOMINAL".equals(q.get("treatment"))&&Set.of("radio","select").contains(q.get("type")))
-                .filter(q->!TextFieldPolicy.sensitive(q.getOrDefault("original_type",q.get("type")),q.get("label")))
+                .filter(ReportCrossCuts::available)
                 .map(q->Map.<String,Object>of("id",q.get("question_id"),"label",q.get("label"),"options",q.get("options"))).toList();
         var rows=new ArrayList<List<Object>>();
         for(var member:(List<Map<String,Object>>)logical.get("matrix")){
@@ -55,8 +64,10 @@ public class ReportCrossComposer {
         var groups=new HashMap<Object,Object>();
         for(var question:(List<Map<String,Object>>)definition.get("questions"))groups.put(question.get("id"),question.get("section"));
         return ((List<Map<String,Object>>)logical.get("dictionary")).stream().map(q->{
-            boolean eligible="NOMINAL".equals(q.get("treatment"))&&Set.of("radio","select").contains(q.get("type"));
-            return Map.<String,Object>of("id",q.get("question_id"),"label",q.get("label"),"eligible",eligible,
+            boolean configurable=ReportCrossCuts.available(q);
+            boolean eligible=configurable&&"NOMINAL".equals(q.get("treatment"))&&Set.of("radio","select").contains(q.get("type"));
+            return Map.<String,Object>of("id",q.get("question_id"),"label",q.get("label"),"eligible",eligible,"configurable",configurable,
+                "numeric","MAGNITUD_ENTERA".equals(q.get("treatment")),
                 "group",Objects.toString(groups.get(q.get("question_id")),"Preguntas del conjunto"), "options",((List<?>)q.get("options")).size(),
                 "reason",eligible?"Compatible con otra pregunta de selección única, hasta 2500 celdas.":"Este cruce requiere categorías nominales de selección única.");
         }).toList();
@@ -85,7 +96,11 @@ public class ReportCrossComposer {
     public Map<String,Object> preview(Pair pair){
         if(pair==null)throw new IllegalArgumentException("Selecciona dos preguntas.");
         var analysis=analyses.get(pair.analysisId());var logical=crosses.source((String)analysis.get("preparation_id"));
-        var spec=new GenericCrossService.Spec(pair.row(),pair.column(),.05,false,"","",false);
+        var available = ((List<?>) logical.get("dictionary")).stream().map(item -> (Map<String,Object>) item)
+                .filter(ReportCrossCuts::available).map(field -> field.get("question_id")).toList();
+        if (!available.contains(pair.row()) || !available.contains(pair.column())) throw new IllegalArgumentException("Selecciona dos preguntas disponibles.");
+        var spec=new GenericCrossService.Spec(pair.row(),pair.column(),.05,false,"","",false,
+                cuts.resolve(logical,pair.row(),pair.rowCut()),cuts.resolve(logical,pair.column(),pair.columnCut()));
         var result=crosses.calculate(logical,spec);var snapshot=new LinkedHashMap<String,Object>();
         snapshot.put("id","preview");snapshot.put("preparation_id",analysis.get("preparation_id"));snapshot.put("source_hash",analysis.get("source_hash"));
         snapshot.put("spec",spec);snapshot.put("spec_hash",CanonicalJson.hash(spec));snapshot.put("result",result);snapshot.put("result_hash",CanonicalJson.hash(result));

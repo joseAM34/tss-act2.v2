@@ -60,6 +60,10 @@ public final class ReportAdvancedProjection {
         return map("bins",bins,"n",values.size(),"method","Sturges: techo(1+log2(n)), máximo 20 intervalos iguales. Intervalos [inferior, superior); último cerrado. Valor constante: un intervalo puntual.");
     }
     public static List<Map<String,Object>> charts(ReportCustomization.Configuration configuration,Map<String,Object> logical){
+        return charts(configuration,logical,null);
+    }
+    static List<Map<String,Object>> charts(ReportCustomization.Configuration configuration,Map<String,Object> logical,
+                                           java.util.function.Function<ReportCustomization.Advanced,Map<String,Object>> personalized){
         if(configuration.advanced()==null)return List.of();var charts=new ArrayList<Map<String,Object>>();var keys=new HashSet<String>();Map<String,Object> tabulationSource=null;
         for(var setting:configuration.advanced()){
             if(setting.questions()==null||setting.questions().size()<2||setting.questions().size()>5||new HashSet<>(setting.questions()).size()!=setting.questions().size())throw new IllegalArgumentException("Selecciona preguntas distintas para el gráfico avanzado.");
@@ -78,8 +82,13 @@ public final class ReportAdvancedProjection {
                     complete&=base>0;criteria.add(map("label",field(logical,id).get("label"),"numerator",agreement,"base",base,"no_sabe",unknown,"missing",missing,"not_applicable",notApplicable,"percentage",base==0?null:agreement*100.0/base));}
                 chart=map("type","radar","criteria",criteria,"available",complete,"method","Acuerdo parcial/total sobre respuestas sustantivas, base propia por criterio; No sabe separado. Ejes 0–100 %. Sin índice global ni relleno de series incompletas.");
             }else if("tabulation".equals(setting.type())){
-                if(tabulationSource==null)tabulationSource=MultivariableTabulation.source(logical);
-                chart=MultivariableTabulation.calculate(tabulationSource,setting.questions());
+                if(setting.personalized()){
+                    if(personalized==null)throw new IllegalArgumentException("La tabulación personalizada requiere su fuente congelada.");
+                    chart=personalized.apply(setting);
+                }else{
+                    if(tabulationSource==null)tabulationSource=MultivariableTabulation.source(logical);
+                    chart=MultivariableTabulation.calculate(tabulationSource,setting.questions());
+                }
             }else throw new IllegalArgumentException("Tipo de gráfico avanzado no admitido.");
             chart.putAll(map("id",key,"title",setting.title(),"comment",setting.comment()));if(setting.included())charts.add(chart);
         }return charts;

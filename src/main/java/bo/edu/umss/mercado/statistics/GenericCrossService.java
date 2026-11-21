@@ -2,6 +2,7 @@ package bo.edu.umss.mercado.statistics;
 
 import bo.edu.umss.mercado.data.CanonicalJson;
 import bo.edu.umss.mercado.wrangling.GenericPreparationService;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.*;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,8 +15,17 @@ import static bo.edu.umss.mercado.statistics.StatisticalMath.map;
 @Service
 public class GenericCrossService {
     public static final String PROTOCOL = "CRUCE_GENERAL_V1";
+    public record Axis(String source, String sourceHash, List<String> labels, List<String> values,
+                       List<List<String>> ranges, List<List<Integer>> assignments, boolean multiple) {}
     public record Spec(String rowQuestion, String columnQuestion, double alpha, boolean independenceDocumented,
-                       String unit, String evidence, boolean structuralZeros) {}
+                       String unit, String evidence, boolean structuralZeros,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) Axis rowAxis,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) Axis columnAxis) {
+        public Spec(String rowQuestion, String columnQuestion, double alpha, boolean independenceDocumented,
+                    String unit, String evidence, boolean structuralZeros) {
+            this(rowQuestion, columnQuestion, alpha, independenceDocumented, unit, evidence, structuralZeros, null, null);
+        }
+    }
     public record Summary(String id, String preparationId, String createdAt) {}
     private final JdbcTemplate jdbc;
     private final GenericPreparationService preparation;
@@ -63,27 +73,43 @@ public class GenericCrossService {
         if (spec.unit() == null || spec.evidence() == null || spec.unit().length() > 120 || spec.evidence().length() > 2000) throw new IllegalArgumentException("Unidad o evidencia no válida.");
         if (spec.independenceDocumented() && (spec.unit().isBlank() || spec.evidence().isBlank())) throw new IllegalArgumentException("Documenta la unidad y evidencia antes de declarar independencia.");
         var dictionary = (List<Map<String, Object>>) logical.get("dictionary");
-        var row = dictionary.stream().filter(q -> spec.rowQuestion().equals(q.get("question_id")) && eligible(q)).findFirst().orElseThrow(() -> new IllegalArgumentException("La pregunta de filas debe ser nominal y de selección única incluida en este conjunto."));
-        var column = dictionary.stream().filter(q -> spec.columnQuestion().equals(q.get("question_id")) && eligible(q)).findFirst().orElseThrow(() -> new IllegalArgumentException("La pregunta de columnas debe ser nominal y de selección única incluida en este conjunto."));
-        var rowOptions = (List<Map<String, Object>>) row.get("options"); var columnOptions = (List<Map<String, Object>>) column.get("options");
+        var row = axisField(dictionary, spec.rowQuestion(), spec.rowAxis());
+        var column = axisField(dictionary, spec.columnQuestion(), spec.columnAxis());
+        var rowOptions = axisOptions(row, spec.rowAxis()); var columnOptions = axisOptions(column, spec.columnAxis());
         if ((long) rowOptions.size() * columnOptions.size() > 2500) throw new IllegalArgumentException("El cruce admite hasta 2500 celdas. Revisa el número de categorías.");
         var rowCodes = rowOptions.stream().map(o -> o.get("value")).toList(); var columnCodes = columnOptions.stream().map(o -> o.get("value")).toList();
         long[][] counts = new long[rowCodes.size()][columnCodes.size()];
-        var states = new TreeMap<String, Integer>(); int excluded = 0;
+        var states = new TreeMap<String, Integer>(); int excluded = 0, unique = 0, outside = 0;
         var matrix = (List<Map<String, Object>>) logical.get("matrix");
-        for (var member : matrix) {
+        boolean hasCuts = spec.rowAxis() != null || spec.columnAxis() != null;
+        boolean multiple = spec.rowAxis() != null && spec.rowAxis().multiple() || spec.columnAxis() != null && spec.columnAxis().multiple();
+        for (int i = 0; i < matrix.size(); i++) {
+            var member = matrix.get(i);
             var answerStates = (Map<String, String>) member.get("states"); var values = (Map<String, Object>) member.get("values");
             String a = answerStates.get(spec.rowQuestion()), b = answerStates.get(spec.columnQuestion());
             if(totals && (a==null || b==null)){excluded++;states.merge("NO_RECOLECTADA_EN_VERSION",1,Integer::sum);continue;}
             if (!Set.of("CON_VALOR", "SIN_RESPUESTA", "NO_APLICA").contains(a == null ? "" : a) || !Set.of("CON_VALOR", "SIN_RESPUESTA", "NO_APLICA").contains(b == null ? "" : b)) throw new IllegalStateException("Estados no compatibles con el conjunto.");
             states.merge(a + "|" + b, 1, Integer::sum);
+            if (hasCuts) {
+                var rows = positions(spec.rowAxis(), i, a, rowCodes, values.get(spec.rowQuestion()));
+                var columns = positions(spec.columnAxis(), i, b, columnCodes, values.get(spec.columnQuestion()));
+                if (rows != null && rows.isEmpty() || columns != null && columns.isEmpty()) outside++;
+                if (rows == null || columns == null || rows.isEmpty() || columns.isEmpty()) { excluded++; continue; }
+                unique++;
+                for (int r : rows) for (int c : columns) counts[r][c]++;
+                continue;
+            }
             if (!"CON_VALOR".equals(a) || !"CON_VALOR".equals(b)) { excluded++; continue; }
             int r = rowCodes.indexOf(values.get(spec.rowQuestion())), c = columnCodes.indexOf(values.get(spec.columnQuestion()));
             if (r < 0 || c < 0) throw new IllegalStateException("Categoría ajena al diccionario congelado.");
             counts[r][c]++;
         }
-        var table = StatisticalMath.contingency(counts, spec.independenceDocumented(), spec.structuralZeros(), spec.alpha());
-        return map("protocol", PROTOCOL, "title", ((Map<String, Object>) logical.get("definition")).get("title"),
+        var table = StatisticalMath.contingency(counts, !multiple && spec.independenceDocumented(), spec.structuralZeros(), spec.alpha());
+        if (multiple) {
+            table.put("status", "SELECCION_MULTIPLE");
+            table.put("reason", "Cada envío puede contribuir a varias celdas. Los porcentajes de la tabla usan pertenencias.");
+        }
+        var result = map("protocol", PROTOCOL, "title", ((Map<String, Object>) logical.get("definition")).get("title"),
                 "study_id", logical.get("study_id"), "survey_id", logical.get("survey_id"), "version_id", logical.get("version_id"), "instrument_version", logical.get("instrument_version"),
                 "publication_hash", logical.get("publication_hash"), "config_id", logical.get("config_id"), "config_hash", logical.get("config_hash"), "origin", logical.get("origin"), "mode", logical.get("mode"),
                 "from_date", logical.get("from_date"), "until_date", logical.get("until_date"), "timezone", logical.get("timezone"),
@@ -91,5 +117,33 @@ public class GenericCrossService {
                 "row_options", rowOptions, "column_options", columnOptions, "total_submissions", matrix.size(), "excluded_pairs", excluded, "pair_states", states,
                 "table", table, "multiplicity", "Un contraste por cruce; sin ajuste global entre cruces exploratorios.",
                 "scope", "Descriptivo de pares con valor. Declarar independencia no demuestra elegibilidad ni aprobación institucional.");
+        if (hasCuts) {
+            result.put("unique_submissions", unique);
+            result.put("outside_cut", outside);
+            result.put("multiple_memberships", multiple);
+            if (spec.rowAxis() != null) result.put("row_source", spec.rowAxis().source());
+            if (spec.columnAxis() != null) result.put("column_source", spec.columnAxis().source());
+        }
+        return result;
+    }
+
+    private Map<String, Object> axisField(List<Map<String, Object>> dictionary, String id, Axis axis) {
+        return dictionary.stream().filter(q -> id.equals(q.get("question_id")) && (axis != null || eligible(q)))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Define los cortes para las preguntas que requieran configuración."));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> axisOptions(Map<String, Object> field, Axis axis) {
+        if (axis == null) return (List<Map<String, Object>>) field.get("options");
+        return java.util.stream.IntStream.range(0, axis.labels().size())
+                .mapToObj(i -> map("value", Integer.toString(i), "label", axis.labels().get(i))).toList();
+    }
+
+    private List<Integer> positions(Axis axis, int index, String state, List<Object> codes, Object value) {
+        if (axis != null) return axis.assignments().get(index);
+        if (!"CON_VALOR".equals(state)) return null;
+        int position = codes.indexOf(value);
+        if (position < 0) throw new IllegalStateException("Categoría ajena al diccionario congelado.");
+        return List.of(position);
     }
 }

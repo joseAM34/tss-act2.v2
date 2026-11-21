@@ -1,5 +1,6 @@
 package bo.edu.umss.mercado.reporting;
 
+import bo.edu.umss.mercado.data.CanonicalJson;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -12,6 +13,15 @@ public final class ReportExport {
     private static Map<String,Object> map(Object o) { return (Map<String,Object>) o; }
     @SuppressWarnings("unchecked")
     private static List<Map<String,Object>> list(Object o) { return (List<Map<String,Object>>) o; }
+    @SuppressWarnings("unchecked")
+    static Map<String,Object> crossSpecification(Object spec) {
+        if (spec == null) return Map.of();
+        Map<String,Object> data = CanonicalJson.read(CanonicalJson.json(spec), Map.class);
+        for (String key : List.of("rowAxis", "columnAxis")) {
+            if (data.get(key) instanceof Map<?,?> axis) axis.remove("assignments");
+        }
+        return data;
+    }
     public static List<List<Object>> rows(Map<String,Object> report) {
         var rows = new ArrayList<List<Object>>();
         rows.add(List.of("seccion", "variable", "fila", "columna", "medida", "valor", "estado_celda"));
@@ -41,8 +51,11 @@ public final class ReportExport {
                 var c=map(cross.get("result")); String q=Objects.toString(cross.get("display_title"),c.get("row_label")+" × "+c.get("column_label"));
                 if(cross.get("report_comment")!=null)add(rows,"cruce",q,"","","comentario",cross.get("report_comment"));
                 for (String k:List.of("id","result_hash","source_hash","spec_hash")) add(rows,"cruce",q,"","",k,cross.get(k));
-                flatten(rows,"cruce",q,"","","especificacion",cross.get("spec"));
+                flatten(rows,"cruce",q,"","","especificacion",crossSpecification(cross.get("spec")));
                 for (String k:List.of("protocol","row_question","column_question","scope","total_submissions","excluded_pairs","multiplicity","pair_states")) flatten(rows,"cruce",q,"","",k,c.get(k));
+                for (String k:List.of("row_source","column_source","unique_submissions","outside_cut","multiple_memberships")) {
+                    if (c.containsKey(k)) flatten(rows,"cruce",q,"","",k,c.get(k));
+                }
                 var table=map(c.get("table")); var rowOptions=list(c.get("row_options")); var colOptions=list(c.get("column_options"));
                 var detail=bo.edu.umss.mercado.statistics.ChiSquareDetails.describe(table);
                 for(String key:List.of("protocol","h0","h1","expected_formula","contribution_formula","residual_formula","notes","decision","diagnostic_sum","calculated_cells","uncalculated_cells","test_executed"))add(rows,"detalle_chi_cuadrado",q,"","",key,detail.get(key));

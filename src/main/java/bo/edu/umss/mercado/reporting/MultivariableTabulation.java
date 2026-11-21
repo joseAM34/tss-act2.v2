@@ -26,8 +26,12 @@ public final class MultivariableTabulation {
     }
     @SuppressWarnings("unchecked")
     public static Map<String,Object> calculate(Map<String,Object> source,List<String> ids){
+        return calculate(source,ids,false);
+    }
+    @SuppressWarnings("unchecked")
+    static Map<String,Object> calculate(Map<String,Object> source,List<String> ids,boolean sharedMean){
         if(!PROTOCOL.equals(source.get("protocol")))throw new IllegalArgumentException("Protocolo de tabulación desconocido.");
-        if(ids==null||ids.size()<2||ids.size()>4||new HashSet<>(ids).size()!=ids.size())throw new IllegalArgumentException("Selecciona de dos a cuatro variables distintas en total.");
+        if(ids==null||ids.size()<2||ids.size()>(sharedMean?5:4)||new HashSet<>(ids).size()!=ids.size())throw new IllegalArgumentException("Selecciona de dos a cuatro variables distintas en total.");
         var dictionary=(List<Map<String,Object>>)source.get("dictionary");var fields=new ArrayList<Map<String,Object>>();var positions=new ArrayList<Integer>();
         int numeric=-1;long combinations=1;
         for(String id:ids){int position=-1;for(int j=0;j<dictionary.size();j++)if(id.equals(dictionary.get(j).get("id")))position=j;
@@ -60,7 +64,7 @@ public final class MultivariableTabulation {
         }
         var strata=new ArrayList<Map<String,Object>>();
         if(Boolean.TRUE.equals(source.get("totals"))&&source.get("origins") instanceof List<?> origins){
-            for(var origin:new LinkedHashSet<>(origins)){var subset=new LinkedHashMap<>(source);var selected=new ArrayList<Object>();for(int i=0;i<rows.size();i++)if(Objects.equals(origin,origins.get(i)))selected.add(rows.get(i));subset.put("rows",selected);subset.remove("origins");strata.add(map("origin",origin,"result",calculate(subset,ids)));}
+            for(var origin:new LinkedHashSet<>(origins)){var subset=new LinkedHashMap<>(source);var selected=new ArrayList<Object>();for(int i=0;i<rows.size();i++)if(Objects.equals(origin,origins.get(i)))selected.add(rows.get(i));subset.put("rows",selected);subset.remove("origins");strata.add(map("origin",origin,"result",calculate(subset,ids,sharedMean)));}
         }
         return map("type","tabulation","protocol",PROTOCOL,"strata",strata,"totals",Boolean.TRUE.equals(source.get("totals")),"context",source.getOrDefault("context",Map.of()),"dimensions",categories,"numeric",numeric<0?null:fields.get(numeric),"cells",cells,"layers",layers,"theoretical_combinations",combinations,"total_submissions",rows.size(),"eligible_submissions",eligible,"excluded_submissions",rows.size()-eligible,"assignments",assignments,"multiple",categories.stream().anyMatch(f->Boolean.TRUE.equals(f.get("multiple"))),"exclusions",exclusions,"numeric_exclusions",numericExclusions,"numeric_n",numericN,"numeric_excluded",numeric>=0?eligible-numericN:0,"mean",numericN==0?null:numericSum/numericN,"available",eligible>0,"method",METHOD);
     }
