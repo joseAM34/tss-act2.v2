@@ -48,6 +48,70 @@ class WorkspaceResultsIntegrationTest {
     @Autowired TextDictionaryService dictionaries;
     @org.springframework.test.context.bean.override.mockito.MockitoBean WikidataTerms wikidataRemote;
     @Autowired ReportPresentationTemplates presentations;
+    @Test void temporaryConsultationCanSaveItsRecipeAndApplyToAnotherCompatibleSurvey() throws Exception {
+        String first=publish(),second=publish();
+        response(first,"SI",2);response(first,"SI",5);response(second,"NO_SABE",90);
+        var session=new MockHttpSession();
+        String frame=load(first,session,false).get("frameId").toString(),endpoint=path(first)+"/consulta";
+        mvc.perform(get(endpoint).param("frameId",frame).param("type","tabulation").session(session))
+                .andExpect(status().isOk()).andExpect(view().name("results-consultation"))
+                .andExpect(content().string(containsString("Elegir encuesta y corte")));
+        var query=new ResultConsultations.Query("tabulation","Duración por grupo",List.of("q1","duracion"),
+                Map.of("duracion",new ReportCrossCuts.Cut("original",List.of(),List.of(new ReportCrossCuts.Range("2","5")))),"duracion");
+        String body=CanonicalJson.json(Map.of("frameId",frame,"query",query));
+        mvc.perform(post(endpoint+"/preview").session(session).contentType("application/json").content(body)).andExpect(status().isForbidden());
+        var before=jdbc.queryForObject("SELECT COUNT(*) FROM survey_preparation_run",Long.class);
+        var preview=json(mvc.perform(post(endpoint+"/preview").session(session).with(csrf()).contentType("application/json").content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.mean").value(3.5)).andReturn().getResponse()
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        var recipe=json(mvc.perform(post(endpoint+"/save").session(session).with(csrf()).contentType("application/json")
+                .content(CanonicalJson.json(Map.of("frameId",frame,"query",query,"name","Mi configuración"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        String recipeId=((Map<?,?>)((List<?>)recipe.get("saved")).getFirst()).get("id").toString();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_preparation_run",Long.class)).isEqualTo(before);
+        mvc.perform(get(endpoint+"/compatibles").session(session).param("frameId",frame).param("recipeId",recipeId))
+                .andExpect(status().isOk()).andExpect(content().string(containsString(slug(second))));
+        var applied=json(mvc.perform(post(endpoint+"/aplicar").session(session).with(csrf()).contentType("application/json")
+                .content(CanonicalJson.json(Map.of("frameId",frame,"recipeId",recipeId,"survey",slug(second),"target","version:"+second))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        String secondFrame=((Map<?,?>)applied.get("frame")).get("id").toString();
+        mvc.perform(post(path(second)+"/consulta/preview").session(session).with(csrf()).contentType("application/json")
+                .content(CanonicalJson.json(Map.of("frameId",secondFrame,"query",applied.get("query")))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.eligible_submissions").value(0));
+        var destinations=json(mvc.perform(get(endpoint+"/analisis").param("frameId",frame).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.analyses").isEmpty()).andReturn().getResponse().getContentAsString());
+        String analysis=destinations.get("newAnalysisId").toString();
+        String newBody=CanonicalJson.json(Map.of("frameId",frame,"query",query,"expectedHash",preview.get("hash"),"destination","new","newAnalysisId",analysis));
+        for(int retry=0;retry<2;retry++)
+            mvc.perform(post(endpoint+"/adjuntar").session(session).with(csrf()).contentType("application/json").content(newBody))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.url").value("/admin/reportes/nuevo?analysisId="+analysis+"#tabulaciones"));
+        mvc.perform(get("/admin/reportes/nuevo").param("analysisId",analysis))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("analysisAttachments")));
+        var comparison=new ResultConsultations.Query("cross","Mis dos categorías",List.of("q1","q2"),null,null);
+        var compared=json(mvc.perform(post(endpoint+"/preview").session(session).with(csrf()).contentType("application/json")
+                .content(CanonicalJson.json(Map.of("frameId",frame,"query",comparison))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.table.n").value(2)).andReturn().getResponse().getContentAsString());
+        String crossBody=CanonicalJson.json(Map.of("frameId",frame,"query",comparison,"expectedHash",compared.get("hash"),"destination",analysis));
+        for(int retry=0;retry<2;retry++)
+            mvc.perform(post(endpoint+"/adjuntar").session(session).with(csrf()).contentType("application/json").content(crossBody)).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_general_cross WHERE preparation_id=?",Long.class,frame)).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM analysis_consultation WHERE analysis_id=?",Long.class,analysis)).isEqualTo(2L);
+        var defaults=ReportCustomization.defaults(analyses.get(analysis),List.of());
+        var original=new ReportCustomization.Configuration(analysis,"Reporte de referencia","Introducción conservada",true,true,true,"",defaults.questions(),List.of());
+        String existing=reports.generateCustomized(original,CanonicalJson.hash(reports.preview(original,ACTOR)),ACTOR);
+        String preserved=CanonicalJson.hash(reports.get(existing));
+        String refreshed=load(first,session,true).get("frameId").toString();
+        mvc.perform(get(endpoint+"/analisis").param("frameId",refreshed).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.analyses[0].id").value(analysis));
+        mvc.perform(get("/admin/reportes/nuevo").param("analysisId",analysis).session(new MockHttpSession())).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Duración por grupo")))
+                .andExpect(content().string(containsString("Mis dos categorías")));
+        assertThat(CanonicalJson.hash(reports.get(existing))).isEqualTo(preserved);
+        response(first,"SI",10);
+        String changed=load(first,session,true).get("frameId").toString();
+        mvc.perform(get(endpoint+"/analisis").param("frameId",changed).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.analyses").isEmpty());
+    }
     @Test @SuppressWarnings("unchecked") void extractedProfessionalYearsAreAvailableAfterRefreshingTabulationAndRemainFrozen()throws Exception{
         String v=drafts.create("Trayectoria ficticia","Datos sintéticos",ACTOR);drafts.section(v,0,null,"Datos",ACTOR);String section=drafts.get(v).sections().getFirst().id();
         drafts.question(v,1,section,new Question("sector","Datos","Sector ficticio","radio",false,List.of(new Question.Option("A","A"),new Question.Option("B","B")),null,null,0,1,"",null,null),true,ACTOR);

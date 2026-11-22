@@ -1,0 +1,46 @@
+<!DOCTYPE html><html lang="es" xmlns:th="http://www.thymeleaf.org"><body>
+<dialog th:fragment="dialog" id="cross-cut-dialog" class="cross-cut-dialog" aria-labelledby="cross-cut-title">
+  <form novalidate>
+    <h2 id="cross-cut-title">Realizar cortes</h2>
+    <p data-cut-question></p>
+    <div data-cut-body hidden>
+      <label>Fuente de datos <select data-cut-source></select></label>
+      <p data-cut-original-note hidden>El cruce identifica cada respuesta original con un número para mantener el texto fuera de la tabla.</p>
+      <div data-cut-categorical hidden>
+        <label>Buscar opciones <input type="search" data-cut-search></label>
+        <button type="button" class="button button-outline" data-cut-all>Marcar o desmarcar opciones visibles</button>
+        <div class="cross-cut-options" data-cut-options></div>
+      </div>
+      <div data-cut-quantitative hidden>
+        <p data-cut-bounds></p>
+        <label>Tipo de corte <select data-cut-mode><option value="ranges">Agrupar por rangos</option><option value="exact">Elegir valores exactos</option></select></label>
+        <div data-cut-range-fields>
+          <div class="cross-cut-slider" data-cut-slider>
+            <input type="range" step="1" data-cut-lower aria-label="Deslizador del mínimo">
+            <input type="range" step="1" data-cut-upper aria-label="Deslizador del máximo">
+          </div>
+          <div class="cross-cut-scale"><span data-cut-scale-min></span><span data-cut-scale-max></span></div>
+          <div class="cross-cut-limits">
+            <label>Mínimo <input type="number" step="any" data-cut-minimum></label>
+            <label>Máximo <input type="number" step="any" data-cut-maximum></label>
+          </div>
+          <button type="button" class="button button-outline" data-cut-add-range>Añadir rango</button>
+          <p class="field-hint">Si dos rangos comparten un límite, ese valor se cuenta en el primero que añadiste.</p>
+        </div>
+        <div data-cut-value-fields hidden>
+          <label>Valor exacto <input type="number" step="any" data-cut-exact></label>
+          <button type="button" class="button button-outline" data-cut-add-value>Añadir valor</button>
+        </div>
+        <ul data-cut-groups></ul>
+        <label data-cut-mean-field hidden><input type="checkbox" data-cut-mean> Mostrar también el promedio de esta pregunta</label>
+      </div>
+    </div>
+    <p role="status" data-cut-message></p>
+    <div class="draft-actions">
+      <button type="button" class="button button-outline" data-cut-clear hidden>Quitar cortes</button>
+      <button type="button" class="button button-outline" data-cut-cancel>Cancelar</button>
+      <button type="submit" class="button button-primary" data-cut-apply disabled>Aplicar</button>
+    </div>
+  </form>
+</dialog>
+</body></html>

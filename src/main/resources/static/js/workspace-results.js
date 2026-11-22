@@ -13,6 +13,10 @@ if(typeof document!=='undefined')(()=>{
   const content=root.querySelector('[data-results-content]'),status=root.querySelector('[data-results-status]'),refresh=root.querySelector('[data-results-refresh]');
   const report=root.querySelector('[data-results-report]'),save=root.querySelector('[data-results-save]'),exportForm=root.querySelector('[data-results-export]');
   const coordinator=createResultsCoordinator(),charts=new Map(),prefs=new Map();let controller,frameId='',busy=false,sessionLost=false;
+  const consultationButtons=root.querySelectorAll('[data-results-consultation]');
+  for(const button of consultationButtons)button.addEventListener('click',()=>{
+    if(frameId)location.assign('/admin/espacio/'+encodeURIComponent(root.dataset.resultsRoot)+'/resultados/consulta?'+new URLSearchParams({frameId,type:button.dataset.resultsConsultation}));
+  });
   const scope='workspace-results:'+JSON.stringify([root.dataset.resultsRoot,root.dataset.resultsVersion,root.dataset.resultsVersions,root.dataset.resultsFrom,root.dataset.resultsUntil,root.dataset.resultsCut,root.dataset.resultsAllVersions]);
   try{Object.entries(JSON.parse(sessionStorage.getItem(scope)||'{}')).forEach(([key,values])=>{if(Array.isArray(values))prefs.set(key,new Set(values));});}catch{}
   const serialize=()=>JSON.stringify(Object.fromEntries([...prefs].map(([id,values])=>[id,[...values]])));
@@ -121,6 +125,7 @@ if(typeof document!=='undefined')(()=>{
     try{
       const response=await fetchResults(url,{signal:request.signal,headers:{Accept:'application/json'}});const payload=await json(response);if(!response.ok)throw Error(payload.message||'No se pudieron cargar los datos.');if(!coordinator.current(token))return;
       dispose();content.innerHTML=payload.html;frameId=payload.frameId;sessionLost=false;report.elements.frameId.value=frameId;if(save)save.elements.frameId.value=frameId;if(exportForm)exportForm.elements.frameId.value=frameId;
+      consultationButtons.forEach(button=>{button.disabled=false;});
       const ids=new Set(payload.result.variables.map(v=>v.question_id));for(const id of prefs.keys())if(!ids.has(id))prefs.delete(id);
       content.querySelectorAll('[data-result-question]').forEach(section=>drawQuestion(section,payload.result.variables[Number(section.dataset.variableIndex)]));
       const target=new URLSearchParams(location.hash.slice(1)).get('question');

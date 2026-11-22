@@ -76,6 +76,7 @@ function createReportDraftStore(getStorage, scope, now = Date.now) {
     templateName: typeof ui.templateName === 'string' ? ui.templateName : '',
     saveTemplate: ui.saveTemplate === true,
     hiddenCrosses: strings(ui.hiddenCrosses), pair: strings(ui.pair).slice(0, 2),
+    appliedConsultations: strings(ui.appliedConsultations).slice(0,110),
     pairRepresentations: strings(ui.pairRepresentations),
     pairCuts: (Array.isArray(ui.pairCuts) ? ui.pairCuts : []).slice(0,2)
       .filter(item => item && typeof item.id === 'string' && ['original','original-text','terms','numeric'].includes(item.source))

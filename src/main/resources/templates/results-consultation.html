@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Consultar resultados')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('admin')}"></header>
+<div th:replace="~{fragments/layout :: adminBar}"></div>
+<main id="contenido" class="container page-main" data-consultation>
+  <a class="back-link" th:href="@{/admin/espacio/{slug}/resultados(slug=${consultationSlug})}">← Volver a Resultados</a>
+  <h1 id="consultation-heading">Consultar resultados</h1>
+  <p id="consultation-source"></p>
+  <textarea id="consultation-bootstrap" hidden th:text="${consultationBootstrap}" aria-label="Configuración inicial"></textarea>
+  <input type="hidden" id="consultation-csrf" th:value="${_csrf.token}">
+  <div class="custom-columns">
+    <section class="review-card">
+      <h2>Preguntas</h2>
+      <p id="consultation-axis-help"></p>
+      <div id="consultation-questions"></div>
+      <details><summary>Configuraciones guardadas</summary><ul id="consultation-saved" class="workspace-links"></ul></details>
+    </section>
+    <section class="custom-scroll" aria-label="Vista previa" tabindex="0">
+      <section class="review-card">
+        <label for="consultation-title">Título opcional</label>
+        <input id="consultation-title" maxlength="200">
+        <div class="draft-actions">
+          <button type="button" class="button button-primary" id="consultation-preview-button">Calcular vista previa</button>
+          <button type="button" class="button button-outline" id="consultation-save" disabled>Guardar configuración</button>
+          <button type="button" class="button button-outline" id="consultation-report" disabled>Añadir al análisis</button>
+        </div>
+        <p id="consultation-status" role="status"></p>
+        <a class="button button-outline" id="consultation-open-analysis" hidden>Crear reporte desde este análisis</a>
+      </section>
+      <div id="consultation-preview"></div>
+    </section>
+  </div>
+  <div th:replace="~{fragments/report-cuts-dialog :: dialog}"></div>
+  <dialog id="consultation-save-dialog" class="cross-cut-dialog" aria-labelledby="consultation-save-title">
+    <form id="consultation-save-form">
+      <h2 id="consultation-save-title">Guardar configuración</h2>
+      <label>Nombre <input id="consultation-name" maxlength="200" required></label>
+      <p role="status" id="consultation-save-status"></p>
+      <div class="draft-actions"><button type="button" class="button button-outline" data-close="consultation-save-dialog">Cancelar</button><button class="button button-primary">Guardar</button></div>
+    </form>
+  </dialog>
+  <dialog id="consultation-picker" class="cross-cut-dialog" aria-labelledby="consultation-picker-title">
+    <form id="consultation-picker-form">
+      <h2 id="consultation-picker-title">Elegir encuesta y corte</h2>
+      <label>Encuesta compatible <select id="consultation-survey" required></select></label>
+      <label>Corte de datos <select id="consultation-cut" required></select></label>
+      <p id="consultation-picker-status" role="status"></p>
+      <label id="consultation-review-label" hidden><input type="checkbox" id="consultation-reviewed"> Revisé los cambios del diccionario.</label>
+      <div class="draft-actions"><button type="button" class="button button-outline" data-close="consultation-picker">Cancelar</button><button class="button button-primary" id="consultation-apply" disabled>Aplicar y ver resultados</button></div>
+    </form>
+  </dialog>
+  <dialog id="consultation-report-dialog" class="cross-cut-dialog" aria-labelledby="consultation-report-title">
+    <h2 id="consultation-report-title">¿A qué análisis quieres añadir esta consulta?</h2>
+    <p id="consultation-report-source"></p>
+    <ul id="consultation-report-list" class="workspace-links"></ul>
+    <p id="consultation-report-status" role="status"></p>
+    <div class="draft-actions">
+      <button type="button" class="button button-outline" id="consultation-report-cancel">Cancelar</button>
+      <button type="button" class="button button-primary" id="consultation-report-new" disabled>Crear un análisis nuevo</button>
+    </div>
+  </dialog>
+  <link rel="stylesheet" th:href="@{/css/report-customizer.css}">
+  <script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script>
+  <script defer th:src="@{/js/report-charts.js}"></script>
+  <script defer th:src="@{/js/multivariable-tabulation.js(v='5')}"></script>
+  <script defer th:src="@{/js/report-cross-cuts.js(v='3')}"></script>
+  <script defer th:src="@{/js/results-consultation.js(v='3')}"></script>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

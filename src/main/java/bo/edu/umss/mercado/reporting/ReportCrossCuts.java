@@ -9,7 +9,10 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class ReportCrossCuts {
-    public record Cut(String source, List<String> values, List<Range> ranges) {}
+    public record Cut(String source, List<String> values, List<Range> ranges,
+                      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean fixedBounds) {
+        public Cut(String source,List<String> values,List<Range> ranges){this(source,values,ranges,null);}
+    }
     public record Range(String minimum, String maximum) {}
     private record Source(List<Object> values, Map<String, String> options, Map<String, String> labels,
                           boolean numeric, boolean multiple, String unit, String hash) {}
@@ -127,6 +130,7 @@ public class ReportCrossCuts {
             option.put("id", entry.getKey());
             option.put("numeric", source.numeric());
             option.put("unit", source.unit());
+            option.put("sourceHash", source.hash());
             option.put("minimum", bounds.isEmpty() ? null : bounds.getFirst().toPlainString());
             option.put("maximum", bounds.isEmpty() ? null : bounds.getLast().toPlainString());
             option.put("options", source.options().entrySet().stream().map(o -> Map.of("value", o.getKey(), "label", o.getValue())).toList());
@@ -154,8 +158,9 @@ public class ReportCrossCuts {
         var intervals = new ArrayList<List<BigDecimal>>();
         if (source.numeric()) {
             var bounds = bounds(source);
-            for (var range : ranges) addInterval(intervals, bounds, decimal(range.minimum()), decimal(range.maximum()));
-            for (String value : values) addInterval(intervals, bounds, decimal(value), decimal(value));
+            boolean fixed=Boolean.TRUE.equals(cut.fixedBounds());
+            for (var range : ranges) addInterval(intervals, bounds, decimal(range.minimum()), decimal(range.maximum()),fixed);
+            for (String value : values) addInterval(intervals, bounds, decimal(value), decimal(value),fixed);
             for (int i = 0; i < intervals.size(); i++) {
                 var interval = intervals.get(i);
                 var earlier = intervals.subList(0, i);
@@ -210,8 +215,8 @@ public class ReportCrossCuts {
         return new BigDecimal(value).stripTrailingZeros();
     }
 
-    private void addInterval(List<List<BigDecimal>> intervals, List<BigDecimal> bounds, BigDecimal low, BigDecimal high) {
-        if (bounds.isEmpty() || low.compareTo(high) > 0 || low.compareTo(bounds.getFirst()) < 0 || high.compareTo(bounds.getLast()) > 0) {
+    private void addInterval(List<List<BigDecimal>> intervals, List<BigDecimal> bounds, BigDecimal low, BigDecimal high,boolean fixed) {
+        if (low.compareTo(high) > 0 || (!fixed && (bounds.isEmpty() || low.compareTo(bounds.getFirst()) < 0 || high.compareTo(bounds.getLast()) > 0))) {
             throw new IllegalArgumentException("Los límites deben estar ordenados y dentro del intervalo observado.");
         }
         for (var interval : intervals) {

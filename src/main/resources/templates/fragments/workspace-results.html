@@ -12,6 +12,10 @@
   <section class="review-card result-toolbar"><h2 th:text="${resultsMode == 'total' ? 'Total actual de esta versión' : 'Datos del corte'}"></h2><p>Los datos se cargan una vez por sesión. Cambiar la representación utiliza las mismas cifras; pulsa Actualizar todos para incorporar cambios.</p>
     <div class="download-links"><button class="button button-outline" type="button" data-results-refresh>Actualizar todos</button><a class="button button-outline" th:href="@{/admin/espacio/{slug}/resultados/cortes/nuevo(slug=${workspace.slug},version=${workspace.selected.code})}">Generar corte</a></div>
     <p data-results-status role="status" aria-live="polite"><span class="results-spinner" aria-hidden="true"></span> Cargando datos…</p>
+    <div class="download-links">
+      <button class="button button-outline" type="button" data-results-consultation="cross" disabled>Realizar comparación</button>
+      <button class="button button-outline" type="button" data-results-consultation="tabulation" disabled>Realizar tabulación</button>
+    </div>
     <form th:action="@{/admin/espacio/{slug}/resultados/reporte-total(slug=${workspace.slug})}" method="post" data-results-report><input type="hidden" name="version" th:value="${workspace.selected.code}"><input type="hidden" name="frameId"><input type="hidden" name="representations" value="{}"><button class="button button-primary" type="submit" disabled th:text="${resultsMode == 'total' ? 'Reporte del total actual' : 'Reporte de los datos mostrados'}"></button></form>
     <form th:if="${resultsMode != 'total'}" th:action="@{/admin/espacio/{slug}/resultados/cortes(slug=${workspace.slug})}" method="post" data-results-save class="cut-save"><input type="hidden" name="frameId"><label>Nombre del corte<input name="name" maxlength="200" th:value="${resultCut == null ? '' : resultCut.name}"></label><button class="button button-outline" type="submit" disabled th:text="${resultCut == null ? 'Guardar corte' : 'Guardar como nuevo corte'}"></button><p data-save-status role="status"></p></form>
   </section>

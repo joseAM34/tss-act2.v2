@@ -28,7 +28,8 @@ public class ReportController {
     private final GenericCrossService crosses;
     private final org.thymeleaf.spring6.SpringTemplateEngine templates;
     private final bo.edu.umss.mercado.reporting.ReportCrossComposer composer;
-    public ReportController(ReportService reports,GenericAnalysisService analyses,GenericCrossService crosses,org.thymeleaf.spring6.SpringTemplateEngine templates,bo.edu.umss.mercado.reporting.ReportCrossComposer composer,bo.edu.umss.mercado.reporting.ReportPresentationTemplates presentations,bo.edu.umss.mercado.reporting.ReportTemplateLibrary templateLibrary) { this.templateLibrary=templateLibrary;this.presentations=presentations; this.reports=reports; this.analyses=analyses; this.crosses=crosses;this.templates=templates;this.composer=composer; }
+    private final bo.edu.umss.mercado.reporting.ResultConsultations consultations;
+    public ReportController(ReportService reports,GenericAnalysisService analyses,GenericCrossService crosses,org.thymeleaf.spring6.SpringTemplateEngine templates,bo.edu.umss.mercado.reporting.ReportCrossComposer composer,bo.edu.umss.mercado.reporting.ReportPresentationTemplates presentations,bo.edu.umss.mercado.reporting.ReportTemplateLibrary templateLibrary,bo.edu.umss.mercado.reporting.ResultConsultations consultations) { this.consultations=consultations;this.templateLibrary=templateLibrary;this.presentations=presentations; this.reports=reports; this.analyses=analyses; this.crosses=crosses;this.templates=templates;this.composer=composer; }
     @GetMapping
     String index(Model model,HttpServletResponse response) {
         response.setHeader("Cache-Control","no-store"); model.addAttribute("reports",reports.recent()); model.addAttribute("revisions",reports.revisions());model.addAttribute("templateEntries",templateLibrary.entries());return "reports";
@@ -84,7 +85,9 @@ public class ReportController {
             if(model.getAttribute("customConfiguration") instanceof ReportCustomization.Configuration previous)config=previous;
             else config=new ReportCustomization.Configuration(config.analysisId(),Objects.toString(model.getAttribute("title"),config.title()),config.introduction(),config.context(),config.tables(),config.charts(),Objects.toString(model.getAttribute("comment"),""),config.questions(),config.crossIds());
             @SuppressWarnings("unchecked") var available=new ArrayList<>((List<Map<String,Object>>)model.getAttribute("crosses"));
+            var attachments=consultations.attachments(analysisId);
             var referenced=new LinkedHashSet<>(config.crossIds());
+            attachments.stream().map(bo.edu.umss.mercado.reporting.ResultConsultations.Attachment::crossId).filter(Objects::nonNull).forEach(referenced::add);
             if(config.crossSettings()!=null)config.crossSettings().forEach(c->referenced.add(c.id()));
             for(String id:referenced)if(available.stream().noneMatch(c->id.equals(c.get("id")))){
                 var source=crosses.get(id);
@@ -95,14 +98,14 @@ public class ReportController {
             var advancedData=reports.advancedData(analysisId);
             model.addAttribute("presentationTemplates",presentations.recent());
             model.addAttribute("reportDraftOwner",CanonicalJson.hash(actor.getName()));
-            model.addAttribute("customBootstrap",CanonicalJson.json(Map.of("templateEditor",model.getAttribute("templateEditState")==null?Map.of():model.getAttribute("templateEditState"),"advancedOptions",advancedData.get("options"),"configuration",config,"result",advancedData.get("result"),"crosses",model.getAttribute("crosses"),"cutoff",model.getAttribute("sourceCutoff"),"crossChoices",composer.choices(analysisId))));
+            model.addAttribute("customBootstrap",CanonicalJson.json(Map.of("templateEditor",model.getAttribute("templateEditState")==null?Map.of():model.getAttribute("templateEditState"),"advancedOptions",advancedData.get("options"),"configuration",config,"result",advancedData.get("result"),"crosses",model.getAttribute("crosses"),"cutoff",model.getAttribute("sourceCutoff"),"crossChoices",composer.choices(analysisId),"analysisAttachments",attachments, "draftContext",Objects.toString(model.getAttribute("reportDraftContext"),""))));
             return "report-customizer";
         }
         return "report-generator";
     }
     @GetMapping("/recuperar")
     String recover(@RequestParam String analysisId,@RequestParam(defaultValue="false") boolean editing,
-                   @RequestParam(defaultValue="") String templateId,@RequestParam(defaultValue="") String templateHash,
+                   @RequestParam(defaultValue="") String templateId,@RequestParam(defaultValue="") String templateHash,@RequestParam(defaultValue="") String borrador,
                    Model model,HttpServletResponse response,Principal actor) {
         response.setHeader("Cache-Control","no-store");
         String name="";
@@ -113,6 +116,7 @@ public class ReportController {
         }
         model.addAttribute("templateEditState",Map.of("id",templateId,"hash",templateHash,"name",name,"editing",editing));
         model.addAttribute("localRecoveryOnly",true);
+        model.addAttribute("reportDraftContext",borrador);
         return newReport(analysisId,"","",model,response,actor);
     }
     private org.thymeleaf.context.WebContext webContext(jakarta.servlet.http.HttpServletRequest request,HttpServletResponse response,Map<String,Object> variables) {

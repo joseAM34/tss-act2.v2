@@ -3,6 +3,7 @@ package bo.edu.umss.mercado.reporting;
 import bo.edu.umss.mercado.data.CanonicalJson;
 import bo.edu.umss.mercado.statistics.GenericAnalysisService;
 import bo.edu.umss.mercado.statistics.GenericCrossService;
+import bo.edu.umss.mercado.statistics.TextMentions;
 import bo.edu.umss.mercado.wrangling.GenericPreparationService;
 import java.time.*;
 import java.util.*;
@@ -37,8 +38,20 @@ public class ReportService {
         if(setting==null||!"tabulation".equals(setting.type())||!setting.personalized())
             throw new IllegalArgumentException("Configura los cortes de la tabulación.");
         var logical=crosses.source((String)analyses.get(analysisId).get("preparation_id"));
+        return consultationTabulation(logical,setting);
+    }
+    public Map<String,Object> consultationTabulation(Map<String,Object> logical,ReportCustomization.Advanced setting){
         var selections=textDictionary.selections(logical);
-        return personalizedTabulation(logical,MultivariableTabulation.source(textProjection.numericLogical(logical,selections)),selections,setting);
+        var source=MultivariableTabulation.source(textProjection.numericLogical(logical,selections));
+        return setting.personalized()?personalizedTabulation(logical,source,selections,setting):
+                MultivariableTabulation.calculate(source,setting.questions());
+    }
+    Map<String,Object> consultationOptions(Map<String,Object> logical){
+        var selections=textDictionary.selections(logical);
+        var options=new LinkedHashMap<>(ReportAdvancedProjection.options(textProjection.numericLogical(logical,selections)));
+        options.put("terms",selections.entrySet().stream().filter(entry->!TextMentions.parse((String)entry.getValue().get("rules")).isEmpty())
+                .map(Map.Entry::getKey).toList());
+        return options;
     }
     private Map<String,Object> personalizedTabulation(Map<String,Object> logical,Map<String,Object> source,
             Map<String,Map<String,Object>> selections,ReportCustomization.Advanced setting){

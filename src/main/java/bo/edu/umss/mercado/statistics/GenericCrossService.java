@@ -38,6 +38,14 @@ public class GenericCrossService {
     }
     private boolean eligible(Map<String, Object> field) { return "NOMINAL".equals(field.get("treatment")) && Set.of("radio", "select").contains(field.get("type")); }
     @Transactional
+    public String createOrReuse(String preparationId,Spec spec,String resultHash,String actor){
+        jdbc.queryForList("SELECT id FROM survey_preparation_run WHERE id=? FOR UPDATE",preparationId);
+        var matches=jdbc.queryForList("SELECT id FROM survey_general_cross WHERE preparation_id=? AND spec_hash=? AND result_hash=? ORDER BY created_at,id LIMIT 1",
+                String.class,preparationId,CanonicalJson.hash(spec),resultHash);
+        if(!matches.isEmpty())return matches.getFirst();
+        return create(preparationId,spec,actor);
+    }
+    @Transactional
     @SuppressWarnings("unchecked")
     public String create(String preparationId, Spec spec, String actor) {
         if (actor == null || actor.isBlank() || actor.length() > 100) throw new IllegalArgumentException("Administrador no válido.");

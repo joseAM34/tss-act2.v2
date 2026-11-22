@@ -3,7 +3,7 @@
   const root=document.querySelector('[data-report-customizer]');if(!root)return;
   const $=id=>document.getElementById(id),bootstrap=JSON.parse($('custom-bootstrap').value),config=bootstrap.configuration;
   const templateEditor=bootstrap.templateEditor||{},editingTemplate=!!templateEditor.editing;
-  const draftStore=window.ReportDrafts.createReportDraftStore(()=>window.localStorage,{owner:root.dataset.draftOwner,analysisId:config.analysisId,cutoff:bootstrap.cutoff,mode:editingTemplate?'template':'report',templateId:templateEditor.id||'',templateHash:templateEditor.hash||''});
+  const draftStore=window.ReportDrafts.createReportDraftStore(()=>window.localStorage,{owner:root.dataset.draftOwner,analysisId:config.analysisId,cutoff:bootstrap.cutoff,mode:editingTemplate?'template':'report',templateId:templateEditor.id||'',templateHash:templateEditor.hash||'',...(bootstrap.draftContext?{context:bootstrap.draftContext}:{})});
   let recovered=draftStore.load(),localDirty=false,localFinished=false;
   let adjustedDraft=false;
   if(recovered.status==='restored'){
@@ -120,6 +120,31 @@
   }
 
   config.crossSettings=config.crossSettings||[];config.advanced=config.advanced||[];
+  const appliedConsultations=new Set(recovered.value?.ui?.appliedConsultations||[]);
+  let addedConsultations=0, pendingConsultations=0;
+  for(const attachment of editingTemplate?[]:bootstrap.analysisAttachments||[]){
+    if(appliedConsultations.has(attachment.id))continue;
+    if(attachment.crossId){
+      if(!config.crossIds.includes(attachment.crossId)&&!config.crossSettings.some(item=>item.id===attachment.crossId)){
+        if(config.crossIds.length>=10){pendingConsultations++;continue;}
+        config.crossIds.push(attachment.crossId);
+        config.crossSettings.push({id:attachment.crossId,title:attachment.title,comment:'',representations:['table','heat']});
+        addedConsultations++;
+      }
+    }else if(attachment.tabulation){
+      const incoming=attachment.tabulation;
+      const existing=config.advanced.find(item=>item.type===incoming.type&&JSON.stringify(item.questions)===JSON.stringify(incoming.questions));
+      if(existing){
+        if(JSON.stringify(existing.cuts||{})!==JSON.stringify(incoming.cuts||{})||(existing.mean??null)!==(incoming.mean??null)){
+          pendingConsultations++;continue;
+        }
+      }else{
+        if(config.advanced.length>=100){pendingConsultations++;continue;}
+        config.advanced.push(incoming);addedConsultations++;
+      }
+    }
+    appliedConsultations.add(attachment.id);
+  }
   config.questions.forEach(item=>item.representations=item.representations||['table','columns']);
   config.crossSettings.forEach(item=>item.representations=item.representations||['table','heat']);
   let pair=[],pairHash='',pairPreview=null,pairSequence=0,pairController,pairSaving=false,newDispose;
@@ -340,9 +365,10 @@
     const knownCrosses=new Set(bootstrap.crosses.map(c=>c.id));
     const definitions=new Map((recovered.value?.ui?.localCrosses||[]).filter(c=>knownCrosses.has(c.id)).map(c=>[c.id,c]));
     for(const c of bootstrap.crosses.filter(c=>c.local))definitions.set(c.id,{id:c.id,row:c.localPair.row,column:c.localPair.column});
-    const result=draftStore.save(config,{tabulation:tabulationEditor?.draft(),localCrosses:[...definitions.values()],templateName:$('presentation-template-name').value,saveTemplate:$('save-presentation-template').checked,hiddenCrosses:[...hiddenCrosses],crossLabels:bootstrap.crosses.filter(c=>c.id.startsWith('local-')||config.crossIds.includes(c.id)).map(c=>({id:c.id,row:c.result.row_label,column:c.result.column_label})),pair:[...pair],pairCuts:pair.filter(id=>axisCuts.has(id)).map(id=>({id,...axisCuts.get(id)})),pairRepresentations:[...pairRepresentations],pairTitle:$('new-cross-title').value,pairComment:$('new-cross-comment').value});
+    const result=draftStore.save(config,{appliedConsultations:[...appliedConsultations],tabulation:tabulationEditor?.draft(),localCrosses:[...definitions.values()],templateName:$('presentation-template-name').value,saveTemplate:$('save-presentation-template').checked,hiddenCrosses:[...hiddenCrosses],crossLabels:bootstrap.crosses.filter(c=>c.id.startsWith('local-')||config.crossIds.includes(c.id)).map(c=>({id:c.id,row:c.result.row_label,column:c.result.column_label})),pair:[...pair],pairCuts:pair.filter(id=>axisCuts.has(id)).map(id=>({id,...axisCuts.get(id)})),pairRepresentations:[...pairRepresentations],pairTitle:$('new-cross-title').value,pairComment:$('new-cross-comment').value});
     if(result.status==='saved'){
       const url=new URL('/admin/reportes/recuperar',location.origin);url.search=new URLSearchParams({analysisId:config.analysisId,editing:String(editingTemplate),templateId:templateEditor.id||'',templateHash:templateEditor.hash||''});url.hash=location.hash;
+      if(bootstrap.draftContext)url.searchParams.set('borrador',bootstrap.draftContext);
       if(url.href!==location.href)window.history.replaceState(null,'',url);
     }
     draftStatus.textContent=result.status==='saved'?'Cambios respaldados en este navegador · '+new Date(result.updatedAt).toLocaleTimeString('es-BO'):result.status==='conflict'?'Otra pestaña cambió la copia local. Esta pestaña conserva tus cambios en memoria; evita cerrarla hasta guardar.':'No se pudo guardar la copia local. Evita cerrar esta página hasta guardar en el servidor.';
@@ -645,5 +671,6 @@
   window.addEventListener('hashchange',route);
   window.addEventListener('pagehide',()=>{preparation.pause();compatibilityController?.abort();if(localDirty)saveDraft();previewCache.clear();clearRenderedPreviews();controller?.abort();clearTimeout(timer);newDispose?.();pairController?.abort();});
   window.addEventListener('pageshow',event=>{if(event.persisted){preparation.resume();refresh();}});
+  if(addedConsultations||pendingConsultations){saveDraft();draftStatus.textContent=[addedConsultations?('Consultas del análisis incluidas en el borrador: '+addedConsultations+'.'):'',pendingConsultations?('Consultas pendientes por límite o configuración repetida: '+pendingConsultations+'.'):''].filter(Boolean).join(' ');}
   route();refresh();
 })();

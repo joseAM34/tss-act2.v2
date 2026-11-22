@@ -159,16 +159,30 @@ public class WorkspaceResultsService {
     }
 
     @Transactional
-    @SuppressWarnings("unchecked")
     public String materialize(Snapshot snapshot,String actor){
+        persistSnapshot(snapshot,actor);
+        return analysis(snapshot.id(),actor);
+    }
+    @Transactional
+    public String materializeNewAnalysis(Snapshot snapshot,String actor,String id){
+        if(id==null||id.length()!=36||!UUID.fromString(id).toString().equals(id))
+            throw new IllegalArgumentException("Vuelve a abrir el selector para crear un análisis.");
+        persistSnapshot(snapshot,actor);
+        var stored=jdbc.queryForList("SELECT preparation_id,actor FROM survey_general_analysis WHERE id=?",id);
+        if(stored.isEmpty())return analyses.create(snapshot.id(),actor,id);
+        if(!snapshot.id().equals(stored.getFirst().get("preparation_id"))||!actor.equals(stored.getFirst().get("actor")))
+            throw new IllegalArgumentException("El identificador pertenece a otro análisis.");
+        return id;
+    }
+    private void persistSnapshot(Snapshot snapshot,String actor){
         actor(actor);publications.lockForCapture(snapshot.versionIds().getFirst());
         var existing=jdbc.queryForList("SELECT id FROM survey_preparation_run WHERE id=?",String.class,snapshot.id());
-        if(!existing.isEmpty()){var saved=preparation.bundle(snapshot.id());if(!((Map<?,?>)saved.get("logical")).get("members").equals(snapshot.logical().get("members")))throw corrupt();return analysis(snapshot.id(),actor);}
+        if(!existing.isEmpty()){var saved=preparation.bundle(snapshot.id());if(!((Map<?,?>)saved.get("logical")).get("members").equals(snapshot.logical().get("members")))throw corrupt();return;}
         var logical=new LinkedHashMap<>(snapshot.logical());String configId=(String)logical.get("config_id");
         int revision=jdbc.queryForObject("SELECT COALESCE(MAX(revision),0)+1 FROM survey_preparation_config WHERE version_id=?",Integer.class,logical.get("version_id"));
         jdbc.update("INSERT INTO survey_preparation_config (id,version_id,revision,actor,created_at,config_json,config_hash) VALUES (?,?,?,?,?,?,?)",configId,logical.get("version_id"),revision,actor,OffsetDateTime.now(ZoneOffset.UTC),CanonicalJson.json(logical.get("configuration")),logical.get("config_hash"));logical.put("config_revision",revision);
         var bundle=map("run_id",snapshot.id(),"created_at",OffsetDateTime.now(ZoneOffset.UTC).toInstant().toString(),"cutoff_utc",snapshot.cutoff(),"actor",actor,"logical_hash",CanonicalJson.hash(logical),"logical",logical);
-        preparation.persist(bundle);return analysis(snapshot.id(),actor);
+        preparation.persist(bundle);
     }
     private String analysis(String prepared,String actor){var ids=jdbc.queryForList("SELECT id FROM survey_general_analysis WHERE preparation_id=? ORDER BY created_at,id LIMIT 1",String.class,prepared);return ids.isEmpty()?analyses.create(prepared,actor):ids.getFirst();}
     @Transactional

@@ -4,6 +4,7 @@ import bo.edu.umss.mercado.data.CanonicalJson;
 import bo.edu.umss.mercado.statistics.*;
 import bo.edu.umss.mercado.survey.*;
 import bo.edu.umss.mercado.reporting.ReportCustomization;
+import bo.edu.umss.mercado.reporting.ResultConsultations;
 import jakarta.servlet.http.*;
 import java.security.Principal;
 import java.util.*;
@@ -28,7 +29,9 @@ public class WorkspaceResultsController {
     private final WikidataTerms wikidata;
     private final UniversalTermLookup lookup;
     private final bo.edu.umss.mercado.reporting.ResponseTableExport responseExport;
-    public WorkspaceResultsController(WorkspaceResultsService results,SurveyWorkspaceService spaces,SurveyPublicationService publications,GenericAnalysisService analyses,SpringTemplateEngine templates,TextDictionaryService dictionaries,WikidataTerms wikidata,UniversalTermLookup lookup,bo.edu.umss.mercado.reporting.ResponseTableExport responseExport){this.results=results;this.spaces=spaces;this.publications=publications;this.analyses=analyses;this.templates=templates;this.dictionaries=dictionaries;this.wikidata=wikidata;this.lookup=lookup;this.responseExport=responseExport;}
+    private final ResultConsultations consultations;
+
+    public WorkspaceResultsController(WorkspaceResultsService results,SurveyWorkspaceService spaces,SurveyPublicationService publications,GenericAnalysisService analyses,SpringTemplateEngine templates,TextDictionaryService dictionaries,WikidataTerms wikidata,UniversalTermLookup lookup,bo.edu.umss.mercado.reporting.ResponseTableExport responseExport,ResultConsultations consultations){this.results=results;this.spaces=spaces;this.publications=publications;this.analyses=analyses;this.templates=templates;this.dictionaries=dictionaries;this.wikidata=wikidata;this.lookup=lookup;this.responseExport=responseExport;this.consultations=consultations;}
     private static class Cache {final Map<String,WorkspaceResultsService.Snapshot> frames=new LinkedHashMap<>();final Map<String,WorkspaceResultsService.Snapshot> history=new LinkedHashMap<>();}
     private Cache cache(HttpSession session){synchronized(session){if(!(session.getAttribute("workspaceResultsCache") instanceof Cache))session.setAttribute("workspaceResultsCache",new Cache());return (Cache)session.getAttribute("workspaceResultsCache");}}
     private SurveyWorkspaceService.Workspace workspace(String slug,String version){var w=spaces.open(slug,version);if(w.legacy()||w.selected().draft())throw new IllegalArgumentException("Selecciona una versión publicada desde el editor.");return w;}
@@ -49,6 +52,104 @@ public class WorkspaceResultsController {
         }
     }
     private WorkspaceResultsService.Snapshot cached(String slug,String frameId,HttpSession session){var c=cache(session);synchronized(c){return c.history.values().stream().filter(f->f.slug().equals(slug)&&f.id().equals(frameId)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.CONFLICT,"La carga ya no está en esta sesión. Abre Resultados y vuelve a intentarlo."));}}
+    @GetMapping("/consulta")
+    String consultation(@PathVariable String slug,@RequestParam String frameId,@RequestParam String type,
+                        HttpSession session,HttpServletResponse response,Principal actor,Model model){
+        response.setHeader("Cache-Control","no-store");
+        var current=cached(slug,frameId,session);
+        if(!Set.of("cross","tabulation").contains(type))throw new IllegalArgumentException("Tipo de consulta no válido.");
+        model.addAttribute("consultationSlug",slug);
+        model.addAttribute("consultationBootstrap",CanonicalJson.json(Map.of("type",type,"frame",consultationFrame(current),"saved",consultations.list(actor.getName()))));
+        return "results-consultation";
+    }
+    private Map<String,Object> consultationFrame(WorkspaceResultsService.Snapshot frame){
+        return Map.of("id",frame.id(),"slug",frame.slug(),"cutoff",frame.cutoff(),"title",frame.result().get("title"),"questions",consultations.choices(frame));
+    }
+    @GetMapping("/consulta/fuentes") @ResponseBody
+    Map<String,Object> consultationSources(@PathVariable String slug,@RequestParam String frameId,@RequestParam String question,HttpSession session,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        return Map.of("sources",consultations.sources(cached(slug,frameId,session),question));
+    }
+    @GetMapping("/consulta/analisis") @ResponseBody
+    Map<String,Object> consultationAnalyses(@PathVariable String slug,@RequestParam String frameId,HttpSession session,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        return Map.of("analyses",consultations.analysisDestinations(cached(slug,frameId,session)),"newAnalysisId",UUID.randomUUID().toString());
+    }
+    public record ConsultationRequest(String frameId,ResultConsultations.Query query,String name,String expectedHash,String destination,String newAnalysisId) {}
+    @PostMapping("/consulta/{action:preview|save|adjuntar}") @ResponseBody
+    Map<String,Object> consultationAction(@PathVariable String slug,@PathVariable String action,@RequestBody ConsultationRequest request,
+            HttpSession session,Principal actor,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        var frame=cached(slug,request.frameId(),session);
+        if(action.equals("save")){
+            consultations.save(frame,request.query(),request.name(),actor.getName());
+            return Map.of("saved",consultations.list(actor.getName()));
+        }
+        var result=consultations.preview(frame,request.query());
+        String hash=CanonicalJson.hash(result);
+        if(action.equals("preview"))return Map.of("result",result,"hash",hash);
+        if(!hash.equals(request.expectedHash()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"La consulta cambi?. Revisa la vista previa antes de adjuntarla.");
+        String destination=request.destination();
+        if(destination==null||destination.isBlank())throw new IllegalArgumentException("Elige un an?lisis existente o crea uno nuevo.");
+        boolean create="new".equals(destination);
+        String analysisId=create?consultations.attachToNewAnalysis(frame,request.newAnalysisId(),request.query(),actor.getName()):destination;
+        if(!create)consultations.attach(frame,analysisId,request.query(),actor.getName());
+        String section="cross".equals(request.query().type())?"cruces":"tabulaciones";
+        return Map.of("url","/admin/reportes/nuevo?analysisId="+analysisId+"#"+section);
+    }
+    @GetMapping("/consulta/compatibles") @ResponseBody
+    Map<String,Object> consultationTargets(@PathVariable String slug,@RequestParam String frameId,@RequestParam String recipeId,
+            HttpSession session,Principal actor,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        var current=cached(slug,frameId,session);
+        var definition=consultations.get(recipeId,actor.getName());
+        var surveys=new ArrayList<Map<String,Object>>();
+        for(var survey:spaces.all()){
+            if(survey.legacy()||survey.draft()&&survey.versions()==0)continue;
+            var workspace=spaces.open(survey.slug(),"");
+            var options=new ArrayList<Map<String,String>>();
+            if(survey.slug().equals(slug)&&current.versionIds().stream().anyMatch(id->compatible(definition,id)))
+                options.add(Map.of("id","current","name","Corte actual"));
+            for(var saved:results.cuts(survey.slug())){
+                String id=(String)saved.get("id");
+                if(results.cut(survey.slug(),id).snapshot().versionIds().stream().anyMatch(version->compatible(definition,version)))
+                    options.add(Map.of("id","cut:"+id,"name",(String)saved.get("name")));
+            }
+            workspace.versions().stream().filter(version->!version.draft()&&compatible(definition,version.id())).forEach(version->
+                    options.add(Map.of("id","version:"+version.id(),"name","Datos actuales · "+version.code())));
+            if(!options.isEmpty())surveys.add(Map.of("slug",survey.slug(),"title",survey.title(),"cuts",options));
+        }
+        return Map.of("surveys",surveys);
+    }
+    private boolean compatible(ResultConsultations.Definition definition,String version){
+        return definition.compatible(publications.get(version).content().definition().questions());
+    }
+    public record ConsultationApply(String frameId,String recipeId,String survey,String target,Boolean reviewed) {}
+    @PostMapping("/consulta/aplicar") @ResponseBody
+    Map<String,Object> applyConsultation(@PathVariable String slug,@RequestBody ConsultationApply request,
+            HttpSession session,Principal actor,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        var current=cached(slug,request.frameId(),session);
+        var definition=consultations.get(request.recipeId(),actor.getName());
+        var target=Objects.toString(request.target(),"").split(":",2);
+        WorkspaceResultsService.Snapshot selected;
+        if("current".equals(request.target())&&slug.equals(request.survey()))selected=current;
+        else if(target.length==2&&"cut".equals(target[0]))selected=results.cut(request.survey(),target[1]).snapshot();
+        else if(target.length==2&&"version".equals(target[0])){
+            if(!compatible(definition,target[1]))throw new IllegalArgumentException("Selecciona una versión compatible.");
+            selected=results.load(request.survey(),List.of(target[1]),"","",actor.getName());
+        }else throw new IllegalArgumentException("Selecciona una encuesta y un corte.");
+        var warnings=consultations.review(selected,definition);
+        if(!warnings.isEmpty()&&!Boolean.TRUE.equals(request.reviewed()))return Map.of("warnings",warnings);
+        try{consultations.preview(selected,definition.query());}
+        catch(IllegalArgumentException error){throw new IllegalArgumentException("Revisa las categorías y fuentes del corte. "+error.getMessage());}
+        var storage=cache(session);synchronized(storage){
+            storage.history.put(selected.id(),selected);
+            while(storage.history.size()>24)storage.history.remove(storage.history.keySet().iterator().next());
+        }
+        return Map.of("frame",consultationFrame(selected),"query",definition.query());
+    }
     @GetMapping("/datos") @ResponseBody
     Map<String,Object> data(@PathVariable String slug,@RequestParam String version,@RequestParam(required=false) List<String> versionId,@RequestParam(defaultValue="false") boolean allVersions,
             @RequestParam(defaultValue="") String from,@RequestParam(defaultValue="") String until,@RequestParam(defaultValue="") String cutId,@RequestParam(defaultValue="false") boolean refresh,
@@ -135,7 +236,7 @@ public class WorkspaceResultsController {
     @ExceptionHandler({IllegalArgumentException.class,IllegalStateException.class,java.time.DateTimeException.class,ResponseStatusException.class,org.springframework.dao.DataAccessException.class})
     Object error(Exception ex,HttpServletRequest request,HttpServletResponse response,Model model){int status=ex instanceof ResponseStatusException r?r.getStatusCode().value():ex instanceof IllegalStateException||ex instanceof org.springframework.dao.DataAccessException?409:400;String message=ex instanceof ResponseStatusException r?r.getReason():ex instanceof org.springframework.dao.DataAccessException?"No se pudo completar la operación de forma consistente. Los datos se conservan; vuelve a intentar.":ex.getMessage();response.setHeader("Cache-Control","no-store");
         if(ex instanceof WikidataTerms.RateLimited limited){response.setHeader("Retry-After",String.valueOf(limited.seconds()));return ResponseEntity.status(429).body(Map.of("message",limited.getMessage(),"retrySeconds",limited.seconds()));}
-        if(request.getRequestURI().contains("/sugerencias/")||request.getRequestURI().endsWith("/datos")||request.getRequestURI().endsWith("/respuestas-pregunta")||request.getRequestURI().endsWith("/cortes"))return ResponseEntity.status(status).body(Map.of("message",Objects.toString(message,"No se pudo completar la operación.")));
+        if(request.getRequestURI().contains("/sugerencias/")||request.getRequestURI().contains("/consulta/")||request.getRequestURI().endsWith("/datos")||request.getRequestURI().endsWith("/respuestas-pregunta")||request.getRequestURI().endsWith("/cortes"))return ResponseEntity.status(status).body(Map.of("message",Objects.toString(message,"No se pudo completar la operación.")));
         response.setStatus(status);model.addAttribute("message",message);model.addAttribute("back","/admin/espacio");return "survey-editor-error";
     }
 }

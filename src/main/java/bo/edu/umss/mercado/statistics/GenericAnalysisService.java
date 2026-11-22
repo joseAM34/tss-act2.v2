@@ -19,10 +19,13 @@ public class GenericAnalysisService {
     public GenericAnalysisService(JdbcTemplate jdbc, GenericPreparationService preparation) { this.jdbc = jdbc; this.preparation = preparation; }
     @Transactional
     public String create(String preparationId, String actor) {
+        return create(preparationId,actor,UUID.randomUUID().toString());
+    }
+    @Transactional
+    String create(String preparationId,String actor,String id){
         if (actor == null || actor.isBlank() || actor.length() > 100) throw new IllegalArgumentException("Administrador no válido.");
         var bundle = preparation.bundle(preparationId);
         var result = calculate(logical(bundle));
-        String id = UUID.randomUUID().toString();
         jdbc.update("INSERT INTO survey_general_analysis (id, preparation_id, actor, created_at, source_hash, result_json, result_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 id, preparationId, actor, OffsetDateTime.now(ZoneOffset.UTC), bundle.get("logical_hash"), CanonicalJson.json(result), CanonicalJson.hash(result));
         return id;
