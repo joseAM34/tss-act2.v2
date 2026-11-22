@@ -1,6 +1,7 @@
 package bo.edu.umss.mercado;
 
 import bo.edu.umss.mercado.data.CanonicalJson;
+import bo.edu.umss.mercado.data.CaptureStore;
 import bo.edu.umss.mercado.reporting.ReportExport;
 import com.microsoft.playwright.*;
 import com.microsoft.playwright.options.AriaRole;
@@ -33,6 +34,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @DirtiesContext
 class UserManualE2ETest {
     @LocalServerPort int port;
+    @org.springframework.beans.factory.annotation.Autowired CaptureStore captureStore;
+    @org.springframework.beans.factory.annotation.Autowired jakarta.servlet.ServletContext servletContext;
     private final boolean fieldFiles = Boolean.getBoolean("manual.field");
     private final boolean showIdentifying = Boolean.getBoolean("manual.showIdentifying");
     private final Path output = Path.of(System.getProperty("manual.output", Boolean.getBoolean("manual.field")
@@ -71,11 +74,15 @@ class UserManualE2ETest {
                     suppliedFileJourneys();
                 } else {
                     createAndPublish();
-                    publicParticipation();
-                    imports();
-                    resultsAndReports();
-                    versionAndManagement();
-                    officialQuestionnaires();
+                    if (Boolean.getBoolean("manual.qaBounds")) {
+                        numericBoundaries();
+                    } else {
+                        publicParticipation();
+                        imports();
+                        resultsAndReports();
+                        versionAndManagement();
+                        officialQuestionnaires();
+                    }
                 }
                 logout();
                 assertTrue(javascriptErrors.isEmpty(), "Errores JavaScript: " + javascriptErrors);
@@ -235,6 +242,53 @@ class UserManualE2ETest {
         checks.add("Participante anónimo, panel restringido, condición NO/SI, validación servidor 422 y comprobante público de guardado.");
     }
 
+    private void numericBoundaries() throws Exception {
+        Page management = page;
+        try (Page respondent = observed(participant.newPage())) {
+            page = respondent;
+            long saved = 0;
+            for (int value : List.of(-1, 0, 600, 601)) {
+                boolean valid = value >= 0 && value <= 600;
+                go(publicPath);
+                question("¿Trabaja actualmente?").locator("input").first().check();
+                question("Área de interés").locator("input").first().check();
+                var months = question("Meses de experiencia").locator("input");
+                assertThat(months).hasAttribute("min", "0");
+                assertThat(months).hasAttribute("max", "600");
+                months.fill(Integer.toString(value));
+                assertEquals(valid, months.evaluate("el => el.checkValidity()"));
+                page.locator("[name=consent]").check();
+                if (!valid) page.locator("form[data-survey-form]").evaluate("el => el.noValidate = true");
+                var response = page.waitForResponse(r -> r.url().equals(base + publicPath) && r.request().method().equals("POST"),
+                    () -> button("Enviar mis respuestas").click());
+                if (valid) {
+                    assertTrue(response.status() >= 300 && response.status() < 400);
+                    assertThat(page).hasURL(base + "/gracias");
+                    assertThat(page.locator(".message-card")).containsText("Referencia de tu envío");
+                    saved++;
+                    shot("QA de límites · Aceptado " + value, "El límite inclusivo produjo un comprobante de envío.");
+                } else {
+                    assertEquals(422, response.status());
+                    assertThat(page.locator("[data-error-summary]")).isVisible();
+                    String message = value < 0 ? "Ingrese un número entero sin espacios." : "Ingrese un valor entre 0 y 600.";
+                    assertThat(question("Meses de experiencia")).containsText(message);
+                    String questionId = question("Meses de experiencia").getAttribute("data-question-id");
+                    shot("QA de límites · Rechazado " + value, "El servidor devolvió HTTP 422: " + message,
+                        "[data-question-id='" + questionId + "']");
+                }
+                assertEquals(saved, captureStore.inputs().size());
+            }
+            var captures = captureStore.inputs();
+            var numericQuestion = captures.getFirst().definition().questions().stream()
+                .filter(q -> "Meses de experiencia".equals(q.label())).findFirst().orElseThrow();
+            assertEquals(Set.of("0", "600"), captures.stream().map(input -> input.answers().get(numericQuestion.id()).getFirst())
+                .collect(java.util.stream.Collectors.toSet()));
+            checks.add("QA de límites: -1 y 601 rechazados con HTTP 422; 0 y 600 aceptados; únicamente se persistieron los dos límites válidos.");
+        } finally {
+            page = management;
+        }
+    }
+
     private void imports() throws Exception {
         String[][] rows = {
             {"¿Trabaja actualmente?", "Área de interés", "Meses de experiencia", "Herramientas utilizadas", "Comentario sobre su formación", "Duración de formación", "consentimiento"},
@@ -351,7 +405,8 @@ class UserManualE2ETest {
         shot("Configurar un corte", "Elige fechas de recepción inclusivas en hora de Bolivia y las versiones a incluir. Aplica la selección y revisa los resultados antes de guardar. Las versiones incompatibles conservan sus estratos.");
         page.locator("[name=name]").fill("Corte de demostración");
         button("Guardar corte", true).click();
-        assertThat(page).hasURL(Pattern.compile(".*/resultados/cortes/[^/]+$"));
+        page.waitForURL(Pattern.compile(".*/resultados/cortes/(?!nuevo$)[^/]+$"),
+            new Page.WaitForURLOptions().setWaitUntil(WaitUntilState.LOAD));
         waitResults();
         shot("Corte guardado", "El corte guardado conserva la selección y las fuentes. Guardar como nuevo corte crea otra captura; no modifica el corte histórico ni las respuestas originales.");
         page.locator("[data-results-report] button").click();
@@ -365,6 +420,7 @@ class UserManualE2ETest {
         link("Personalizar", true).click();
         link("Preguntas y gráficos").click();
         shot("Preguntas y representaciones del reporte", "Selecciona las preguntas que deseas incluir y abre su nombre para revisar su presentación. Una tabla equivalente permite leer las cifras del gráfico y sus denominadores.");
+        var originals = Boolean.getBoolean("manual.qaGrouping") ? captureStore.inputs() : List.of();
         advancedReport();
         page.navigate(page.url().replaceFirst("#.*$", "") + "#reporte");
         assertThat(page.locator("#custom-generate")).isEnabled();
@@ -406,6 +462,18 @@ class UserManualE2ETest {
         var analysis = (Map<?, ?>) content.get("analysis");
         assertEquals(5, ((Number) ((Map<?, ?>) analysis.get("result")).get("submission_count")).intValue());
         assertFalse(((List<?>) content.get("crosses")).isEmpty());
+        if (Boolean.getBoolean("manual.qaGrouping")) {
+            assertEquals(5, originals.size());
+            assertEquals(originals, captureStore.inputs());
+            if (Boolean.getBoolean("manual.qaSession")) {
+                var savedCrosses = (List<?>) content.get("crosses");
+                assertEquals(2, savedCrosses.size());
+                assertEquals(1, savedCrosses.stream().filter(cross ->
+                    ((Map<?, ?>) ((Map<?, ?>) cross).get("spec")).containsKey("rowAxis")).count());
+                checks.add("QA de sesión: aviso, preguntas y título conservados, recuperación con la misma cuenta y un solo cruce guardado tras el reintento manual.");
+            }
+            checks.add("CP-F07: cinco respuestas originales intactas tras guardar y exportar el cruce agrupado.");
+        }
         assertFalse(((List<?>) content.get("advanced_charts")).isEmpty());
         page.pdf(new Page.PdfOptions().setPath(output.resolve("descargas/reporte-demostracion.pdf")).setFormat("A4").setPrintBackground(true));
         Page visitor = observed(participant.newPage());
@@ -501,9 +569,9 @@ class UserManualE2ETest {
         shot("Comparación de dos preguntas", "Elige dos preguntas compatibles para filas y columnas. Revisa la tabla, sus bases y el diagnóstico. Si se asume independencia para el ejercicio, el informe lo identifica; frecuencias esperadas pequeñas requieren cautela y no convierten el resultado en confirmatorio.");
         page.locator("#add-report-cross").click();
         assertThat(page.locator("#custom-crosses")).containsText("Trabaja");
+        if (Boolean.getBoolean("manual.qaGrouping")) groupedTrainingCross(editor);
         page.navigate(editor + "#tabulaciones");
-        if (!"".equals(page.locator("#tabulation-builder").getAttribute("open")))
-            page.locator("#tabulation-builder > summary").click();
+        page.locator("#tabulation-new").click();
         assertThat(page.locator("#tabulation-options input").nth(1)).isVisible(
             new com.microsoft.playwright.assertions.LocatorAssertions.IsVisibleOptions().setTimeout(20_000));
         page.locator("#tabulation-options input").nth(0).check();
@@ -514,6 +582,112 @@ class UserManualE2ETest {
         assertThat(page.locator("#tabulation-list")).containsText("Trabajo e interés");
         shot("Tabulación cruzada", "Selecciona de dos a cuatro variables en total; se admite como máximo una magnitud numérica. El orden fija ejes y capas. Revisa la vista previa y añade la tabulación al borrador. El servidor vuelve a calcularla al registrar el reporte.");
         checks.add("Comparación bivariada y tabulación cruzada añadidas al borrador y registradas al generar el reporte.");
+    }
+
+    private void groupedTrainingCross(String editor) throws Exception {
+        page.navigate(editor + "#cruce-nuevo");
+        var selected = page.locator("#cross-candidates input:checked").all().stream()
+            .map(input -> input.getAttribute("data-candidate")).toList();
+        for (String id : selected) {
+            page.locator("#cross-candidates [data-candidate='" + id + "']").uncheck();
+        }
+        var duration = page.locator("#cross-candidates .cross-candidate").filter(
+            new Locator.FilterOptions().setHasText("Duración de formación"));
+        duration.locator("[data-cut-question-id]").click();
+        var dialog = page.locator("#cross-cut-dialog");
+        dialog.locator("[data-cut-source]").selectOption("numeric");
+        assertThat(dialog.locator("[data-cut-minimum]")).hasValue("6");
+        assertThat(dialog.locator("[data-cut-maximum]")).hasValue("24");
+        for (var range : List.of(List.of("6", "12"), List.of("13", "24"))) {
+            dialog.locator("[data-cut-minimum]").fill(range.getFirst());
+            dialog.locator("[data-cut-maximum]").fill(range.getLast());
+            dialog.locator("[data-cut-add-range]").click();
+        }
+        shot("CP-F07 · Configuración de intervalos", "Rangos inclusivos de 6 a 12 y 13 a 24 meses.",
+            "#cross-cut-dialog");
+        dialog.locator("[data-cut-apply]").click();
+        duration.locator("input[data-candidate]").check();
+        var employment = page.locator("#cross-candidates .cross-candidate").filter(
+            new Locator.FilterOptions().setHasText("¿Trabaja actualmente?"));
+        var preview = page.waitForResponse(r -> r.url().endsWith("/cruces/vista-previa"),
+            () -> employment.locator("input[data-candidate]").check());
+        assertEquals(200, preview.status());
+        var payload = CanonicalJson.read(preview.text(), Map.class);
+        var result = (Map<?, ?>) ((Map<?, ?>) payload.get("cross")).get("result");
+        var table = (Map<?, ?>) result.get("table");
+        assertEquals(List.of(List.of(2, 1), List.of(1, 1)), table.get("observed"));
+        assertEquals(List.of(3, 2), table.get("row_totals"));
+        assertEquals(List.of(3, 2), table.get("column_totals"));
+        assertEquals(5, table.get("n"));
+        page.locator("#new-cross-title").fill("Duración agrupada × trabajo actual");
+        assertThat(page.locator("#add-report-cross")).isEnabled();
+        shot("CP-F07 · Cruce agrupado", "Se verificaron las cuatro celdas, los márgenes y los cinco pares.",
+            "#new-cross-preview");
+        if (Boolean.getBoolean("manual.qaSession")) recoverEditorSession();
+        page.locator("#add-report-cross").click();
+        assertThat(page).hasURL(Pattern.compile(".*#cruces$"));
+        assertThat(page.locator("#custom-crosses")).containsText("Duración agrupada × trabajo actual");
+    }
+
+    private void recoverEditorSession() throws Exception {
+        var editor = page;
+        var title = editor.locator("#new-cross-title").inputValue();
+        var checked = editor.locator("#cross-candidates input:checked");
+        var questions = checked.all().stream().map(input -> input.getAttribute("data-candidate")).toList();
+        boolean idle = Boolean.getBoolean("manual.qaIdle");
+        try (Page loginTab = observed(admin.newPage())) {
+            if (idle) {
+                assertEquals(1, servletContext.getSessionTimeout());
+                editor.bringToFront();
+                long[] lastRequest = {System.nanoTime()};
+                java.util.function.Consumer<Request> track = request -> {
+                    if (request.url().startsWith(base + "/")) lastRequest[0] = System.nanoTime();
+                };
+                editor.onRequest(track);
+                try {
+                    editor.waitForCondition(() -> System.nanoTime() - lastRequest[0] >= java.time.Duration.ofSeconds(65).toNanos(),
+                        new Page.WaitForConditionOptions().setTimeout(100_000));
+                } finally {
+                    editor.offRequest(track);
+                }
+            } else {
+                loginTab.navigate(base + "/admin");
+                loginTab.locator("form[action='/logout'] button").click();
+                loginTab.navigate(base + "/admin");
+                assertThat(loginTab.locator("#login-title")).hasText("Iniciar sesión");
+            }
+
+            editor.bringToFront();
+            editor.locator("#add-report-cross").click();
+            assertThat(editor.locator("#report-session-message")).containsText("Tu trabajo sigue abierto");
+            assertThat(editor.locator("#new-cross-title")).hasValue(title);
+            assertEquals(questions, checked.all().stream().map(input -> input.getAttribute("data-candidate")).toList());
+            shot("QA de sesión · Aviso y borrador", "El servidor rechazó el guardado tras invalidar la sesión. El título y ambas preguntas siguen en el editor.", "#report-session-notice");
+
+            if (idle) {
+                editor.locator("#report-session-notice").screenshot(new Locator.ScreenshotOptions()
+                    .setPath(output.resolve("capturas/aviso-inactividad.png")));
+                loginTab.navigate(base + "/admin");
+                assertThat(loginTab.locator("#login-title")).hasText("Iniciar sesión");
+                checks.add("QA por inactividad: temporizador real de 1 minuto, 65 segundos sin solicitudes y redirección al inicio de sesión.");
+            }
+            loginTab.bringToFront();
+            try {
+                page = loginTab;
+                login();
+            } finally {
+                page = editor;
+            }
+            editor.bringToFront();
+            editor.locator("#report-session-reconnect").click();
+            assertThat(editor.locator("#report-session-message")).containsText("Sesión verificada");
+            assertThat(editor.locator("#new-cross-title")).hasValue(title);
+            assertEquals(questions, checked.all().stream().map(input -> input.getAttribute("data-candidate")).toList());
+            assertThat(editor.locator("#add-report-cross")).isEnabled();
+            shot("QA de sesión · Recuperación", "La misma cuenta recuperó la sesión sin recargar el borrador.", "#report-session-notice");
+            if (idle) editor.locator("#report-session-notice").screenshot(new Locator.ScreenshotOptions()
+                .setPath(output.resolve("capturas/recuperacion-inactividad.png")));
+        }
     }
 
     private void privateDictionary() {
@@ -599,6 +773,16 @@ class UserManualE2ETest {
             go(destination);
             String title = page.locator("h1").innerText();
             boolean employers = title.toLowerCase(Locale.ROOT).contains("empleadores");
+            String comparison = Boolean.getBoolean("manual.descriptiveC06") ? "c06"
+                : Boolean.getBoolean("manual.descriptiveC05") ? "c05"
+                : Boolean.getBoolean("manual.descriptiveC04") ? "c04"
+                : Boolean.getBoolean("manual.descriptiveC03") ? "c03"
+                : Boolean.getBoolean("manual.descriptiveC02") ? "c02"
+                : Boolean.getBoolean("manual.descriptiveC09") ? "c09"
+                : Boolean.getBoolean("manual.descriptiveC08") ? "c08"
+                : Boolean.getBoolean("manual.descriptiveC07") ? "c07"
+                : Boolean.getBoolean("manual.descriptiveC01") ? "c01" : "";
+            if (!comparison.isEmpty() && employers != Set.of("c04", "c05", "c06", "c09").contains(comparison)) continue;
             Path file = sourceFile(employers ? "manual.employersFile" : "manual.graduatesFile");
             var workbook = bo.edu.umss.mercado.importing.XlsxFile.open(Files.readAllBytes(file));
             assertEquals(1, workbook.sheets().size(), "Selecciona explícitamente una hoja si la fuente tiene varias.");
@@ -636,6 +820,16 @@ class UserManualE2ETest {
             waitResults();
             assertThat(page.locator("[data-results-content]")).containsText(count + " envíos incluidos");
             shot("Resultados importados: " + title, "Los gráficos se calculan desde los " + count + " envíos importados. Revisa las bases por pregunta: sin respuesta, no aplica y No sabe mantienen significados distintos.");
+            if (!comparison.isEmpty()) {
+                if (Set.of("c02", "c03", "c04", "c05", "c06").contains(comparison)) captureDescriptiveTabulation(comparison);
+                else captureDescriptiveComparison(comparison);
+                continue;
+            }
+            if (Boolean.getBoolean("manual.descriptive")) {
+                captureDescriptiveTables(employers);
+                checks.add(title + ": " + count + " envíos incluidos y tablas descriptivas capturadas.");
+                continue;
+            }
             var nominalIds = new bo.edu.umss.mercado.survey.OfficialSurveyTemplates()
                 .get(employers ? "empleadores-oficial" : "titulados-oficial").questions().stream()
                 .filter(q -> Set.of("radio", "select").contains(q.type()))
@@ -666,6 +860,174 @@ class UserManualE2ETest {
             suppliedReport(title, count, employers);
             checks.add(title + ": " + count + " filas importadas íntegramente desde el XLSX proporcionado; resultados y reportes verificados en una base aislada.");
         }
+    }
+
+    private void captureDescriptiveTabulation(String code) throws Exception {
+        page.locator("[data-results-report] button").click();
+        assertThat(page.locator("#custom-generate")).isEnabled();
+        if (page.locator("#analysis-assumptions[open]").count() > 0)
+            page.locator("#analysis-assumptions-continue").click();
+        page.navigate(page.url().replaceFirst("#.*$", "") + "#tabulaciones");
+        page.locator("#tabulation-new").click();
+        String row = switch (code) {
+            case "c03" -> "formacion_complementaria";
+            case "c04" -> "tamano_organizacion";
+            case "c05" -> "sector";
+            case "c06" -> "nivel_formacion_demandado";
+            default -> "estado_laboral";
+        };
+        String column = switch (code) {
+            case "c03" -> "remuneracion_mensual";
+            case "c04", "c06" -> "probabilidad_contratacion";
+            case "c05" -> "cargos_desempenados";
+            default -> "tiempo_primer_empleo";
+        };
+        page.locator("#tabulation-options input[value='" + row + "']").check();
+        page.locator("#tabulation-options input[value='" + column + "']").check();
+        page.locator("#tabulation-title").fill(switch (code) {
+            case "c03" -> "C03 · Formación complementaria y remuneración";
+            case "c04" -> "C04 · Tamaño de la organización y posibilidad de contratación";
+            case "c05" -> "C05 · Sector empresarial y cargos desempeñados";
+            case "c06" -> "C06 · Nivel de formación demandado y posibilidad de contratación";
+            default -> "C02 · Situación laboral y tiempo al primer empleo";
+        });
+        var preview = page.locator("#tabulation-preview");
+        var observedCaption = page.locator("caption").filter(
+            new Locator.FilterOptions().setHasText(Pattern.compile("^Frecuencia observada$")));
+        var matrix = preview.locator("table").filter(new Locator.FilterOptions().setHas(observedCaption));
+        assertThat(matrix).isVisible(new com.microsoft.playwright.assertions.LocatorAssertions.IsVisibleOptions().setTimeout(30_000));
+        int total = Set.of("c04", "c05", "c06").contains(code) ? 80 : 184;
+        int valid = switch (code) {
+            case "c03" -> 139;
+            case "c04", "c05", "c06" -> 80;
+            default -> 134;
+        };
+        int excluded = total - valid;
+        int mentions = code.equals("c05") ? 205 : valid;
+        assertThat(preview).containsText("Envíos totales: " + total + " · Con categorías válidas: " + valid
+            + " · Excluidos: " + excluded + " · Menciones de combinaciones: " + mentions);
+        String[] cells = switch (code) {
+            case "c03" -> new String[]{"9", "16", "14", "24", "3", "27", "2", "12", "11", "9", "2", "10"};
+            case "c04" -> new String[]{"8", "9", "6", "0", "0", "8", "4", "0", "7", "8", "0", "0", "8", "20", "2", "0"};
+            case "c06" -> new String[]{"15", "35", "9", "0", "1", "4", "0", "0", "7", "3", "3", "0",
+                "0", "3", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"};
+            case "c05" -> {
+                var excel = CanonicalJson.read(Files.readString(output.resolve("c05-cotejo-excel.json")), Map.class);
+                yield ((List<?>) excel.get("matriz")).stream().flatMap(values -> ((List<?>) values).stream())
+                    .map(Object::toString).toArray(String[]::new);
+            }
+            default -> new String[]{"52", "10", "14", "10", "13", "6", "8", "1", "4", "1", "2", "1", "9", "1", "0", "1", "1", "0"};
+        };
+        assertThat(matrix.locator("tbody td:not(:first-child)")).hasText(cells);
+        var captured = Map.of("headers", matrix.locator("thead th").allInnerTexts(),
+            "rows", matrix.locator("tbody tr").all().stream().map(tr -> tr.locator("td").allInnerTexts()).toList(),
+            "total", total, "valid", valid, "excluded", excluded, "mentions", mentions);
+        Files.writeString(output.resolve(code + "-tabla.json"), CanonicalJson.json(captured), StandardCharsets.UTF_8);
+        String image = switch (code) {
+            case "c03" -> "c03-formacion-remuneracion.png";
+            case "c04" -> "c04-tamano-contratacion.png";
+            case "c05" -> "c05-sector-cargos.png";
+            case "c06" -> "c06-formacion-contratacion.png";
+            default -> "c02-situacion-tiempo-primer-empleo.png";
+        };
+        if (code.equals("c05")) {
+            page.setViewportSize(2200, 1300);
+            matrix.evaluate("table => table.parentElement.style.overflow = 'visible'");
+        }
+        matrix.screenshot(new Locator.ScreenshotOptions().setPath(output.resolve("capturas/" + image)));
+        if (code.equals("c05")) page.setViewportSize(1440, 1000);
+        checks.add(code.toUpperCase(Locale.ROOT) + ": " + valid + " pares con valor; " + cells.length
+            + " frecuencias cotejadas con el Excel, con " + excluded + " envíos excluidos de la base conjunta.");
+    }
+
+    private void captureDescriptiveComparison(String code) throws Exception {
+        page.locator("[data-results-report] button").click();
+        assertThat(page.locator("#custom-generate")).isEnabled();
+        if (page.locator("#analysis-assumptions[open]").count() > 0)
+            page.locator("#analysis-assumptions-continue").click();
+        page.locator("#analysis-controls > summary").click();
+        page.locator("#assume-independent").uncheck();
+        page.navigate(page.url().replaceFirst("#.*$", "") + "#cruce-nuevo");
+        String row = switch (code) {
+            case "c07" -> "formacion_complementaria";
+            case "c08" -> "edad";
+            case "c09" -> "tamano_organizacion";
+            default -> "satisfaccion_formacion";
+        };
+        String column = switch (code) {
+            case "c01" -> "concordancia_formacion";
+            case "c09" -> "criterio_03";
+            default -> "interes_posgrado";
+        };
+        page.locator("#cross-candidates [data-candidate='" + row + "']").check();
+        page.locator("#cross-candidates [data-candidate='" + column + "']").check();
+
+        var frequency = page.locator("#new-cross-preview [data-cross-frequency-table]");
+        assertThat(frequency).isVisible(new com.microsoft.playwright.assertions.LocatorAssertions.IsVisibleOptions().setTimeout(30_000));
+        var table = frequency.locator("table");
+        String[] cells = switch (code) {
+            case "c07" -> new String[]{"105", "14", "50", "15"};
+            case "c08" -> new String[]{"4", "2", "34", "4", "27", "8", "22", "1", "68", "14"};
+            case "c09" -> new String[]{"2", "12", "2", "7", "0", "4", "6", "2", "3", "5", "5", "2", "3", "9", "12", "6"};
+            default -> new String[]{"4", "3", "0", "0", "4", "25", "8", "1", "0", "34", "87", "1", "0", "1", "8", "6"};
+        };
+        String[] rowTotals = switch (code) {
+            case "c07" -> new String[]{"119", "65"};
+            case "c08" -> new String[]{"6", "38", "35", "23", "82"};
+            case "c09" -> new String[]{"23", "12", "15", "30"};
+            default -> new String[]{"7", "38", "122", "15"};
+        };
+        String[] columnTotals = switch (code) {
+            case "c01" -> new String[]{"8", "63", "103", "8", "182"};
+            case "c09" -> new String[]{"8", "30", "25", "17", "80"};
+            default -> new String[]{"155", "29", "184"};
+        };
+        assertThat(table.locator("tbody strong")).hasText(cells);
+        assertThat(table.locator("tbody tr:not(:last-child) td:last-child")).hasText(rowTotals);
+        assertThat(table.locator("tbody tr").last().locator("td")).hasText(columnTotals);
+        var captured = new LinkedHashMap<String, Object>();
+        captured.put("headers", table.locator("thead th").allInnerTexts());
+        captured.put("rows", table.locator("tbody tr").all()
+            .stream().map(tr -> tr.locator("th,td").allInnerTexts()).toList());
+        String imageName = switch (code) {
+            case "c07" -> "formacion-posgrado";
+            case "c08" -> "edad-posgrado";
+            case "c09" -> "tamano-consulta";
+            default -> "satisfaccion-concordancia";
+        };
+        Files.writeString(output.resolve(code + "-tabla.json"), CanonicalJson.json(captured), StandardCharsets.UTF_8);
+        frequency.screenshot(new Locator.ScreenshotOptions()
+            .setPath(output.resolve("capturas/" + code + "-" + imageName + ".png")));
+        checks.add(code.toUpperCase(Locale.ROOT) + ": " + columnTotals[columnTotals.length - 1]
+            + " pares con valor; todas las frecuencias y márgenes cotejados con el Excel.");
+    }
+
+    private void captureDescriptiveTables(boolean employers) throws Exception {
+        var questions = employers
+            ? List.of("tamano_organizacion", "probabilidad_contratacion", "sector", "cargos_desempenados",
+                "nivel_formacion_demandado", "criterio_03")
+            : List.of("satisfaccion_formacion", "concordancia_formacion", "estado_laboral", "tiempo_primer_empleo",
+                "formacion_complementaria", "remuneracion_mensual", "interes_posgrado", "edad");
+        var tables = new LinkedHashMap<String, Object>();
+        for (String id : questions) {
+            var section = page.locator("[data-result-question='" + id + "']");
+            var control = section.locator("[data-representation=table]");
+            assertThat(control).isEnabled();
+            if (!"true".equals(control.getAttribute("aria-pressed"))) control.click();
+            var frequencies = section.locator("[data-result-table] .frequency-summary");
+            var table = frequencies.locator("table");
+            assertThat(table).isVisible();
+            var rows = table.locator("tbody tr").all();
+            assertFalse(rows.isEmpty(), "Tabla de frecuencias vacía: " + id);
+            tables.put(id, Map.of("label", section.locator("h3").innerText(),
+                "base", section.locator(".result-base").innerText(),
+                "headers", table.locator("thead th").allInnerTexts(),
+                "rows", rows.stream().map(row -> row.locator("td").allInnerTexts()).toList()));
+            frequencies.screenshot(new Locator.ScreenshotOptions()
+                .setPath(output.resolve("capturas/descriptiva-" + id + ".png")));
+        }
+        String group = employers ? "empleadores" : "titulados";
+        Files.writeString(output.resolve("tablas-" + group + ".json"), CanonicalJson.json(tables), StandardCharsets.UTF_8);
     }
 
     private void suppliedReport(String title, int count, boolean employers) throws Exception {
