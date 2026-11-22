@@ -61,7 +61,7 @@ class OfficialSurveyTemplatesTest {
     void reconstructedDefinitionsAreEditableAndDoNotPretendToKnowOriginalRequiredFieldsOrSkips() {
         for (var template : templates.all()) {
             assertThat(template.version()).isEqualTo(template.key().equals("empleadores-oficial")
-                    ? "2026-10-fuente-oficial-3" : "2026-10-fuente-oficial-1");
+                    ? "2026-10-fuente-oficial-3" : "2026-10-fuente-oficial-2");
             assertThat(template.reviewNotes()).hasSize(template.questions().size());
             assertThat(template.questions()).extracting(Question::id).doesNotHaveDuplicates();
             for (var question : template.questions()) {

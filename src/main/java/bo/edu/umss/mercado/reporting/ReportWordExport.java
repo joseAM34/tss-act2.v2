@@ -154,7 +154,7 @@ public final class ReportWordExport {
         else if("tabulation".equals(a.get("type"))){
             doc.paragraph("Envíos totales: "+a.get("total_submissions")+" · Con categorías válidas: "+a.get("eligible_submissions")+" · Excluidos: "+a.get("excluded_submissions")+" · Menciones de combinaciones: "+a.get("assignments"));
             boolean numeric=a.get("numeric")!=null;
-            if(numeric)doc.paragraph("Media general: "+s(a.get("mean"))+" · Base numérica de envíos únicos: "+a.get("numeric_n")+" · Sin valor numérico: "+a.get("numeric_excluded"));
+            if(numeric)doc.paragraph("Media general: "+s(WordDocument.tableValue(a.get("mean")))+" · Base numérica de envíos únicos: "+a.get("numeric_n")+" · Sin valor numérico: "+a.get("numeric_excluded"));
             var rows=new ArrayList<List<?>>();var header=new ArrayList<Object>();for(var d:maps(a.get("dimensions")))header.add(d.get("label"));header.addAll(row("Frecuencia de envíos","% envíos válidos","% menciones"));if(numeric)header.addAll(row("Base numérica","Sin valor numérico","Media ("+map(a.get("numeric")).get("unit")+")"));rows.add(header);
             var labels=new ArrayList<Object>();var values=new ArrayList<Object>();for(var c:maps(a.get("cells"))){var r=new ArrayList<Object>(list(c.get("labels")));labels.add(String.join(" / ",r.stream().map(Object::toString).toList()));values.add(c.get("frequency"));r.addAll(row(c.get("frequency"),c.get("submission_percentage"),c.get("mention_percentage")));if(numeric)r.addAll(row(c.get("numeric_n"),c.get("numeric_excluded"),c.get("mean")));rows.add(r);}doc.table(rows);
             doc.paragraph("Estados excluidos (pueden coincidir en un mismo envío): "+a.get("exclusions")+" · Estados numéricos: "+a.get("numeric_exclusions"));

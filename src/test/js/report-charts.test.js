@@ -65,3 +65,11 @@ test('caja conserva precisión para nativos y extraídos y presenta dos decimale
   assert.equal(result.tooltip.valueFormatter(values),'0.00, 1.23, 2.00, 3.46, 8.00');
  }
 });
+
+test('el grafico de medias formatea solo la etiqueta y conserva la precision del dato',()=>{
+ const mean=30.000000000000004;
+ const option=options.advanced({type:'tabulation',numeric:{label:'Meses'},dimensions:[{label:'Grupo',options:[{label:'A'}]}],cells:[{codes:['A'],labels:['A'],mean,numeric_n:2}]},'mean');
+ assert.equal(option.series[0].data[0][1],mean);
+ assert.equal(option.tooltip.valueFormatter(option.series[0].data[0]),'A / 30.00 / 2');
+ assert.equal(option.tooltip.valueFormatter(['A',null,0]),'A / Sin base / 0');
+});

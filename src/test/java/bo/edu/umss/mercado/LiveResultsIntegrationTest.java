@@ -146,7 +146,7 @@ class LiveResultsIntegrationTest {
     @Test void originsStaySeparateAndZeroIsNotMissing() {
         var real=new LiveResultsService.Selection("REAL",null,null,"","");
         assertThat(live.current(version,real,"live-admin").result().get("submission_count")).isEqualTo(0);
-        jdbc.update("INSERT INTO wrangling_origin_classification(id,response_id,origin,reason,actor,created_at) VALUES(?,?,?,?,?,?)",UUID.randomUUID().toString(),response,"REAL","Revisión ficticia","live-admin",OffsetDateTime.now(ZoneOffset.UTC));
+        jdbc.update("INSERT INTO wrangling_origin_classification(id,response_id,origin,reason,actor,created_at) VALUES(?,?,?,?,?,?)",UUID.randomUUID().toString(),response,"REAL","Revisión ficticia","live-admin",OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(1));
         assertThat(current().result().get("submission_count")).isEqualTo(0);
         var frame=live.current(version,real,"live-admin");assertThat(frame.result().get("submission_count")).isEqualTo(1);
         assertThat(CanonicalJson.json(frame.result())).contains("\"min\":0.0");

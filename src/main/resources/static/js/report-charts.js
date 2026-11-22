@@ -25,7 +25,7 @@ const ReportChartOptions={
   advanced(a,metric='frequency'){
     if(a.type==='tabulation'&&metric==='mean'){
       const groups=new Map();for(const c of a.cells){const key=JSON.stringify(c.codes.slice(1));if(!groups.has(key))groups.set(key,{name:c.labels.slice(1).join(' / ')||a.numeric.label,type:'scatter',symbolSize:12,dimensions:['Categoría','Media','Base numérica'],data:[]});groups.get(key).data.push([c.labels[0],c.mean,c.numeric_n]);}
-      return {animation:false,aria:{enabled:true},tooltip:{trigger:'axis',renderMode:'richText'},legend:{type:'scroll',bottom:0},grid:{containLabel:true,left:20,right:20,bottom:100},xAxis:{type:'category',name:wrapChartAxis(a.dimensions[0].label),data:a.dimensions[0].options.map(o=>o.label),axisLabel:{rotate:25,width:100,overflow:'truncate'}},yAxis:{type:'value',name:'Media ('+(a.numeric.unit||'unidad declarada')+')'},series:[...groups.values()]};
+      return {animation:false,aria:{enabled:true},tooltip:{trigger:'axis',renderMode:'richText',valueFormatter:value=>Array.isArray(value)?[value[0],value[1]==null?'Sin base':Number(value[1]).toFixed(2),value[2]].join(' / '):value},legend:{type:'scroll',bottom:0},grid:{containLabel:true,left:20,right:20,bottom:100},xAxis:{type:'category',name:wrapChartAxis(a.dimensions[0].label),data:a.dimensions[0].options.map(o=>o.label),axisLabel:{rotate:25,width:100,overflow:'truncate'}},yAxis:{type:'value',name:'Media ('+(a.numeric.unit||'unidad declarada')+')'},series:[...groups.values()]};
     }
     if(a.type==='tabulation')return {animation:false,aria:{enabled:true},tooltip:{trigger:'axis',renderMode:'richText'},grid:{containLabel:true,left:20,right:20,bottom:100},dataZoom:[{type:'slider',start:0,end:Math.min(100,20/a.cells.length*100)}],xAxis:{type:'category',data:a.cells.map(c=>c.labels.join(' / ')),axisLabel:{rotate:25,width:110,overflow:'truncate'}},yAxis:{type:'value',name:'Frecuencia de envíos',minInterval:1},series:[{type:'bar',data:a.cells.map(c=>c.frequency)}]};
     const base={animation:false,aria:{enabled:true},tooltip:{renderMode:'richText',valueFormatter:value=>Array.isArray(value)?value.map((n,i)=>a.type==='scatter'&&i===2?String(n):Number(n).toFixed(2)).join(', '):Number(value).toFixed(2)}};
@@ -37,7 +37,7 @@ const ReportChartOptions={
     const columns=c.column_options.map(o=>o.label),rows=c.row_options.map(o=>o.label);
     if(style==='heat'){
       const cells=c.table.observed.flatMap((row,r)=>row.map((n,col)=>[col,r,n]));
-      return {...base,xAxis:{type:'category',data:columns,axisLabel:{rotate:25,width:80,overflow:'truncate'}},yAxis:{type:'category',data:rows,axisLabel:{width:80,overflow:'truncate'}},visualMap:{min:0,max:Math.max(1,...cells.map(cell=>cell[2])),orient:'horizontal',left:'center',bottom:0},series:[{type:'heatmap',data:cells,label:{show:true}}]};
+      return {...base,xAxis:{type:'category',data:columns,axisLabel:{rotate:25,interval:0,width:110,overflow:'break'}},yAxis:{type:'category',data:rows,axisLabel:{interval:0,width:140,overflow:'break'}},visualMap:{min:0,max:Math.max(1,...cells.map(cell=>cell[2])),orient:'horizontal',left:'center',bottom:0},series:[{type:'heatmap',data:cells,label:{show:true}}]};
     }
     return {...base,legend:{type:'scroll',bottom:0},xAxis:{type:'category',data:rows,axisLabel:{rotate:25,width:100,overflow:'truncate'}},yAxis:{type:'value',name:'Pares con valor',minInterval:1},series:columns.map((name,i)=>({name,type:'bar',...(style==='stacked'?{stack:'observados'}:{}),data:c.table.observed.map(row=>row[i])}))};
   }

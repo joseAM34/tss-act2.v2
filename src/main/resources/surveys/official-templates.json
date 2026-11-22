@@ -3,7 +3,7 @@
     "key": "titulados-oficial",
     "title": "Encuesta oficial a titulados de Ingeniería en Sistemas",
     "description": "Encuesta para conocer la trayectoria profesional, la formación y las necesidades de actualización de titulados de Ingeniería en Sistemas.",
-    "version": "2026-10-fuente-oficial-1",
+    "version": "2026-10-fuente-oficial-2",
     "questions": [
       {
         "id": "edad",
@@ -383,7 +383,7 @@
         "options": [
           {
             "value": "EMPLEADO",
-            "label": "Actualmente me encuentro trabajando un una organización"
+            "label": "Actualmente me encuentro trabajando en una organización"
           },
           {
             "value": "DESEMPLEADO",

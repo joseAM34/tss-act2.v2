@@ -114,7 +114,7 @@ final class WordDocument {
         parts.put("word/_rels/document.xml.rels",bytes(rels(relationships.toString())));parts.put("_rels/.rels",bytes(rels("<Relationship Id=\"rId1\" Type=\""+R+"officeDocument\" Target=\"word/document.xml\"/>")));parts.put("[Content_Types].xml",bytes(types.append("</Types>").toString()));
         var bytes=new ByteArrayOutputStream();try(var zip=new ZipOutputStream(bytes,StandardCharsets.UTF_8)){for(var part:parts.entrySet()){var entry=new ZipEntry(part.getKey());entry.setTime(0);zip.putNextEntry(entry);zip.write(part.getValue());zip.closeEntry();}}return bytes.toByteArray();
     }
-    private static Object tableValue(Object value){
+    static Object tableValue(Object value){
         if(value instanceof Byte||value instanceof Short||value instanceof Integer||value instanceof Long)return value;
         if(value instanceof Number number){
             try{return new java.math.BigDecimal(number.toString()).setScale(2,java.math.RoundingMode.HALF_UP).toPlainString();}

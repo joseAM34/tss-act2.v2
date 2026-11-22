@@ -25,3 +25,13 @@ test('tablas largas y gráficos densos usan página horizontal',()=>{
  prepareReportPrint({querySelectorAll:selector=>selector==='table'?[long]:[chart]});
  assert(long.classes.has('report-print-landscape'));assert(long.classes.has('report-print-compact'));assert(classes.has('report-print-landscape'));delete global.echarts;
 });
+
+test('los mapas de calor ocupan una pagina horizontal aunque tengan pocas categorias',()=>{
+ const classes=new Set();
+ const chart={classList:{toggle:(key,on)=>on?classes.add(key):classes.delete(key)}};
+ global.echarts={getInstanceByDom:()=>({getOption:()=>({series:[{type:'heatmap',data:[[0,0,1]]}]})})};
+ try {
+  prepareReportPrint({querySelectorAll:selector=>selector==='table'?[]:[chart]});
+  assert(classes.has('report-print-landscape'));
+ } finally {delete global.echarts;}
+});
