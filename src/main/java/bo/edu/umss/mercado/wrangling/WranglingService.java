@@ -3,13 +3,13 @@ package bo.edu.umss.mercado.wrangling;
 import bo.edu.umss.mercado.data.CanonicalJson;
 import bo.edu.umss.mercado.data.CaptureStore;
 import bo.edu.umss.mercado.data.CaptureStore.Input;
+import bo.edu.umss.mercado.data.CaptureTimeline;
 import bo.edu.umss.mercado.survey.Question;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -55,7 +55,7 @@ public class WranglingService {
         if (mode.equals("OFICIAL") && !origin.equals("REAL")) {
             throw new IllegalArgumentException("Un conjunto oficial solo puede usar datos clasificados como reales.");
         }
-        Instant started = Instant.now().truncatedTo(ChronoUnit.MICROS);
+        Instant started = CaptureTimeline.now().toInstant();
         Instant cutoff = cutoffUtc == null ? started : cutoffUtc;
         List<Input> inputs = captures.inputs().stream().filter(i -> instant(i.submittedAt()).compareTo(cutoff) <= 0)
                 .sorted(Comparator.comparing(Input::responseId)).toList();
@@ -211,7 +211,7 @@ public class WranglingService {
             if (error != null) throw new IllegalArgumentException(error);
         }
         safe = List.copyOf(safe);
-        var effective = corrected(input, revisions(responseId, Instant.now()));
+        var effective = corrected(input, revisions(responseId, CaptureTimeline.now().toInstant()));
         effective.put(questionId, safe);
         if ((!q.applicable(effective) && !safe.isEmpty()) || (q.applicable(effective) && q.required() && safe.isEmpty())) {
             throw new IllegalArgumentException("La corrección no respeta la aplicabilidad u obligatoriedad de esta versión.");
@@ -240,7 +240,7 @@ public class WranglingService {
         requireSupported(input);
         Question q = question(input, questionId);
         if (!WranglingEngine.privacy(input.slug(), q).equals("TEXTO_LIBRE")) throw new IllegalArgumentException("Solo se codifican preguntas de texto abierto.");
-        var effective = corrected(input, revisions(responseId, Instant.now()));
+        var effective = corrected(input, revisions(responseId, CaptureTimeline.now().toInstant()));
         if (!q.applicable(effective) || effective.getOrDefault(questionId, List.of()).isEmpty()) {
             throw new IllegalArgumentException("La pregunta no tiene un texto aplicable para revisar.");
         }
@@ -260,7 +260,7 @@ public class WranglingService {
 
     public String origin(String responseId) {
         Input input = captures.input(responseId);
-        Revision revision = revisions(responseId, Instant.now()).origin();
+        Revision revision = revisions(responseId, CaptureTimeline.now().toInstant()).origin();
         return revision == null ? (input.origin() == null ? "NO_DECLARADO" : input.origin()) : revision.value();
     }
 
@@ -350,7 +350,7 @@ public class WranglingService {
     }
 
     private static OffsetDateTime now() {
-        return OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
+        return CaptureTimeline.now();
     }
 
     private static String text(String value, int max, String error) {

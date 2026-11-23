@@ -7,6 +7,7 @@ import bo.edu.umss.mercado.survey.Question;
 import bo.edu.umss.mercado.survey.ValidationResult;
 import bo.edu.umss.mercado.survey.SurveyValidator;
 import bo.edu.umss.mercado.data.CaptureStore;
+import bo.edu.umss.mercado.data.CaptureTimeline;
 import bo.edu.umss.mercado.survey.SurveyPublicationService;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -15,7 +16,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -114,7 +114,7 @@ public class SurveyResponseRepository {
         var existing = responseIdForToken(token);
         if (existing.isPresent()) return captures.verifyRetry(existing.get(), survey, validation, consent);
         String id = UUID.randomUUID().toString();
-        OffsetDateTime submittedAt = OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        OffsetDateTime submittedAt = CaptureTimeline.now();
         jdbc.update("""
                 INSERT INTO survey_response (id, submission_token, survey_slug, instrument_version, submitted_at, consent,
                     publication_version_id, dynamic_survey_id, publication_hash)

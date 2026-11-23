@@ -95,7 +95,7 @@ public class WorkspaceResultsService {
         if(ids==null||ids.isEmpty()||ids.size()>100||new HashSet<>(ids).size()!=ids.size())throw new IllegalArgumentException("Selecciona versiones publicadas de esta encuesta.");
         var versions=ids.stream().map(publications::get).toList();var anchor=versions.getFirst();
         if(versions.stream().anyMatch(v->!slug.equals(v.slug())||!anchor.surveyId().equals(v.surveyId())))throw new IllegalArgumentException("Todas las versiones deben pertenecer a la misma encuesta.");
-        OffsetDateTime cutoff=OffsetDateTime.now(ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+        OffsetDateTime cutoff=CaptureTimeline.now();
         var groups=new LinkedHashMap<String,Map<String,Object>>();var sourceKeys=new LinkedHashMap<String,Map<String,String>>();
         for(var version:versions){
             var keys=new LinkedHashMap<String,String>();var config=preparation.configuration(version.id());

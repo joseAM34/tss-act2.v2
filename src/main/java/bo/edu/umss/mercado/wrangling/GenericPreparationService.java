@@ -2,6 +2,7 @@ package bo.edu.umss.mercado.wrangling;
 
 import bo.edu.umss.mercado.data.CanonicalJson;
 import bo.edu.umss.mercado.data.CaptureStore;
+import bo.edu.umss.mercado.data.CaptureTimeline;
 import bo.edu.umss.mercado.survey.Question;
 import bo.edu.umss.mercado.survey.SurveyPublicationService;
 import java.time.*;
@@ -106,12 +107,12 @@ public class GenericPreparationService {
     }
 
     private Map<String,Object> build(String versionId,String configId,String origin,String mode,LocalDate from,LocalDate until,String actor) {
-        return buildAt(versionId,configId,origin,mode,from,until,actor,OffsetDateTime.now(ZoneOffset.UTC));
+        return buildAt(versionId,configId,origin,mode,from,until,actor,CaptureTimeline.now());
     }
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ,propagation=org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
     public Map<String,Object> atCutoff(String versionId,String origin,LocalDate from,LocalDate until,String cutoff,String actor) {
         var date=OffsetDateTime.parse(cutoff);
-        if(date.isAfter(OffsetDateTime.now(ZoneOffset.UTC)))throw invalid("El corte no puede estar en el futuro.");
+        if(date.isAfter(CaptureTimeline.now()))throw invalid("El corte no puede estar en el futuro.");
         var config=configuration(versionId);
         var bundle=buildAt(versionId,config.id(),origin,"BORRADOR",from,until,actor,date);
         bundle.put("created_at",OffsetDateTime.now(ZoneOffset.UTC).toInstant().toString());return bundle;

@@ -4,6 +4,7 @@ import bo.edu.umss.mercado.survey.*;
 import bo.edu.umss.mercado.response.SurveyResponseRepository;
 import bo.edu.umss.mercado.statistics.*;
 import bo.edu.umss.mercado.wrangling.GenericPreparationService;
+import bo.edu.umss.mercado.wrangling.WranglingService;
 import bo.edu.umss.mercado.data.CanonicalJson;
 import java.util.*;
 import java.time.*;
@@ -30,6 +31,7 @@ class LiveResultsIntegrationTest {
     @Autowired DraftSurveyService drafts;
     @Autowired SurveyPublicationService publications;
     @Autowired GenericPreparationService preparation;
+    @Autowired WranglingService wrangling;
     @Autowired LiveResultsService live;
     @Autowired GenericAnalysisService analyses;
     @Autowired SurveyResponseRepository responses;
@@ -146,7 +148,7 @@ class LiveResultsIntegrationTest {
     @Test void originsStaySeparateAndZeroIsNotMissing() {
         var real=new LiveResultsService.Selection("REAL",null,null,"","");
         assertThat(live.current(version,real,"live-admin").result().get("submission_count")).isEqualTo(0);
-        jdbc.update("INSERT INTO wrangling_origin_classification(id,response_id,origin,reason,actor,created_at) VALUES(?,?,?,?,?,?)",UUID.randomUUID().toString(),response,"REAL","Revisión ficticia","live-admin",OffsetDateTime.now(ZoneOffset.UTC).minusSeconds(1));
+        wrangling.classify(response,"REAL","Revisión ficticia","live-admin");
         assertThat(current().result().get("submission_count")).isEqualTo(0);
         var frame=live.current(version,real,"live-admin");assertThat(frame.result().get("submission_count")).isEqualTo(1);
         assertThat(CanonicalJson.json(frame.result())).contains("\"min\":0.0");
