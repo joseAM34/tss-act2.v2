@@ -122,6 +122,20 @@ class WorkspaceResultsIntegrationTest {
         var initial=reports.advancedData(analysis,true);var initialSource=(Map<String,Object>)initial.get("tabulationSource");
         assertThat((List<Map<String,Object>>)initialSource.get("dictionary")).noneMatch(f->f.get("id").equals("vida_profesional"));
         dictionaries.saveNumeric(frame.logical(),"vida_profesional",0,true,"años","1=1 año\n1.5=18 meses",ACTOR);
+        mvc.perform(get("/admin/diccionario/editor").param("analysisId",analysis).param("questionId","vida_profesional"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Frame-Options","SAMEORIGIN"))
+                .andExpect(header().string("Content-Security-Policy",containsString("frame-ancestors 'self'")))
+                .andExpect(content().string(containsString("data-embedded-dictionary=\"true\"")))
+                .andExpect(content().string(containsString("data-save-dictionary")))
+                .andExpect(content().string(containsString("data-conversion-save")));
+        mvc.perform(get("/admin/diccionario/editor").param("analysisId",analysis).param("questionId","vida_profesional")
+                .with(user("viewer").roles("USER"))).andExpect(status().isForbidden());
+        mvc.perform(get("/admin/diccionario").param("analysisId",analysis).param("questionId","vida_profesional"))
+                .andExpect(status().isOk()).andExpect(header().string("X-Frame-Options","DENY"))
+                .andExpect(header().string("Content-Security-Policy",containsString("frame-ancestors 'none'")));
+        mvc.perform(post("/admin/diccionario/numerico/guardar").param("analysisId",analysis).param("questionId","vida_profesional"))
+                .andExpect(status().isForbidden());
         var prepared=json(mvc.perform(post("/admin/reportes/personalizar/preparar").with(csrf()).contentType("application/json").content(CanonicalJson.json(defaults))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
         var source=(Map<String,Object>)prepared.get("tabulationSource");var numeric=((List<Map<String,Object>>)source.get("dictionary")).stream().filter(f->f.get("id").equals("vida_profesional")).findFirst().orElseThrow();
         assertThat(numeric).containsEntry("numeric",true).containsEntry("unit","años");assertThat(CanonicalJson.json(source)).doesNotContain("18 meses","pendiente de revisión");

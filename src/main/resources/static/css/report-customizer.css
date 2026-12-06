@@ -75,18 +75,45 @@
   gap: .45rem;
   margin-top: .55rem;
 }
-.tabulation-quick-cut {
+.report-dictionary-dialog {
+  width: min(74rem, calc(100% - 1.5rem));
+  height: min(54rem, calc(100% - 1.5rem));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--cream);
+  color: var(--navy);
+}
+.report-dictionary-dialog[open] { display: flex; flex-direction: column; }
+.report-dictionary-dialog::backdrop { background: rgb(17 36 51 / 65%); }
+.report-dictionary-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .65rem 1rem;
+  border-bottom: 1px solid var(--line);
+  background: white;
+}
+.report-dictionary-header h2 { margin: 0; font-size: clamp(1.15rem, 3vw, 1.55rem); }
+.report-dictionary-header .button { min-height: 2.5rem; padding: .35rem .85rem; }
+.report-dictionary-dialog p { margin: .75rem 1rem; }
+.report-dictionary-dialog > a { align-self: start; margin: 0 1rem 1rem; }
+.report-dictionary-dialog iframe { flex: 1; width: 100%; min-height: 0; border: 0; }
+.report-quick-cut {
   margin-top: .6rem;
   padding-top: .5rem;
   border-top: 1px solid var(--line);
 }
-.tabulation-quick-cut summary {
+.report-quick-cut summary {
   cursor: pointer;
   font-size: .85rem;
   font-weight: 600;
 }
-.tabulation-quick-cut .field-hint:empty { display: none; }
-.tabulation-quick-cut > .button {
+.report-quick-cut .field-hint:empty { display: none; }
+.report-quick-cut > .button {
   min-height: 2.25rem;
   margin-top: .5rem;
   padding: .35rem .65rem;

@@ -18,6 +18,115 @@ window.reportCrossDecimalKey = function (value) {
   return (mantissa.startsWith('-') ? '-' : '') + significant + 'e' + scale;
 };
 
+window.createReportQuickCut = function ({getCut, load, apply, disabled = () => false, implicitSelection = true}) {
+  const node = (tag, text = '') => {
+    const element = document.createElement(tag);
+    element.textContent = text;
+    return element;
+  };
+  const panel = node('details');
+  panel.className = 'report-quick-cut';
+  const summary = node('summary', 'Corte rápido');
+  const message = node('p');
+  message.className = 'field-hint';
+  message.setAttribute('role', 'status');
+  const selectAll = node('button', 'Marcar todos');
+  selectAll.type = 'button';
+  selectAll.className = 'button button-outline';
+  selectAll.hidden = true;
+  const choices = node('div');
+  choices.className = 'quick-cut-choices';
+  panel.append(summary, message, selectAll, choices);
+  let sources, pending;
+
+  function render() {
+    if (!panel.open || !sources) return;
+    const cut = getCut();
+    const current = cut ? sources.find(item => item.id === cut.source)
+      : sources.find(item => item.id === 'original')
+      || sources.find(item => item.id === 'numeric')
+      || sources[0];
+    if (!current) {
+      selectAll.hidden = true;
+      choices.replaceChildren();
+      message.textContent = 'La fuente del corte ya no está disponible.';
+      return;
+    }
+    const ranges = cut?.ranges || [];
+    const byRange = ranges.length > 0;
+    const unit = current?.unit ? ' ' + current.unit : '';
+    const offered = byRange
+      ? ranges.map((_, index) => ({value:index, label:window.reportCrossRangeLabel(ranges[index], index, ranges) + unit}))
+      : current?.numeric
+        ? (current.observedValues || []).map(value => ({value, label:value + unit}))
+        : current.options;
+    const decimalKey = window.reportCrossDecimalKey;
+    const observed = new Map((current.observedValues || []).map(value => [decimalKey(value), value]));
+    const explicit = byRange ? cut.selectedRanges : current.numeric
+      ? cut?.values?.map(value => observed.get(decimalKey(value)) ?? value)
+      : cut?.values;
+    const selected = new Set(explicit ?? (byRange || ((cut || implicitSelection) && !current.numeric && current.id !== 'original-text')
+      ? offered.map(option => option.value) : []));
+    const available = new Set(offered.map(option => option.value));
+    for (const value of selected) {
+      if (!available.has(value)) offered.push({value, label:value + unit + ' (corte guardado)'});
+    }
+    const all = offered.map(option => option.value);
+    selectAll.hidden = !all.length;
+    selectAll.disabled = disabled() || all.every(value => selected.has(value));
+    message.textContent = all.length ? '' : 'No hay opciones disponibles para el corte rápido.';
+
+    function applySelection(values) {
+      if (disabled()) return;
+      if (!values.length) {
+        message.textContent = 'Selecciona al menos una opción.';
+        return;
+      }
+      const next = byRange
+        ? {...cut, selectedRanges:values.length === ranges.length ? undefined : values}
+        : {...cut, source:current.id, values, ranges:[]};
+      apply(next);
+    }
+
+    selectAll.onclick = () => applySelection(all);
+    const focused = choices.contains(document.activeElement) ? document.activeElement.dataset.quickCutValue : undefined;
+    choices.replaceChildren(...offered.map(option => {
+      const button = node('button', option.label);
+      button.type = 'button';
+      button.disabled = disabled();
+      button.dataset.quickCutValue = String(option.value);
+      button.setAttribute('aria-pressed', String(selected.has(option.value)));
+      button.addEventListener('click', () => {
+        const next = new Set(selected);
+        if (next.has(option.value)) next.delete(option.value);
+        else next.add(option.value);
+        applySelection(all.filter(value => next.has(value)));
+      });
+      return button;
+    }));
+    if (focused !== undefined) {
+      [...choices.children].find(button => button.dataset.quickCutValue === focused)?.focus({preventScroll:true});
+    }
+  }
+
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open) return;
+    if (sources) { render(); return; }
+    if (pending) return;
+    message.textContent = 'Cargando opciones…';
+    pending = true;
+    try {
+      sources = await load();
+      render();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      pending = false;
+    }
+  });
+  return {panel, render};
+};
+
 window.createReportCrossCutEditor = function (dialog, load, apply) {
   const field = name => dialog.querySelector('[data-cut-' + name + ']');
   const sourceSelect = field('source'), mode = field('mode'), options = field('options');

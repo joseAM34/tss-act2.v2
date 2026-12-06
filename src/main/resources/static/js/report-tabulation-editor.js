@@ -1,5 +1,5 @@
 'use strict';
-window.createReportTabulationEditor=({config,engine,source,results,changed,prepare,draft,textQuestions=()=>[],numericQuestions=()=>[],questions=()=>[],openCut,loadCutSources,calculateCuts,dictionaryOpened=()=>{}})=>{
+window.createReportTabulationEditor=({config,engine,source,results,changed,prepare,draft,textQuestions=()=>[],numericQuestions=()=>[],questions=()=>[],openCut,loadCutSources,calculateCuts,dictionaryButton})=>{
   const $=id=>document.getElementById(id),container=$('tabulation-options'),list=$('tabulation-list'),status=$('tabulation-status');let editing=null,previewSerial=0,order=[],dispose,previewTimer,visible=false,saving=false;
   const nonzero=$('tabulation-nonzero'),nonzeroOption=$('tabulation-nonzero-option');
   const group=$('tabulation-group'),groupOption=$('tabulation-group-option');
@@ -74,109 +74,6 @@ window.createReportTabulationEditor=({config,engine,source,results,changed,prepa
     builder.dispatchEvent(new Event('change', {bubbles:true}));
   }
 
-  function quickCut(question) {
-    const id = question.id;
-    const panel = node('details');
-    panel.className = 'tabulation-quick-cut';
-    const summary = node('summary', 'Corte rápido');
-    const message = node('p');
-    message.className = 'field-hint';
-    message.setAttribute('role', 'status');
-    const selectAll = node('button', 'Marcar todos');
-    selectAll.type = 'button';
-    selectAll.className = 'button button-outline';
-    selectAll.hidden = true;
-    const choices = node('div');
-    choices.className = 'quick-cut-choices';
-    panel.append(summary, message, selectAll, choices);
-    let sources, pending;
-
-    function render() {
-      if (!panel.open || !sources) return;
-      const cut = cuts[id] || defaultCut(id);
-      const current = cut ? sources.find(item => item.id === cut.source)
-        : sources.find(item => item.id === 'original')
-        || sources.find(item => item.id === 'numeric')
-        || sources[0];
-      if (!current) {
-        selectAll.hidden = true;
-        choices.replaceChildren();
-        message.textContent = 'La fuente del corte ya no está disponible.';
-        return;
-      }
-      const ranges = cut?.ranges || [];
-      const byRange = ranges.length > 0;
-      const unit = current?.unit ? ' ' + current.unit : '';
-      const offered = byRange
-        ? ranges.map((_, index) => ({value:index, label:window.reportCrossRangeLabel(ranges[index], index, ranges) + unit}))
-        : current?.numeric
-          ? (current.observedValues || []).map(value => ({value, label:value + unit}))
-          : current.options;
-      const decimalKey = window.reportCrossDecimalKey;
-      const observed = new Map((current.observedValues || []).map(value => [decimalKey(value), value]));
-      const explicit = byRange ? cut.selectedRanges : current.numeric
-        ? cut?.values?.map(value => observed.get(decimalKey(value)) ?? value)
-        : cut?.values;
-      const selected = new Set(explicit ?? (byRange || (!current?.numeric && current?.id !== 'original-text')
-        ? offered.map(option => option.value) : []));
-      const available = new Set(offered.map(option => option.value));
-      for (const value of selected) {
-        if (!available.has(value)) offered.push({value, label:value + unit + ' (corte guardado)'});
-      }
-      const all = offered.map(option => option.value);
-      selectAll.hidden = !all.length;
-      selectAll.disabled = all.every(value => selected.has(value));
-      message.textContent = all.length ? '' : 'No hay opciones disponibles para el corte rápido.';
-
-      function applySelection(values) {
-        if (!values.length) {
-          message.textContent = 'Selecciona al menos una opción.';
-          return;
-        }
-        const next = byRange
-          ? {...cut, selectedRanges:values.length === ranges.length ? undefined : values}
-          : {...cut, source:current.id, values, ranges:[]};
-        applyCut(id, next, mean === id);
-      }
-
-      selectAll.onclick = () => applySelection(all);
-      const focused = choices.contains(document.activeElement) ? document.activeElement.dataset.quickCutValue : undefined;
-      choices.replaceChildren(...offered.map(option => {
-        const button = node('button', option.label);
-        button.type = 'button';
-        button.dataset.quickCutValue = String(option.value);
-        button.setAttribute('aria-pressed', String(selected.has(option.value)));
-        button.addEventListener('click', () => {
-          const next = new Set(selected);
-          if (next.has(option.value)) next.delete(option.value);
-          else next.add(option.value);
-          applySelection(all.filter(value => next.has(value)));
-        });
-        return button;
-      }));
-      if (focused !== undefined) {
-        [...choices.children].find(button => button.dataset.quickCutValue === focused)?.focus({preventScroll:true});
-      }
-    }
-
-    panel.addEventListener('toggle', async () => {
-      if (!panel.open) return;
-      if (sources) { render(); return; }
-      if (pending) return;
-      message.textContent = 'Cargando opciones…';
-      pending = true;
-      try {
-        sources = await loadCutSources(id);
-        render();
-      } catch (error) {
-        message.textContent = error.message;
-      } finally {
-        pending = false;
-      }
-    });
-    quickCuts.set(id, render);
-    return panel;
-  }
   function validate(){
     try{
       const ids=selected();
@@ -227,13 +124,17 @@ window.createReportTabulationEditor=({config,engine,source,results,changed,prepa
         edit.addEventListener('click',()=>openCut(f,cuts[f.id]||defaultCut(f.id),{allowMean:true,mean:mean===f.id,apply:applyCut}));
         actions.append(edit);
       }
-      if(open){
-        const dictionary=node('a','Configurar diccionario');dictionary.className='button button-outline';
-        dictionary.href='/admin/diccionario?'+new URLSearchParams({analysisId:config.analysisId,questionId:f.id,sensitiveAcknowledged:'false'});
-        dictionary.target='_blank';dictionary.rel='noopener';dictionary.addEventListener('click',dictionaryOpened);actions.append(dictionary);
-      }
+      if(open&&dictionaryButton)actions.append(dictionaryButton(f.id));
       if(actions.childElementCount)card.append(actions);
-      if(loadCutSources && f.configurable)card.append(quickCut(f));
+      if (loadCutSources && f.configurable) {
+        const quick = window.createReportQuickCut({
+          getCut: () => cuts[f.id] || defaultCut(f.id),
+          load: () => loadCutSources(f.id),
+          apply: cut => applyCut(f.id, cut, mean === f.id)
+        });
+        quickCuts.set(f.id, quick.render);
+        card.append(quick.panel);
+      }
       const section=hasNumeric(f.id)?'Preguntas cuantificables':defaultCut(f.id)?'Preguntas con términos extraídos':f.group;
       (section?group(section):container).append(card);
     }

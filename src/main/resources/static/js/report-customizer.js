@@ -150,8 +150,71 @@
   let pair=[],pairHash='',pairPreview=null,pairSequence=0,pairController,pairSaving=false,newDispose;
   let pairRepresentations=['table','heat'];
   const axisCuts = new Map();
+  const crossQuickCuts = new Map();
   let replacingCross = null;
   const cutDialog=$('cross-cut-dialog');
+  const dictionaryDialog = $('report-dictionary-dialog');
+  const dictionaryFrame = $('report-dictionary-frame');
+  const dictionaryClose = $('report-dictionary-close');
+  const dictionaryStatus = $('report-dictionary-status');
+  const dictionaryPage = $('report-dictionary-page');
+  let dictionaryQuestion, dictionaryWrites = 0, dictionarySaved = false;
+  function dictionaryButton(id) {
+    const button = node('button', 'Configurar diccionario');
+    button.type = 'button';
+    button.className = 'button button-outline';
+    button.dataset.dictionaryQuestion = id;
+    button.addEventListener('click', () => {
+      const params = new URLSearchParams({analysisId:config.analysisId, questionId:id});
+      dictionaryQuestion = id;
+      dictionaryWrites = 0;
+      dictionarySaved = false;
+      dictionaryFrame.hidden = true;
+      dictionaryPage.hidden = true;
+      dictionaryPage.href = '/admin/diccionario?' + params;
+      dictionaryStatus.textContent = 'Cargando editor…';
+      dictionaryStatus.hidden = false;
+      dictionaryFrame.src = '/admin/diccionario/editor?' + params;
+      dictionaryDialog.showModal();
+    });
+    return button;
+  }
+  dictionaryFrame.addEventListener('load', () => {
+    if (!dictionaryDialog.open || !dictionaryFrame.hasAttribute('src')) return;
+    let loaded = false;
+    try {
+      loaded = !!dictionaryFrame.contentDocument?.querySelector('[data-embedded-dictionary="true"]');
+    } catch {}
+    dictionaryFrame.hidden = !loaded;
+    dictionaryStatus.hidden = loaded;
+    dictionaryPage.hidden = loaded;
+    if (!loaded) dictionaryStatus.textContent = 'No se pudo abrir el editor aquí. Abre el diccionario en otra pestaña para revisar la sesión o recuperar el diccionario.';
+  });
+  dictionaryPage.addEventListener('click', () => { dictionaryOpened = true; });
+  window.addEventListener('message', event => {
+    if (!dictionaryDialog.open || event.origin !== location.origin || event.source !== dictionaryFrame.contentWindow
+        || event.data?.type !== 'report-dictionary-update') return;
+    const phase = event.data.phase;
+    if (phase === 'saving') dictionaryWrites++;
+    else if (phase === 'saved' || phase === 'finished') {
+      dictionarySaved ||= phase === 'saved';
+      dictionaryWrites = Math.max(0, dictionaryWrites - 1);
+    } else return;
+    dictionaryClose.disabled = dictionaryWrites > 0;
+  });
+  dictionaryClose.addEventListener('click', () => dictionaryDialog.close());
+  dictionaryDialog.addEventListener('cancel', event => {
+    if (dictionaryWrites) event.preventDefault();
+  });
+  dictionaryDialog.addEventListener('close', async () => {
+    const id = dictionaryQuestion;
+    dictionaryFrame.removeAttribute('src');
+    if (!dictionarySaved) return;
+    await refreshDictionaryMetadata();
+    const section = screen === 'cruce-nuevo' ? $('cross-candidates') : $('tabulation-options');
+    if (!dictionaryDialog.open) [...section.querySelectorAll('[data-dictionary-question]')]
+      .find(button => button.dataset.dictionaryQuestion === id)?.focus({preventScroll:true});
+  });
   const loadCutSources = async question => {
     const params = new URLSearchParams({analysisId:config.analysisId, question});
     const response = await fetch('/admin/reportes/personalizar/cruces/cortes?' + params, {
@@ -161,10 +224,13 @@
     if (!response.headers.get('Content-Type')?.includes('application/json')) throw Error('Inicia sesión para configurar los cortes.');
     return (await response.json()).sources;
   };
-  const cutEditor = cutDialog && window.createReportCrossCutEditor?.(cutDialog, loadCutSources, (question, cut) => {
+  function applyCrossCut(question, cut) {
     if (cut) axisCuts.set(question, cut); else axisCuts.delete(question);
     pairHash = ''; pairPreview = null; pairSequence++; pairController?.abort();
     saveDraft(); drawNewCross(); renderCandidates(); previewPair();
+  }
+  const cutEditor = cutDialog && window.createReportCrossCutEditor?.(cutDialog, loadCutSources, (question, cut) => {
+    applyCrossCut(question, cut);
     Array.from($('cross-candidates').querySelectorAll('[data-cut-question-id]'))
       .find(button => button.dataset.cutQuestionId === question)?.focus();
   });
@@ -260,6 +326,8 @@
     for(const v of result?.variables||[]){const original=bootstrap.result.variables.find(q=>q.question_id===v.question_id);if(!original)continue;for(const key of ['numeric','converted','quality','univariate','advanced','unit','pending','method','text_counts','text_available','sensitive_text']){if(v[key]===undefined)delete original[key];else original[key]=v[key];}}
     if(options){Object.assign(advancedOptions,options);renderAdvancedOptions();}
     tabulationEditor?.options();
+    crossQuickCuts.clear();
+    if(screen==='cruce-nuevo')renderCandidates();
     if(window.ReportDrafts.reconcileReportQuestions(config,bootstrap.result.variables)){
       draftStatus.textContent='Se ajustaron las representaciones que ya no están disponibles tras actualizar el diccionario.';
     }
@@ -359,7 +427,7 @@
     questions:()=>bootstrap.crossChoices||[],numericQuestions:()=>advancedOptions.numeric||[],openCut:cutEditor,loadCutSources,
     calculateCuts:setting=>post('/admin/reportes/personalizar/tabulaciones/vista-previa?'+new URLSearchParams({analysisId:config.analysisId}),
       setting,AbortSignal.timeout(PREVIEW_TIMEOUT_MS)),
-    textQuestions:()=>bootstrap.result.variables.filter(v=>v.text_available&&!v.sensitive_text),dictionaryOpened:()=>dictionaryOpened=true
+    textQuestions:()=>bootstrap.result.variables.filter(v=>v.text_available&&!v.sensitive_text),dictionaryButton
   });
   function saveDraft(){
     if(localFinished)return;localDirty=true;
@@ -481,7 +549,11 @@
   }
   function renderCandidates(){
     checkCandidatePairs();
-    const container=$('cross-candidates');container.replaceChildren();
+    const container=$('cross-candidates');
+    const focusPanel = document.activeElement?.closest('.report-quick-cut');
+    const focusQuestion = container.contains(focusPanel) ? focusPanel.dataset.cutQuestion : undefined;
+    const focusValue = document.activeElement?.dataset.quickCutValue;
+    container.replaceChildren();
     const choices=bootstrap.crossChoices||[];
     for(const group of [...new Set(choices.map(item=>item.group))]){
       const details=node('details');details.open=true;details.append(node('summary',group));
@@ -498,16 +570,37 @@
         card.append(label);
         if (configurable) {
           const description = cut ? (cut.source === 'terms' ? 'Términos extraídos' : cut.source === 'numeric' ? 'Cantidades extraídas' : 'Datos de origen')
-            + ' · ' + (cut.ranges.length ? cut.ranges.map(window.reportCrossRangeLabel||((range)=>range.minimum+'–'+range.maximum))
+            + ' · ' + (cut.ranges?.length ? cut.ranges.map(window.reportCrossRangeLabel)
               .filter((_, index) => !cut.selectedRanges || cut.selectedRanges.includes(index)).join(', ')
-              : cut.source==='terms'||cut.source==='numeric'||choice.numeric ? cut.values.join(', ') : cut.values.length+' seleccionados')
+              : cut.values ? cut.values.length+' seleccionados' : 'Todas las categorías')
             : choice.eligible ? 'Datos de origen' : 'Configura los cortes para usar este eje.';
           card.append(node('small',(chosen?(pair[0]===choice.id?'Filas · ':'Columnas · '):'')+description));
           const edit=node('button',cut?'Editar cortes':'Realizar cortes');
           edit.type='button';edit.className='button button-outline';edit.dataset.cutQuestionId=choice.id;
           edit.disabled=pairSaving;
           edit.addEventListener('click',()=>cutEditor(choice,cut));
-          if(cutEditor)card.append(edit);
+          const actions = node('div');
+          actions.className = 'tabulation-candidate-actions';
+          if(cutEditor)actions.append(edit);
+          if (bootstrap.result.variables.some(variable => variable.question_id === choice.id
+              && variable.text_available && !variable.sensitive_text)) actions.append(dictionaryButton(choice.id));
+          if (actions.childElementCount) card.append(actions);
+          if (window.createReportQuickCut) {
+            if (!crossQuickCuts.has(choice.id)) {
+              const quick = window.createReportQuickCut({
+                getCut: () => axisCuts.get(choice.id),
+                load: () => loadCutSources(choice.id),
+                apply: next => applyCrossCut(choice.id, next),
+                disabled: () => pairSaving,
+                implicitSelection: choice.eligible,
+              });
+              quick.panel.dataset.cutQuestion = choice.id;
+              crossQuickCuts.set(choice.id, quick);
+            }
+            const quick = crossQuickCuts.get(choice.id);
+            card.append(quick.panel);
+            quick.render();
+          }
         } else card.append(node('small','Campo excluido de los cruces.'));
         const compatible=(choice.eligible&&!cells)||!!cut;
         const candidateResult=pair.length===2&&chosen&&pairPreview?{executed:pairPreview.cross.result.table.p!=null,status:pairPreview.cross.result.table.status,belowFive:pairPreview.cross.result.table.below_five_count,exploratory:!!pairPreview.cross.result.table.exploratory}:compatibilityCache.get(pair[0]+'|'+!!config.assumeIndependent+'|'+!!config.exploratorySmallCounts)?.get(choice.id);
@@ -519,6 +612,12 @@
       }container.append(details);
     }
     $('cross-pair-status').textContent=pair.length+'/2 preguntas seleccionadas';$('add-report-cross').disabled=pair.length!==2||!pairHash||pairSaving||!pairRepresentations.length;
+    if (focusQuestion) {
+      const panel = crossQuickCuts.get(focusQuestion)?.panel;
+      const option = [...(panel?.querySelectorAll('[data-quick-cut-value]') || [])]
+        .find(button => button.dataset.quickCutValue === focusValue);
+      (option || panel?.querySelector('summary'))?.focus({preventScroll:true});
+    }
   }
   function drawNewCross(){
     newDispose?.();newDispose=null;const container=$('new-cross-preview');container.replaceChildren();if(!pairPreview||screen!=='cruce-nuevo')return;
@@ -531,7 +630,7 @@
     if(pair.length!==2){$('new-cross-status').textContent='Selecciona dos preguntas compatibles.';return;}
     const pendingAxes=pair.flatMap((id,index)=>!axisCuts.has(id)&&!bootstrap.crossChoices.find(choice=>choice.id===id)?.eligible?[index===0?'Filas':'Columnas']:[]);
     if(pendingAxes.length){
-      $('new-cross-status').textContent='Falta configurar '+pendingAxes.join(' y ')+'. Pulsa «Realizar cortes» en '+(pendingAxes.length===1?'esa pregunta':'ambas preguntas')+' de la columna izquierda.';
+      $('new-cross-status').textContent='Falta configurar '+pendingAxes.join(' y ')+'. Usa «Corte rápido» o «Realizar cortes» en '+(pendingAxes.length===1?'esa pregunta':'ambas preguntas')+'.';
       return;
     }
     const cuts=pairCuts();
@@ -663,7 +762,22 @@
   for(const event of ['input','change'])root.addEventListener(event,({target})=>{
     if(!['tabulation-nonzero','tabulation-group'].includes(target.id)&&!target.closest('[data-combination-view],#cross-cut-dialog'))saveDraft();
   });
-  window.addEventListener('focus',async()=>{if(dictionaryOpened){dictionaryOpened=false;sequence++;controller?.abort();clearTimeout(timer);preparation.clear();previewCache.clear();clearRenderedPreviews();try{const metadata=await post('/admin/reportes/personalizar/preparar?metadataOnly=true',{analysisId:config.analysisId},AbortSignal.timeout(PREVIEW_TIMEOUT_MS));updateReportMetadata(metadata.result,metadata.options);invalidate();}catch(error){status('No se pudieron actualizar las opciones del diccionario. Tus elecciones se conservan. '+error.message,true);}}});
+  async function refreshDictionaryMetadata() {
+    sequence++;controller?.abort();clearTimeout(timer);preparation.clear();previewCache.clear();clearRenderedPreviews();
+    try {
+      const metadata=await post('/admin/reportes/personalizar/preparar?metadataOnly=true',{analysisId:config.analysisId},AbortSignal.timeout(PREVIEW_TIMEOUT_MS));
+      updateReportMetadata(metadata.result,metadata.options);
+      if(screen==='cruce-nuevo'){
+        pairHash='';pairPreview=null;pairSequence++;pairController?.abort();
+        drawNewCross();renderCandidates();previewPair();
+      }
+      invalidate();
+      prepareReport(true);
+    } catch(error) {
+      status('No se pudieron actualizar las opciones del diccionario. Tus elecciones se conservan. '+error.message,true);
+    }
+  }
+  window.addEventListener('focus',()=>{if(dictionaryOpened){dictionaryOpened=false;refreshDictionaryMetadata();}});
   window.addEventListener('focus',()=>{if(editorSession.blocked())reconnectEditor();});
   document.addEventListener('visibilitychange',()=>{
     if(document.visibilityState!=='visible'){preparation.pause();sequence++;controller?.abort();compatibilityController?.abort();compatibilityKey='';pairSequence++;pairController?.abort();clearTimeout(timer);}

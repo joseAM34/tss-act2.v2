@@ -13,6 +13,13 @@ public class DictionaryController {
     private final TextDictionaryService dictionaries;
     private final bo.edu.umss.mercado.reporting.ReportService reports;
     public DictionaryController(TextDictionaryService dictionaries,bo.edu.umss.mercado.reporting.ReportService reports){this.dictionaries=dictionaries;this.reports=reports;}
+    @GetMapping("/editor")
+    String embeddedEditor(@RequestParam String analysisId, @RequestParam String questionId,
+                          Model model, HttpServletResponse response) {
+        if (analysisId.isBlank() || questionId.isBlank()) throw new IllegalArgumentException("Selecciona una pregunta.");
+        model.addAttribute("embeddedDictionary", true);
+        return page(analysisId, questionId, false, model, response);
+    }
     @GetMapping String page(@RequestParam(defaultValue="") String analysisId,@RequestParam(defaultValue="") String questionId,@RequestParam(defaultValue="false") boolean sensitiveAcknowledged,Model model,HttpServletResponse response){
         if(dictionaries.recovery()!=null)return recoveryPage(model,response);
         response.setHeader("Cache-Control","no-store");model.addAttribute("dictionary",dictionaries.global());model.addAttribute("dictionaryOnly",true);model.addAttribute("dictionaryAction","/admin/diccionario/guardar");model.addAttribute("slug","");model.addAttribute("answers",Map.of("label","Alimentar diccionario global"));

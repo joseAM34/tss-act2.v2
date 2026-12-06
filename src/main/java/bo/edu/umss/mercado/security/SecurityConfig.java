@@ -8,6 +8,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 @Configuration
 public class SecurityConfig {
@@ -18,6 +19,7 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        var dictionaryEditor = PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.GET, "/admin/diccionario/editor");
         return http.authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/login", "/configuracion-inicial", "/gracias", "/encuestas/**",
@@ -31,9 +33,13 @@ public class SecurityConfig {
                     response.sendRedirect(request.getContextPath()+"/admin");
                 }).permitAll())
                 .logout(logout -> logout.logoutSuccessUrl("/login?logout"))
-                .headers(headers -> headers.contentSecurityPolicy(csp -> csp.policyDirectives(
-                        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-                                + "form-action 'self'; frame-ancestors 'none'; base-uri 'self'")))
+                .headers(headers -> headers.frameOptions(frame -> frame.disable()).addHeaderWriter((request, response) -> {
+                    boolean embedded = dictionaryEditor.matches(request);
+                    response.setHeader("X-Frame-Options", embedded ? "SAMEORIGIN" : "DENY");
+                    response.setHeader("Content-Security-Policy",
+                            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                                    + "form-action 'self'; frame-ancestors " + (embedded ? "'self'" : "'none'") + "; base-uri 'self'");
+                }))
                 .build();
     }
 }

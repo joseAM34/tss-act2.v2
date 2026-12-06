@@ -7,8 +7,8 @@
 <script defer th:src="@{/js/offline-statistics.js}"></script>
 <script defer th:src="@{/js/multivariable-tabulation.js(v='5')}"></script>
 <script defer th:src="@{/js/report-offline.js}"></script>
-<script defer th:src="@{/js/report-tabulation-editor.js(v='9')}"></script>
-<script defer th:src="@{/js/report-cross-cuts.js(v='4')}"></script>
+<script defer th:src="@{/js/report-tabulation-editor.js(v='10')}"></script>
+<script defer th:src="@{/js/report-cross-cuts.js(v='5')}"></script>
 <script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script><script defer th:src="@{/js/report-charts.js}"></script><script defer th:src="@{/js/report-draft.js}"></script><script defer th:src="@{/js/report-question-filters.js}"></script><script defer th:src="@{/js/report-local.js}"></script><script defer th:src="@{/js/report-customizer.js}"></script><link rel="stylesheet" th:href="@{/css/report-presentation.css}"><script defer th:src="@{/js/report-guides.js}"></script></head>
 <body><header th:replace="~{fragments/layout :: header('admin')}"></header><div th:replace="~{fragments/layout :: adminBar}"></div>
 <main class="container page-main draft-editor" id="contenido" data-report-customizer th:attr="data-draft-owner=${reportDraftOwner},data-recovery-only=${localRecoveryOnly == true}">
@@ -94,4 +94,13 @@
 <section data-custom-screen="presentacion" hidden><div class="custom-columns"><section class="review-card"><h2>Textos del reporte</h2><label for="custom-introduction">Introducción (opcional)</label><textarea id="custom-introduction" maxlength="4000" rows="4"></textarea><label><input type="checkbox" id="custom-context"> Incluir contexto ampliado y fuentes</label><label for="custom-comment">Comentario general (opcional)</label><textarea id="custom-comment" maxlength="8000" rows="5"></textarea><p>Comentarios administrativos separados de las cifras. Evita contactos e identificadores.</p></section><section class="custom-scroll" tabindex="0" role="region" aria-label="Vista previa de textos"><h2>Vista previa de los textos</h2><div id="text-preview" class="review-card"></div></section></div></section>
 </form><aside class="report-preparation-bar" aria-label="Preparación para trabajar sin conexión"><p id="report-preparation-status" role="status" aria-live="polite">Preparando datos para esta pestaña…</p><button type="button" class="button button-outline" id="report-preparation-retry">Preparar datos</button><small>Disponible mientras esta página permanezca abierta. Generar y registrar el reporte requiere servidor.</small></aside><noscript><p>Activa JavaScript para usar el personalizador de reportes y plantillas con su vista previa.</p></noscript>
 <div th:replace="~{fragments/report-cuts-dialog :: dialog}"></div>
+<dialog id="report-dictionary-dialog" class="report-dictionary-dialog" aria-labelledby="report-dictionary-title">
+  <div class="report-dictionary-header">
+    <h2 id="report-dictionary-title">Configurar diccionario</h2>
+    <button type="button" class="button button-outline" id="report-dictionary-close">Cerrar</button>
+  </div>
+  <p id="report-dictionary-status" role="status" hidden></p>
+  <a class="button button-outline" id="report-dictionary-page" target="_blank" rel="noopener" hidden>Abrir editor en otra pestaña</a>
+  <iframe id="report-dictionary-frame" title="Editor de diccionario" hidden></iframe>
+</dialog>
 </main><footer th:replace="~{fragments/layout :: footer}"></footer></body></html>
