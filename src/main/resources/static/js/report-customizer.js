@@ -24,9 +24,11 @@
   let dictionaryOpened=false;let screen='',question=null,cross=null,advancedIndex=null,timer,sequence=0,controller,latest=null,expectedHash='',generating=false,applying=false;
   const renderedPreviews=new Map();
   const comparisonViewState={open:false,nonzero:true,group:true};
-  function addComparisonView(holder,result){
+  function addComparisonView(holder,result,setting){
     if(result?.table&&window.MultivariableTabulation?.comparisonView){
-      holder.prepend(MultivariableTabulation.comparisonView(result,comparisonViewState));
+      const state=setting?.nonzero!=null||setting?.group!=null
+        ?{...comparisonViewState,nonzero:setting.nonzero??true,group:setting.group??true}:comparisonViewState;
+      holder.prepend(MultivariableTabulation.comparisonView(result,state));
     }
   }
   function clearRenderedPreviews(){for(const entry of renderedPreviews.values()){entry.dispose();entry.nodes.forEach(n=>n.remove());}renderedPreviews.clear();}
@@ -125,10 +127,19 @@
   for(const attachment of editingTemplate?[]:bootstrap.analysisAttachments||[]){
     if(appliedConsultations.has(attachment.id))continue;
     if(attachment.crossId){
-      if(!config.crossIds.includes(attachment.crossId)&&!config.crossSettings.some(item=>item.id===attachment.crossId)){
+      const existing=config.crossSettings.find(item=>item.id===attachment.crossId);
+      if(!config.crossIds.includes(attachment.crossId)&&(!existing||attachment.presentation)){
         if(config.crossIds.length>=10){pendingConsultations++;continue;}
         config.crossIds.push(attachment.crossId);
-        config.crossSettings.push({id:attachment.crossId,title:attachment.title,comment:'',representations:['table','heat']});
+      }
+      const style=attachment.presentation;
+      if(!existing||style){
+        const setting={id:attachment.crossId,title:attachment.title,comment:style?.comment||'',representations:style?.representations||['table','heat']};
+        if(style?.assumeIndependent!=null)setting.assumeIndependent=style.assumeIndependent;
+        if(style?.exploratorySmallCounts!=null)setting.exploratorySmallCounts=style.exploratorySmallCounts;
+        if(style?.nonzero!=null)setting.nonzero=style.nonzero;
+        if(style?.group!=null)setting.group=style.group;
+        if(existing)Object.assign(existing,setting);else config.crossSettings.push(setting);
         addedConsultations++;
       }
     }else if(attachment.tabulation){
@@ -138,6 +149,7 @@
         if(JSON.stringify(existing.cuts||{})!==JSON.stringify(incoming.cuts||{})||(existing.mean??null)!==(incoming.mean??null)){
           pendingConsultations++;continue;
         }
+        if(attachment.presentation){Object.assign(existing,incoming);addedConsultations++;}
       }else{
         if(config.advanced.length>=100){pendingConsultations++;continue;}
         config.advanced.push(incoming);addedConsultations++;
@@ -340,8 +352,17 @@
   if(config.assumeIndependent==null)config.assumeIndependent=true;
   input('assume-independent',config.assumeIndependent,value=>{config.assumeIndependent=value;previewCache.clear();clearRenderedPreviews();pairHash='';pairPreview=null;pairSequence++;pairController?.abort();if(screen==='cruce-nuevo'){renderCandidates();if(pair.length===2)previewPair();}},true);
   const independenceButtons=[...root.querySelectorAll('[data-cross-independence]')];
-  const syncIndependenceButtons=()=>independenceButtons.forEach(button=>{const enabled=$('assume-independent').checked;button.setAttribute('aria-pressed',String(enabled));button.replaceChildren();const icon=node('span','χ²');icon.className='representation-icon';icon.setAttribute('aria-hidden','true');button.append(icon,node('span','Independencia'));button.title='Asumir independencia de las observaciones: '+(enabled?'activada':'desactivada');button.setAttribute('aria-label',button.title);});
-  independenceButtons.forEach(button=>button.addEventListener('click',()=>{const check=$('assume-independent');check.checked=!check.checked;check.dispatchEvent(new Event('change',{bubbles:true}));}));
+  const independenceSetting=button=>button.closest('[data-custom-screen="cruce-editar"]')&&cross?crossSetting(cross):null;
+  const syncIndependenceButtons=()=>independenceButtons.forEach(button=>{const enabled=independenceSetting(button)?.assumeIndependent??$('assume-independent').checked;button.setAttribute('aria-pressed',String(enabled));button.replaceChildren();const icon=node('span','χ²');icon.className='representation-icon';icon.setAttribute('aria-hidden','true');button.append(icon,node('span','Independencia'));button.title='Asumir independencia de las observaciones: '+(enabled?'activada':'desactivada');button.setAttribute('aria-label',button.title);});
+  independenceButtons.forEach(button=>button.addEventListener('click',()=>{
+    const check=$('assume-independent'),setting=independenceSetting(button);
+    if(setting){
+      setting.assumeIndependent=!(setting.assumeIndependent??check.checked);
+      syncIndependenceButtons();previewCache.clear();clearRenderedPreviews();invalidate();
+    }else{
+      check.checked=!check.checked;check.dispatchEvent(new Event('change',{bubbles:true}));
+    }
+  }));
   $('assume-independent').addEventListener('change',syncIndependenceButtons);syncIndependenceButtons();
   const assumptionsDialog=$('analysis-assumptions');
   if(assumptionsDialog){
@@ -583,7 +604,7 @@
       const source=node('div');source.innerHTML=latest.catalogHtml;
       const section=[...source.querySelectorAll('[data-cross-id]')].find(item=>item.dataset.crossId===cross);
       const target=$(screen==='cruces'?'cross-list-preview':'edit-cross-preview');
-      if(section){draw(target,section.outerHTML,latest.catalog);addComparisonView(target,result);}
+      if(section){draw(target,section.outerHTML,latest.catalog);addComparisonView(target,result,config.crossSettings.find(item=>item.id===cross));}
       else target.append(node('p','Activa una representación para previsualizar esta comparación.'));
     }
     if(['avanzados','avanzado','dispersion'].includes(screen)&&advancedSelection){
@@ -774,7 +795,7 @@
     const titles={tabulaciones:'Tabulaciones cruzadas',reporte:'Generar reporte',personalizar:'Personalizar reporte',preguntas:'Preguntas y gráficos',pregunta:'Configurar esta pregunta',cruces:'Comparaciones del reporte','cruce-nuevo':'Crear comparación','cruce-editar':'Editar comparación',dispersion:'Dispersión',avanzados:'Gráficos avanzados',avanzado:'Configurar gráfico avanzado',presentacion:'Presentación y comentarios'};
     $('custom-heading').textContent=screen==='reporte'&&editingTemplate?(templateEditor.id?'Editar plantilla':'Crear plantilla'):titles[screen];$('custom-back').hidden=screen==='reporte';$('custom-back').href=screen==='personalizar'?'#reporte':screen==='pregunta'?'#preguntas':'#personalizar';
     if(screen==='pregunta'){const q=active();$('question-title').value=q.title;$('question-comment').value=q.comment;$('question-original').textContent=bootstrap.result.variables.find(v=>v.question_id===question).label;questionButtons();}
-    if(screen==='cruce-editar'){const setting=crossSetting(cross);$('edit-cross-title').value=setting.title;$('edit-cross-comment').value=setting.comment;const editCuts=$('edit-saved-cross-cuts');if(editCuts)editCuts.hidden=!cutEditor||!bootstrap.crosses.find(item=>item.id===cross)?.spec?.rowQuestion;representationButtons($('edit-cross-representations'),setting.representations,crossChoices,invalidate);if(!hasCrossPreview(cross))refresh();}
+    if(screen==='cruce-editar'){const setting=crossSetting(cross);$('edit-cross-title').value=setting.title;$('edit-cross-comment').value=setting.comment;syncIndependenceButtons();const editCuts=$('edit-saved-cross-cuts');if(editCuts)editCuts.hidden=!cutEditor||!bootstrap.crosses.find(item=>item.id===cross)?.spec?.rowQuestion;representationButtons($('edit-cross-representations'),setting.representations,crossChoices,invalidate);if(!hasCrossPreview(cross))refresh();}
     const inCrossEditor=screen.startsWith('cruce-')||screen==='dispersion';
     if(inCrossEditor)$('custom-back').href='#cruces';
     $('custom-back').textContent=inCrossEditor?'← Comparaciones':screen==='pregunta'?'← Preguntas y gráficos':screen==='personalizar'?'← Volver al reporte':'← Personalizar';

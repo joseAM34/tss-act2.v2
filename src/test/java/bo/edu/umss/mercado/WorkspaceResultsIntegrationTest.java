@@ -48,6 +48,29 @@ class WorkspaceResultsIntegrationTest {
     @Autowired TextDictionaryService dictionaries;
     @org.springframework.test.context.bean.override.mockito.MockitoBean WikidataTerms wikidataRemote;
     @Autowired ReportPresentationTemplates presentations;
+    @Test void univariateConsultationReusesTheFrozenCutAndCarriesItsPresentationIntoTheReport() throws Exception {
+        String version=publish();
+        response(version,"SI",2);
+        response(version,"NO_SABE",5);
+        var session=new MockHttpSession();
+        var data=load(version,session,false);
+        String frame=data.get("frameId").toString();
+        var cut=new ReportCrossCuts.Cut("original",List.of("SI"),List.of());
+        var question=new ReportCustomization.Question("q1",true,"Título del corte","Comentario de prueba",List.of("table"),false,cut);
+        String endpoint=path(version)+"/consulta/univariado";
+        mvc.perform(post(endpoint).param("frameId",frame).session(session).contentType("application/json")
+                .content(CanonicalJson.json(question))).andExpect(status().isForbidden());
+        mvc.perform(post(endpoint).param("frameId",frame).session(session).with(csrf()).contentType("application/json")
+                .content(CanonicalJson.json(question))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.variable.answered").value(1))
+                .andExpect(jsonPath("$.html").value(containsString("Fuera del corte: 1")));
+        var exported=json(mvc.perform(post(path(version)+"/reporte-total").session(session).with(csrf())
+                .header("Accept","application/json").param("version",publications.get(version).code()).param("frameId",frame)
+                .param("representations",CanonicalJson.json(Map.of("q1",question))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        mvc.perform(get(exported.get("url").toString()).session(session)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Comentario de prueba")));
+    }
     @Test void temporaryConsultationCanSaveItsRecipeAndApplyToAnotherCompatibleSurvey() throws Exception {
         String first=publish(),second=publish();
         response(first,"SI",2);response(first,"SI",5);response(second,"NO_SABE",90);
@@ -57,7 +80,8 @@ class WorkspaceResultsIntegrationTest {
                 .andExpect(status().isOk()).andExpect(view().name("results-consultation"))
                 .andExpect(content().string(containsString("Elegir encuesta y corte")));
         var query=new ResultConsultations.Query("tabulation","Duración por grupo",List.of("q1","duracion"),
-                Map.of("duracion",new ReportCrossCuts.Cut("original",List.of(),List.of(new ReportCrossCuts.Range("2","5")))),"duracion");
+                Map.of("duracion",new ReportCrossCuts.Cut("original",List.of(),List.of(new ReportCrossCuts.Range("2","5")))),"duracion",
+                new ResultConsultations.Presentation("Comentario tabular",null,null,null,false,true));
         String body=CanonicalJson.json(Map.of("frameId",frame,"query",query));
         mvc.perform(post(endpoint+"/preview").session(session).contentType("application/json").content(body)).andExpect(status().isForbidden());
         var before=jdbc.queryForObject("SELECT COUNT(*) FROM survey_preparation_run",Long.class);
@@ -75,6 +99,7 @@ class WorkspaceResultsIntegrationTest {
                 .content(CanonicalJson.json(Map.of("frameId",frame,"recipeId",recipeId,"survey",slug(second),"target","version:"+second))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
         String secondFrame=((Map<?,?>)applied.get("frame")).get("id").toString();
+        assertThat((Map<String,Object>)((Map<?,?>)applied.get("query")).get("presentation")).containsEntry("nonzero",false);
         mvc.perform(post(path(second)+"/consulta/preview").session(session).with(csrf()).contentType("application/json")
                 .content(CanonicalJson.json(Map.of("frameId",secondFrame,"query",applied.get("query")))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.result.eligible_submissions").value(0));
@@ -87,16 +112,35 @@ class WorkspaceResultsIntegrationTest {
                     .andExpect(status().isOk()).andExpect(jsonPath("$.url").value("/admin/reportes/nuevo?analysisId="+analysis+"#tabulaciones"));
         mvc.perform(get("/admin/reportes/nuevo").param("analysisId",analysis))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("analysisAttachments")));
-        var comparison=new ResultConsultations.Query("cross","Mis dos categorías",List.of("q1","q2"),null,null);
+        var comparison=new ResultConsultations.Query("cross","Mis dos categorías",List.of("q1","q2"),null,null,
+                new ResultConsultations.Presentation("<strong>Comentario del cruce</strong>",List.of("table","grouped","stacked"),true,false,true,true));
+        mvc.perform(get(endpoint+"/aplicabilidad").session(session).param("frameId",frame).param("row","q1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.choices[?(@.id == 'q2')]").isNotEmpty());
         var compared=json(mvc.perform(post(endpoint+"/preview").session(session).with(csrf()).contentType("application/json")
                 .content(CanonicalJson.json(Map.of("frameId",frame,"query",comparison))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.result.table.n").value(2)).andReturn().getResponse().getContentAsString());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.table.n").value(2))
+                .andExpect(jsonPath("$.result.table.independence_assumed").value(true))
+                .andExpect(jsonPath("$.html").value(containsString("data-representation=\"grouped\"")))
+                .andExpect(jsonPath("$.html").value(containsString("&lt;strong&gt;Comentario del cruce&lt;/strong&gt;")))
+                .andReturn().getResponse().getContentAsString());
         String crossBody=CanonicalJson.json(Map.of("frameId",frame,"query",comparison,"expectedHash",compared.get("hash"),"destination",analysis));
         for(int retry=0;retry<2;retry++)
             mvc.perform(post(endpoint+"/adjuntar").session(session).with(csrf()).contentType("application/json").content(crossBody)).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_general_cross WHERE preparation_id=?",Long.class,frame)).isEqualTo(1L);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM analysis_consultation WHERE analysis_id=?",Long.class,analysis)).isEqualTo(2L);
         var defaults=ReportCustomization.defaults(analyses.get(analysis),List.of());
+        String crossId=jdbc.queryForObject("SELECT cross_id FROM analysis_consultation WHERE analysis_id=? AND cross_id IS NOT NULL",String.class,analysis);
+        var attachedCross=new ReportCustomization.Cross(crossId,comparison.title(),comparison.presentation().comment(),
+                comparison.presentation().representations(),true,false);
+        var attachedTabulation=new ReportCustomization.Advanced("tabulation",query.questions(),query.title(),
+                query.presentation().comment(),true,query.cuts(),query.mean(),false,true);
+        var combined=new ReportCustomization.Configuration(analysis,defaults.title(),"",true,true,true,"",defaults.questions(),
+                List.of(crossId),List.of(attachedCross),List.of(attachedTabulation),false,false);
+        mvc.perform(post("/admin/reportes/personalizar/vista-previa").with(csrf()).contentType("application/json")
+                .content(CanonicalJson.json(combined)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.display_crosses[0].result.table.independence_assumed").value(true))
+                .andExpect(jsonPath("$.content.advanced_charts[0].group_cells").value(true));
         var original=new ReportCustomization.Configuration(analysis,"Reporte de referencia","Introducción conservada",true,true,true,"",defaults.questions(),List.of());
         String existing=reports.generateCustomized(original,CanonicalJson.hash(reports.preview(original,ACTOR)),ACTOR);
         String preserved=CanonicalJson.hash(reports.get(existing));
@@ -105,12 +149,42 @@ class WorkspaceResultsIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.analyses[0].id").value(analysis));
         mvc.perform(get("/admin/reportes/nuevo").param("analysisId",analysis).session(new MockHttpSession())).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Duración por grupo")))
-                .andExpect(content().string(containsString("Mis dos categorías")));
+                .andExpect(content().string(containsString("Mis dos categorías")))
+                .andExpect(content().string(containsString("Comentario tabular")))
+                .andExpect(content().string(containsString("stacked")));
         assertThat(CanonicalJson.hash(reports.get(existing))).isEqualTo(preserved);
         response(first,"SI",10);
         String changed=load(first,session,true).get("frameId").toString();
         mvc.perform(get(endpoint+"/analisis").param("frameId",changed).session(session))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.analyses").isEmpty());
+        var attached=json(mvc.perform(get(endpoint+"/adjuntas").param("frameId",frame).param("analysisId",analysis).session(session))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.queries.length()").value(2)).andReturn().getResponse().getContentAsString());
+        String attachment=((Map<?,?>)((List<?>)attached.get("queries")).getFirst()).get("id").toString();
+        mvc.perform(post(endpoint+"/adjuntas").param("frameId",frame).param("analysisId",analysis).session(session).with(csrf())
+                .contentType("application/json").content(CanonicalJson.json(List.of(attachment))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.queries.length()").value(1));
+        assertThat(CanonicalJson.hash(reports.get(existing))).isEqualTo(preserved);
+    }
+    @Test void workspaceScatterUsesTwoFrozenNumericAxes() throws Exception{
+        String version=drafts.create("Dispersión ficticia","Datos sintéticos",ACTOR);
+        drafts.section(version,0,null,"Datos",ACTOR);
+        String section=drafts.get(version).sections().getFirst().id();
+        drafts.question(version,1,section,new Question("eje_x","Datos","Eje X","number",false,List.of(),null,null,0,1,"",0,100),true,ACTOR);
+        drafts.question(version,2,section,new Question("eje_y","Datos","Eje Y","number",false,List.of(),null,null,0,1,"",0,100),true,ACTOR);
+        publications.publish(version,3,ACTOR);
+        preparation.configure(version,0,List.of(new GenericPreparationService.Field("eje_x","MAGNITUD_ENTERA","meses"),
+                new GenericPreparationService.Field("eje_y","MAGNITUD_ENTERA","años")),ACTOR);
+        var values=new LinkedMultiValueMap<String,String>();
+        values.set("consent","SI");values.set("eje_x","12");values.set("eje_y","2");
+        responses.savePublished(version,UUID.randomUUID().toString(),validator.validate(publications.get(version).content().definition(),values));
+        var session=new MockHttpSession();
+        String frame=load(version,session,false).get("frameId").toString();
+        var query=new ResultConsultations.Query("scatter","Dispersión",List.of("eje_x","eje_y"),null,null);
+        mvc.perform(post(path(version)+"/consulta/preview").session(session).with(csrf()).contentType("application/json")
+                .content(CanonicalJson.json(Map.of("frameId",frame,"query",query))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.n").value(1))
+                .andExpect(jsonPath("$.result.points[0][0]").value(12.0))
+                .andExpect(jsonPath("$.result.points[0][1]").value(2.0));
     }
     @Test @SuppressWarnings("unchecked") void extractedProfessionalYearsAreAvailableAfterRefreshingTabulationAndRemainFrozen()throws Exception{
         String v=drafts.create("Trayectoria ficticia","Datos sintéticos",ACTOR);drafts.section(v,0,null,"Datos",ACTOR);String section=drafts.get(v).sections().getFirst().id();

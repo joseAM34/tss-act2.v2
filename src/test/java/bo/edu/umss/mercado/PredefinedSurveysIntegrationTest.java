@@ -67,6 +67,24 @@ class PredefinedSurveysIntegrationTest {
         var restored=service.install(List.of("empleadores-oficial"),"preset-admin").getFirst();
         assertThat(restored.created()).isTrue();assertThat(publications.get(id).content().definition().title()).isEqualTo(draft.title());
     }
+    @Test void collectionDefaultsRequireFiveQuestionsAndPreserveThePreviousPublication() {
+        var installed=service.install(keys,true,"preset-admin");
+        for(var item:installed){
+            var questions=drafts.get(item.versionId()).definition().questions();
+            assertThat(questions.stream().filter(Question::required).toList()).containsExactlyElementsOf(questions.subList(0,5));
+            if(item.key().equals("titulados-oficial")){
+                assertThat(questions.get(3).applicable(Map.of("formacion_complementaria",List.of("NO")))).isFalse();
+                assertThat(questions.get(4).applicable(Map.of("formacion_complementaria",List.of("SI")))).isTrue();
+            }
+        }
+        String original=service.install(List.of("titulados-oficial"),"preset-admin").getFirst().versionId();
+        assertThatThrownBy(()->publications.publishForCollection(original,0,"preset-admin"))
+                .hasMessageContaining("al menos una pregunta");
+        publications.publish(original,0,"preset-admin");
+        String successor=publications.successorForCollection(original,"preset-admin");
+        assertThat(publications.get(original).content().definition().questions()).noneMatch(Question::required);
+        assertThat(drafts.get(successor).definition().questions().stream().filter(Question::required)).hasSize(5);
+    }
     @Test void regeneratedEmployerPresetImportsObservedTeachingAndQualityCargosWithoutChangingTheEarlierPublication() {
         var template=service.templates().stream().filter(t->t.key().equals("empleadores-oficial")).findFirst().orElseThrow();
         var previousQuestions=template.questions().stream().map(q->{

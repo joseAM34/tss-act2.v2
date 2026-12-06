@@ -5,6 +5,7 @@ import bo.edu.umss.mercado.statistics.GenericCrossService;
 import bo.edu.umss.mercado.statistics.WorkspaceResultsService;
 import bo.edu.umss.mercado.statistics.WorkspaceResultsService.Snapshot;
 import bo.edu.umss.mercado.survey.Question;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -15,7 +16,14 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ResultConsultations {
-    public record Query(String type,String title,List<String> questions,Map<String,ReportCrossCuts.Cut> cuts,String mean) {}
+    public record Presentation(String comment,List<String> representations,Boolean assumeIndependent,
+                               Boolean exploratorySmallCounts,Boolean nonzero,Boolean group) {}
+    public record Query(String type,String title,List<String> questions,Map<String,ReportCrossCuts.Cut> cuts,String mean,
+                        @JsonInclude(JsonInclude.Include.NON_NULL) Presentation presentation) {
+        public Query(String type,String title,List<String> questions,Map<String,ReportCrossCuts.Cut> cuts,String mean){
+            this(type,title,questions,cuts,mean,null);
+        }
+    }
     public record Field(String id,String originalId,String type,String label,String unit,String sourceHash) {
         public boolean compatible(Question question){
             return originalId.equals(question.id())&&type.equals(question.type())&&label.equals(question.label());
@@ -31,9 +39,11 @@ public class ResultConsultations {
     private final ReportCrossCuts cuts;
     private final ReportService reports;
     private final WorkspaceResultsService results;
+    private final ReportCrossComposer composer;
 
-    public ResultConsultations(JdbcTemplate jdbc,GenericCrossService crosses,ReportCrossCuts cuts,ReportService reports,WorkspaceResultsService results){
-        this.jdbc=jdbc;this.crosses=crosses;this.cuts=cuts;this.reports=reports;this.results=results;
+    public ResultConsultations(JdbcTemplate jdbc,GenericCrossService crosses,ReportCrossCuts cuts,ReportService reports,
+                               WorkspaceResultsService results,ReportCrossComposer composer){
+        this.jdbc=jdbc;this.crosses=crosses;this.cuts=cuts;this.reports=reports;this.results=results;this.composer=composer;
     }
 
     @SuppressWarnings("unchecked")
@@ -45,14 +55,32 @@ public class ResultConsultations {
         var numerical=new HashSet<>();
         for(Object entry:(List<?>)options.get("numeric"))
             numerical.add(((Map<?,?>)entry).get("id"));
-        return dictionary(frame).stream().map(field->Map.<String,Object>of(
-                "id",field.get("question_id"),"label",field.get("label"),"configurable",ReportCrossCuts.available(field),
-                "type",field.get("type"),"numeric",numerical.contains(field.get("question_id")),
-                "terms",((List<?>)options.get("terms")).contains(field.get("question_id"))&&!numerical.contains(field.get("question_id")))).toList();
+        var types=new HashMap<>();
+        dictionary(frame).forEach(field->types.put(field.get("question_id"),field.get("type")));
+        return ReportCrossComposer.choices(frame.logical()).stream().map(field->{
+            var choice=new LinkedHashMap<>(field);
+            Object id=choice.get("id");
+            choice.put("type",types.get(id));
+            choice.put("numeric",numerical.contains(id));
+            choice.put("terms",((List<?>)options.get("terms")).contains(id)&&!numerical.contains(id));
+            return (Map<String,Object>)choice;
+        }).toList();
     }
     public List<Map<String,Object>> sources(Snapshot frame,String id){return cuts.options(frame.logical(),id);}
+    public List<String> cutQuestions(Snapshot frame){
+        return dictionary(frame).stream().filter(ReportCrossCuts::available).map(field->(String)field.get("question_id")).toList();
+    }
+    public Map<String,Object> questionPreview(Snapshot frame,ReportCustomization.Question question){
+        if(question==null||question.cut()==null)throw new IllegalArgumentException("Selecciona un corte.");
+        field(frame,question.id());
+        return reports.consultationQuestion(frame.logical(),frame.result(),question);
+    }
+    public List<Map<String,Object>> compatibility(Snapshot frame,String row,boolean exploratory){
+        if(!allowsIndependence(frame))return List.of();
+        return composer.compatibility(frame.logical(),new ReportCrossComposer.Pair(null,row,null,null,true,exploratory));
+    }
     public record AnalysisOption(String id,String title,String createdAt) {}
-    public record Attachment(String id,String crossId,String title,ReportCustomization.Advanced tabulation) {}
+    public record Attachment(String id,String crossId,String title,ReportCustomization.Advanced tabulation,Presentation presentation) {}
 
     public List<AnalysisOption> analysisDestinations(Snapshot frame){
         String signature=signature(frame.logical());
@@ -88,34 +116,54 @@ public class ResultConsultations {
     }
     @Transactional
     public String attach(Snapshot frame,String analysisId,Query query,String actor){
+        return attach(frame,analysisId,query,actor,null);
+    }
+    @Transactional
+    public String attach(Snapshot frame,String analysisId,Query query,String actor,String replacing){
         var prepared=analysisTarget(frame,analysisId);
         jdbc.queryForList("SELECT id FROM survey_preparation_run WHERE id=? FOR UPDATE",prepared);
         var locked=jdbc.queryForList("SELECT id FROM survey_general_analysis WHERE id=? FOR UPDATE",analysisId);
         if(locked.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Análisis no encontrado.");
         validate(query);
+        if(replacing!=null){
+            int removed=jdbc.update("DELETE FROM analysis_consultation WHERE id=? AND analysis_id=?",replacing,analysisId);
+            if(removed==0)throw new ResponseStatusException(HttpStatus.CONFLICT,"La consulta adjunta cambió. Vuelve a abrirla.");
+        }
         String hash=CanonicalJson.hash(query);
         var previous=jdbc.queryForList("SELECT id FROM analysis_consultation WHERE analysis_id=? AND definition_hash=?",String.class,analysisId,hash);
         if(!previous.isEmpty())return previous.getFirst();
         var existing=attachments(analysisId);
         String crossId=null;
         if("cross".equals(query.type())){
-            if(existing.stream().filter(item->item.crossId()!=null).count()>=10)
-                throw new IllegalArgumentException("El análisis admite hasta diez comparaciones adjuntas.");
             var spec=crossSpec(frame,query);
             String resultHash=CanonicalJson.hash(crosses.calculate(crosses.source(prepared),spec));
             crossId=crosses.createOrReuse(prepared,spec,resultHash,actor);
             final String attachedCross=crossId;
             var equivalent=existing.stream().filter(item->attachedCross.equals(item.crossId())).findFirst();
-            if(equivalent.isPresent())return equivalent.get().id();
+            if(equivalent.isPresent())return reviseAttachment(equivalent.get().id(),query,hash,actor);
+            if(existing.stream().filter(item->item.crossId()!=null).count()>=10)
+                throw new IllegalArgumentException("El análisis admite hasta diez comparaciones adjuntas.");
         }else{
             if(existing.stream().filter(item->item.tabulation()!=null).count()>=100)
                 throw new IllegalArgumentException("El análisis admite hasta cien tabulaciones adjuntas.");
-            if(existing.stream().anyMatch(item->item.tabulation()!=null&&item.tabulation().questions().equals(query.questions())))
-                throw new IllegalArgumentException("El análisis ya tiene una tabulación adjunta con esas preguntas.");
+            var equivalent=existing.stream().filter(item->item.tabulation()!=null&&item.tabulation().type().equals(query.type())
+                    &&item.tabulation().questions().equals(query.questions())).findFirst();
+            if(equivalent.isPresent()){
+                var previousTabulation=equivalent.get().tabulation();
+                if(!Objects.equals(previousTabulation.cuts(),query.cuts())||!Objects.equals(previousTabulation.mean(),query.mean()))
+                    throw new IllegalArgumentException("El análisis ya tiene una tabulación con esas preguntas y otra configuración de cortes.");
+                return reviseAttachment(equivalent.get().id(),query,hash,actor);
+            }
         }
         String id=UUID.randomUUID().toString();
         jdbc.update("INSERT INTO analysis_consultation(id,analysis_id,cross_id,actor,created_at,definition_json,definition_hash) VALUES(?,?,?,?,?,?,?)",
                 id,analysisId,crossId,actor,OffsetDateTime.now(),CanonicalJson.json(query),hash);
+        return id;
+    }
+    private String reviseAttachment(String previous,Query query,String hash,String actor){
+        String id=UUID.randomUUID().toString();
+        jdbc.update("UPDATE analysis_consultation SET id=?,actor=?,created_at=?,definition_json=?,definition_hash=? WHERE id=?",
+                id,actor,OffsetDateTime.now(),CanonicalJson.json(query),hash,previous);
         return id;
     }
     public List<Attachment> attachments(String analysisId){
@@ -127,13 +175,32 @@ public class ResultConsultations {
             if(!CanonicalJson.hash(query).equals(row.getString(4)))
                 throw new IllegalStateException("La huella de la consulta adjunta no coincide.");
             String cross=row.getString(2);
-            return new Attachment(row.getString(1),cross,query.title(),cross==null?tabulation(query):null);
+            return new Attachment(row.getString(1),cross,query.title(),cross==null?tabulation(query):null,query.presentation());
         },analysisId);
+    }
+    public record AttachedQuery(String id,Query query) {}
+    public List<AttachedQuery> analysisQueries(Snapshot frame,String analysisId){
+        analysisTarget(frame,analysisId);
+        return jdbc.query("SELECT id,definition_json,definition_hash FROM analysis_consultation WHERE analysis_id=? ORDER BY created_at,id",
+                (row,index)->{
+                    var query=CanonicalJson.read(row.getString(2),Query.class);
+                    if(!CanonicalJson.hash(query).equals(row.getString(3)))
+                        throw new IllegalStateException("La huella de la consulta adjunta no coincide.");
+                    return new AttachedQuery(row.getString(1),query);
+                },analysisId);
+    }
+    @Transactional
+    public void detach(Snapshot frame,String analysisId,List<String> ids){
+        analysisTarget(frame,analysisId);
+        if(ids==null||ids.isEmpty()||ids.size()>110||ids.stream().anyMatch(id->id==null||id.length()>36))
+            throw new IllegalArgumentException("Selecciona las consultas que quieres quitar del análisis.");
+        jdbc.queryForList("SELECT id FROM survey_general_analysis WHERE id=? FOR UPDATE",analysisId);
+        for(String id:new LinkedHashSet<>(ids))jdbc.update("DELETE FROM analysis_consultation WHERE id=? AND analysis_id=?",id,analysisId);
     }
 
     private void validate(Query query){
-        if(query==null||(!"cross".equals(query.type())&&!"tabulation".equals(query.type()))||
-                query.questions()==null||query.questions().size()<2||query.questions().size()>("cross".equals(query.type())?2:4)||
+        if(query==null||query.type()==null||!Set.of("cross","scatter","tabulation").contains(query.type())||
+                query.questions()==null||query.questions().size()<2||query.questions().size()>("tabulation".equals(query.type())?4:2)||
                 query.questions().stream().anyMatch(Objects::isNull)||new HashSet<>(query.questions()).size()!=query.questions().size())
             throw new IllegalArgumentException("Selecciona preguntas distintas para la consulta.");
         if(query.title()==null||query.title().isBlank()||query.title().length()>200||
@@ -141,8 +208,19 @@ public class ResultConsultations {
             throw new IllegalArgumentException("Escribe un título válido de hasta 200 caracteres.");
         if(query.cuts()!=null&&(!query.questions().containsAll(query.cuts().keySet())||query.cuts().values().stream().anyMatch(Objects::isNull)))
             throw new IllegalArgumentException("Los cortes deben pertenecer a las preguntas seleccionadas.");
+        if("scatter".equals(query.type())&&query.cuts()!=null&&!query.cuts().isEmpty())
+            throw new IllegalArgumentException("Selecciona dos magnitudes para la dispersión.");
         if(query.mean()!=null&&(!"tabulation".equals(query.type())||!query.questions().contains(query.mean())))
             throw new IllegalArgumentException("Selecciona una magnitud de la tabulación.");
+        var presentation=query.presentation();
+        if(presentation!=null){
+            if(presentation.comment()!=null&&presentation.comment().length()>1000)
+                throw new IllegalArgumentException("El comentario admite hasta 1000 caracteres.");
+            var styles=presentation.representations();
+            if(styles!=null&&(styles.isEmpty()||styles.size()>4||new HashSet<>(styles).size()!=styles.size()
+                    ||styles.stream().anyMatch(Objects::isNull)||!Set.of("table","heat","grouped","stacked").containsAll(styles)))
+                throw new IllegalArgumentException("Selecciona representaciones compatibles para el cruce.");
+        }
     }
     private Map<String,Object> field(Snapshot frame,String id){
         return dictionary(frame).stream().filter(item->id.equals(item.get("question_id"))&&ReportCrossCuts.available(item)).findFirst()
@@ -155,16 +233,43 @@ public class ResultConsultations {
                 cuts.resolve(frame.logical(),row,cut(query,row)),cuts.resolve(frame.logical(),col,cut(query,col)));
     }
     public ReportCustomization.Advanced tabulation(Query query){
-        return new ReportCustomization.Advanced("tabulation",query.questions(),query.title(),"",true,query.cuts(),query.mean());
+        var style=query.presentation();
+        return new ReportCustomization.Advanced(query.type(),query.questions(),query.title(),comment(query),true,query.cuts(),query.mean(),
+                style==null?null:style.nonzero(),style==null?null:style.group());
+    }
+    private String comment(Query query){return query.presentation()==null?"":Objects.toString(query.presentation().comment(),"");}
+    public boolean allowsIndependence(Snapshot frame){
+        var matrix=(List<?>)frame.logical().get("matrix");
+        return frame.versionIds().size()==1&&matrix.stream().map(row->((Map<?,?>)row).get("origin")).distinct().limit(2).count()<=1;
+    }
+    public Map<String,Object> crossPresentation(Snapshot frame,Query query,Map<String,Object> result){
+        var style=query.presentation();
+        if(style!=null&&Boolean.TRUE.equals(style.assumeIndependent())&&!allowsIndependence(frame))
+            throw new IllegalArgumentException("Para evaluar chi-cuadrado selecciona un solo estrato de versión y origen.");
+        var setting=new ReportCustomization.Cross("preview",query.title(),comment(query),style==null?null:style.representations(),
+                style==null?null:style.assumeIndependent(),style==null?null:style.exploratorySmallCounts());
+        var config=new ReportCustomization.Configuration("",query.title(),"",true,true,true,"",List.of(),List.of("preview"),List.of(setting));
+        return ReportCustomization.displayCrosses(config,List.of(Map.of("id","preview","spec",crossSpec(frame,query),
+                "result",result,"result_hash",CanonicalJson.hash(result)))).getFirst();
     }
     public Map<String,Object> preview(Snapshot frame,Query query){
         validate(query);query.questions().forEach(id->field(frame,id));
-        return "cross".equals(query.type())?crosses.calculate(frame.logical(),crossSpec(frame,query)):
-                reports.consultationTabulation(frame.logical(),tabulation(query));
+        return switch(query.type()){
+            case "cross" -> crosses.calculate(frame.logical(),crossSpec(frame,query));
+            case "scatter" -> reports.consultationScatter(frame.logical(),tabulation(query));
+            default -> reports.consultationTabulation(frame.logical(),tabulation(query));
+        };
     }
     public List<Map<String,Object>> list(String actor){
-        return jdbc.query("SELECT id,name FROM consultation_recipe WHERE actor=? ORDER BY created_at DESC,id LIMIT 100",
-                (row,index)->Map.of("id",row.getString(1),"name",row.getString(2)),actor);
+        return jdbc.query("SELECT id,name,definition_json FROM consultation_recipe WHERE actor=? ORDER BY created_at DESC,id LIMIT 100",
+                (row,index)->Map.of("id",row.getString(1),"name",row.getString(2),
+                        "type",CanonicalJson.read(row.getString(3),Definition.class).query().type()),actor);
+    }
+    @Transactional
+    public void remove(List<String> ids,String actor){
+        if(ids==null||ids.isEmpty()||ids.size()>100||ids.stream().anyMatch(id->id==null||id.length()>36))
+            throw new IllegalArgumentException("Selecciona las configuraciones que quieres quitar.");
+        for(String id:new LinkedHashSet<>(ids))jdbc.update("DELETE FROM consultation_recipe WHERE id=? AND actor=?",id,actor);
     }
     public Definition get(String id,String actor){
         var rows=jdbc.queryForList("SELECT definition_json,definition_hash FROM consultation_recipe WHERE id=? AND actor=?",id,actor);
@@ -175,12 +280,21 @@ public class ResultConsultations {
         return definition;
     }
     public String save(Snapshot frame,Query query,String name,String actor){
+        return save(frame,query,name,actor,null);
+    }
+    public String save(Snapshot frame,Query query,String name,String actor,String replace){
         if(name==null||name.isBlank()||name.strip().length()>200||name.chars().anyMatch(Character::isISOControl))
             throw new IllegalArgumentException("Escribe un nombre válido para la configuración.");
         preview(frame,query);
         if(query.cuts()!=null&&query.cuts().values().stream().anyMatch(c->"original-text".equals(c.source())))
             throw new IllegalArgumentException("Usa términos o cantidades para guardar un corte de texto reutilizable.");
         var definition=new Definition(fixed(query),query.questions().stream().map(id->fingerprint(frame,query,id)).toList());
+        if(replace!=null&&!replace.isBlank()){
+            int updated=jdbc.update("UPDATE consultation_recipe SET name=?,definition_json=?,definition_hash=? WHERE id=? AND actor=?",
+                    name.strip(),CanonicalJson.json(definition),CanonicalJson.hash(definition),replace,actor);
+            if(updated==0)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Configuración guardada no encontrada.");
+            return replace;
+        }
         String id=UUID.randomUUID().toString();
         jdbc.update("INSERT INTO consultation_recipe(id,actor,name,created_at,definition_json,definition_hash) VALUES(?,?,?,?,?,?)",
                 id,actor,name.strip(),OffsetDateTime.now(),CanonicalJson.json(definition),CanonicalJson.hash(definition));
@@ -190,7 +304,7 @@ public class ResultConsultations {
         if(query.cuts()==null)return query;
         var fixed=new LinkedHashMap<String,ReportCrossCuts.Cut>();
         query.cuts().forEach((id,cut)->fixed.put(id,new ReportCrossCuts.Cut(cut.source(),cut.values(),cut.ranges(),true,cut.selectedRanges())));
-        return new Query(query.type(),query.title(),query.questions(),fixed,query.mean());
+        return new Query(query.type(),query.title(),query.questions(),fixed,query.mean(),query.presentation());
     }
     private Field fingerprint(Snapshot frame,Query query,String id){
         var field=field(frame,id);var cut=cut(query,id);

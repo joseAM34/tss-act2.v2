@@ -61,6 +61,7 @@
         const message=add('p','Ninguna combinación tiene envíos.',scroll);
         message.dataset.tabulationEmpty='';message.hidden=true;
       }
+      return t;
     };
     const flat=(data,parent)=>{
       const dimensions=data.dimensions.map(field=>field.label);
@@ -77,6 +78,18 @@
       });
       const axisColumns=data.dimensions.map((_,index)=>grouped>=0&&index>grouped?index+1:index);
       table('Tabulación cruzada: frecuencias y resumen por combinación',[...dimensions,...metrics],rows,parent,data.cells,axisColumns);
+      for(const layer of data.layers||[]){
+        const hasMargins=layer.total!=null;
+        const headings=[data.dimensions[0].label+' / '+data.dimensions[1].label,...data.dimensions[1].options.map(option=>option.label)];
+        if(hasMargins)headings.push('Total de fila');
+        const matrix=layer.matrix.map((row,index)=>[row.label,...row.counts,...(hasMargins?[layer.row_totals[index]]:[])]);
+        const grid=table('Frecuencia observada'+(layer.label?' · '+layer.label:''),headings,matrix,parent);
+        if(hasMargins){
+          const total=add('tr','',add('tfoot','',grid));
+          add('th','Total de columna',total).scope='row';
+          for(const value of [...layer.column_totals,layer.total])add('td',value,total);
+        }
+      }
     };
     flat(a,details);
     for(const stratum of showOrigins?a.strata||[]:[]){
@@ -88,8 +101,6 @@
       for(const [state,n] of Object.entries(d.exclusions))add('p',state+': '+n,block);
       for(const [state,n] of Object.entries(d.numeric_exclusions))add('p','Magnitud · '+state+': '+n,block);
     }
-    // The third/fourth categorical axes are explicit layers, retaining every zero cell.
-    if(a.dimensions.length>=2){const layers=new Map();for(const c of a.cells){const key=JSON.stringify(c.codes.slice(2));if(!layers.has(key))layers.set(key,[]);layers.get(key).push(c);}for(const [key,cells] of layers){const names=cells[0].labels.slice(2);table('Frecuencia observada'+(names.length?' · '+names.map((name,i)=>a.dimensions[i+2].label+': '+name).join(' · '):''),[a.dimensions[0].label+' / '+a.dimensions[1].label,...a.dimensions[1].options.map(o=>o.label)],a.dimensions[0].options.map(o=>[o.label,...cells.filter(c=>c.codes[0]===String(o.value)).map(c=>String(c.frequency))]),details);}}
     const diagnostic=add('details','');add('summary','Estados excluidos y bases',diagnostic);add('p','Un envío excluido puede figurar en más de un estado. Estos conteos no se suman para obtener excluidos.',diagnostic);for(const [key,value] of Object.entries(a.exclusions))add('p',key+': '+value,diagnostic);for(const [key,value] of Object.entries(a.numeric_exclusions))add('p','Magnitud · '+key+': '+value,diagnostic);
     if(a.available)for(const metric of a.numeric?['frequency','mean']:['frequency']){const chart=add('div','');chart.className='general-chart';chart.dataset.reportAdvanced=String(index);chart.dataset.tabulationMetric=metric;chart.setAttribute('role','img');chart.setAttribute('aria-label',a.title+' · '+(metric==='mean'?'Media numérica':'Frecuencia de envíos')+'; tabla equivalente disponible');}
     return section.outerHTML;
@@ -154,7 +165,13 @@
     // Reindex existing chart markers when a previously prepared tabulation was replaced.
     for(const section of holder.querySelectorAll('[data-advanced-id]')){const i=content.advanced_charts.findIndex(a=>a.id===section.dataset.advancedId);section.querySelectorAll('[data-report-advanced]').forEach(el=>el.dataset.reportAdvanced=i);}
     const destination=holder.querySelector('[data-report-section="descriptives"]');if(!destination)return packet;
-    additions.forEach(a=>{const wrapper=document.createElement('div');wrapper.innerHTML=html(a,content.advanced_charts.indexOf(a));destination.append(...wrapper.childNodes);});
+    additions.forEach(a=>{
+      const wrapper=document.createElement('div');
+      wrapper.innerHTML=html(a,content.advanced_charts.indexOf(a));
+      const setting=config.advanced.find(item=>item.type+':'+item.questions.join('|')===a.id);
+      updateCombinationView(wrapper,{nonzero:setting?.nonzero??false,group:setting?.group??false});
+      destination.append(...wrapper.childNodes);
+    });
     const advanced=[...(packet.configuration.advanced||[]).filter(a=>!keys.has(a.type+':'+a.questions.join('|'))),...config.advanced.filter(a=>keys.has(a.type+':'+a.questions.join('|')))];
     return {...packet,configuration:{...packet.configuration,advanced},content,html:holder.innerHTML};
   }

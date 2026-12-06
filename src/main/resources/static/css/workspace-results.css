@@ -23,3 +23,7 @@
 .workspace-results .table-scroll table :is(th,td):first-child{min-width:8rem;white-space:normal;overflow-wrap:normal;word-break:normal}
 .workspace-results .table-scroll{min-width:0;max-width:100%;overflow-x:auto}
 .workspace-results .individual-answer-scroll td{overflow-wrap:anywhere}
+.result-section-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:20px}
+.result-section-tabs button{min-height:48px;padding:8px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--navy);font:inherit;font-weight:600;cursor:pointer}
+.result-section-tabs button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:white}
+[data-results-consultation-panel]{margin-block:16px}

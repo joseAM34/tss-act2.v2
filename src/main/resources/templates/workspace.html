@@ -3,15 +3,72 @@
 <body><header th:replace="~{fragments/layout :: header('admin')}"></header><div th:replace="~{fragments/layout :: adminBar}"></div>
 <main class="container page-main" id="contenido">
   <p th:if="${!workspace.legacy}"><a class="text-link" th:href="@{/admin/espacio/{slug}/gestion(slug=${workspace.slug})}">Gestionar encuesta: archivar o eliminar</a></p>
-  <div class="workspace-heading"><div><p class="eyebrow" th:text="${workspaceSection == 'resumen' ? 'Vista general' : 'Espacio de trabajo'}"></p><h1 th:text="${workspaceSection == 'resumen' ? workspace.title : (workspaceSection == 'reportes' ? 'Reportes' : (workspaceSection == 'respuestas' ? 'Env?os' : #strings.capitalize(workspaceSection)))}"></h1><p class="page-intro" th:text="${workspace.selected.description}"></p></div><a class="button button-primary" th:if="${workspaceSection == 'resumen' and !workspace.selected.draft}" th:href="${workspace.link('resultados')}">Ver resultados →</a></div>
+  <div class="workspace-heading"><div><p class="eyebrow" th:text="${workspaceSection == 'resumen' ? 'Vista general' : 'Espacio de trabajo'}"></p><h1 th:text="${workspaceSection == 'resumen' ? workspace.title : (workspaceSection == 'analisis-automatico' ? 'Análisis automático' : workspaceSection == 'reportes' ? 'Reportes' : (workspaceSection == 'respuestas' ? 'Env?os' : #strings.capitalize(workspaceSection)))}"></h1><p class="page-intro" th:text="${workspaceSection == 'analisis-automatico' ? workspace.title + ' · ' + workspace.selected.code : workspace.selected.description}"></p></div><a class="button button-primary" th:if="${workspaceSection == 'resumen' and !workspace.selected.draft}" th:href="${workspace.link('resultados')}">Ver resultados →</a></div>
 
   <div class="workspace-notice" th:if="${workspace.selected.draft and workspaceSection != 'versiones'}"><strong>Estás viendo un borrador</strong><p>Aún no recibe respuestas. Puedes editarlo y revisar su publicación.</p><div class="download-links"><a class="button button-primary" th:href="@{/admin/encuestas/{id}(id=${workspace.selected.id})}">Editar borrador</a><a class="text-link" th:href="${workspace.link('versiones')}">Ver todas las versiones</a></div></div>
 
   <div th:if="${workspaceSection == 'resumen'}">
     <div class="stats-grid workspace-stats"><article class="stat-card stat-primary"><span>Envíos de esta versión</span><strong th:text="${counts.total}"></strong><small th:text="${workspace.selected.draft ? 'Sin recepción' : workspace.selected.code}"></small></article><article class="stat-card"><span>Reales revisados</span><strong th:text="${counts.real}"></strong><small>Origen clasificado</small></article><article class="stat-card"><span>Sintéticos</span><strong th:text="${counts.synthetic}"></strong><small>Pruebas y simulaciones</small></article><article class="stat-card"><span>Origen sin verificar</span><strong th:text="${counts.unverified}"></strong><small>Pendientes de revisión</small></article></div>
+    <section class="review-card workspace-completeness" th:if="${completeness != null and !#lists.isEmpty(completeness)}">
+      <h2>Completitud por pregunta</h2>
+      <p>Porcentaje de envíos con respuesta sobre los envíos a los que aplicó la pregunta. Cada barra usa una escala del 0 al 100 %.</p>
+      <details open>
+        <summary>Ver preguntas</summary>
+        <ul>
+          <li th:each="item : ${completeness}">
+            <span th:text="${item.label}"></span>
+            <meter th:if="${item.percentage != null}" min="0" max="100"
+                   th:value="${item.percentage}" th:aria-label="${item.label}"></meter>
+            <span th:if="${item.percentage == null}" aria-hidden="true"></span>
+            <strong th:text="${item.percentage == null ? 'Sin base' : #numbers.formatDecimal(item.percentage,1,1) + ' % · ' + item.answered + '/' + item.base}"></strong>
+          </li>
+        </ul>
+      </details>
+    </section>
     <div class="workspace-panels"><section class="review-card"><h2>Continúa trabajando</h2><ul class="workspace-links"><li><a th:href="${workspace.link('versiones')}">Gestionar versiones →</a><small>Publicaciones, borradores y variantes.</small></li><li><a th:href="${workspace.link('respuestas')}">Revisar respuestas →</a><small>Envíos de la versión seleccionada.</small></li><li><a th:href="${workspace.link('importar')}">Importar CSV o Excel →</a><small>Archivo y lotes de esta versión.</small></li><li><a th:href="${workspace.link('reportes')}">Reportes y plantillas →</a><small>Documentos conservados y sus fuentes.</small></li></ul></section>
     <section class="review-card"><h2>Recepción y acceso</h2><p th:text="${workspace.selected.label()}"></p><div th:if="${publication != null}"><h3>Enlace fijo de esta versión</h3><a class="text-link workspace-path" th:href="${publication.publicPath()}" th:text="${publication.publicPath()}"></a><p th:if="${publication.active}">Es la versión activa del enlace principal de la encuesta.</p><p th:unless="${publication.status == 'PUBLICADA'}">Está cerrada. Conserva sus datos y no admite nuevos envíos.</p></div><a class="text-link" th:if="${workspace.legacy and workspace.selected.active}" th:href="@{/encuestas/{slug}(slug=${workspace.slug})}">Abrir el cuestionario actual →</a><details><summary>¿Encuesta, versión o borrador?</summary><p>La encuesta reúne el trabajo. Cada publicación conserva las preguntas que produjeron sus respuestas. El borrador sirve para preparar cambios futuros.</p></details></section></div>
   </div>
+
+  <section class="automatic-analysis" th:if="${workspaceSection == 'analisis-automatico'}" aria-label="Síntesis descriptiva">
+    <p th:if="${automaticSummary == null}">El análisis automático está disponible para versiones publicadas de esta encuesta.</p>
+    <th:block th:if="${automaticSummary != null}">
+      <div class="automatic-analysis-meta">
+        <p th:text="${automaticSubmissionCount + ' envíos · Corte al ' + automaticCutoff + ' · Hora de Bolivia'}"></p>
+        <button class="button button-outline" type="button" data-automatic-print>Imprimir / PDF</button>
+      </div>
+      <p class="workspace-empty" th:if="${automaticSubmissionCount == 0}">Todavía no hay envíos para analizar.</p>
+      <p class="workspace-empty" th:if="${automaticSubmissionCount > 0 and #lists.isEmpty(automaticSummary.numeric) and #lists.isEmpty(automaticSummary.categorical) and #lists.isEmpty(automaticSummary.ratings)}">Esta versión todavía no tiene variables numéricas o categóricas que se puedan resumir.</p>
+      <section th:if="${automaticSubmissionCount > 0 and !#lists.isEmpty(automaticSummary.numeric)}">
+        <h2>Variables numéricas</h2>
+        <article class="automatic-analysis-note" th:each="note : ${automaticSummary.numeric}">
+          <h3 th:text="${note.label}"></h3><p th:text="${note.text}"></p>
+        </article>
+      </section>
+      <section th:if="${automaticSubmissionCount > 0 and !#lists.isEmpty(automaticSummary.categorical)}">
+        <h2>Distribución de respuestas</h2>
+        <article class="automatic-analysis-note" th:each="note : ${automaticSummary.categorical}">
+          <h3 th:text="${note.label}"></h3><p th:text="${note.text}"></p>
+        </article>
+      </section>
+      <section th:if="${automaticSubmissionCount > 0 and !#lists.isEmpty(automaticSummary.ratings)}">
+        <h2>Valoraciones</h2>
+        <p>La media y la distancia al máximo se expresan en puntos codificados de cada escala.</p>
+        <article class="automatic-analysis-note automatic-rating" th:each="note : ${automaticSummary.ratings}">
+          <h3 th:text="${note.label}"></h3><p th:text="${note.text}"></p>
+        </article>
+      </section>
+      <section th:if="${automaticSubmissionCount > 0}">
+        <h2>Asociaciones significativas (χ²)</h2>
+        <p>Hasta 20 cruces guardados de esta versión con independencia documentada y prueba aplicable. Cada cruce conserva su base y su corte.</p>
+        <p th:if="${#lists.isEmpty(automaticAssociations)}">Todavía no hay cruces guardados que cumplan esas condiciones y resulten significativos.</p>
+        <article class="automatic-analysis-note automatic-association" th:each="item : ${automaticAssociations}">
+          <h3><a th:href="@{/admin/cruces-generales/{id}(id=${item.id})}" th:text="${item.label}"></a></h3>
+          <p th:text="${item.text}"></p>
+        </article>
+      </section>
+      <script defer th:src="@{/js/workspace-automatic-analysis.js}"></script>
+    </th:block>
+  </section>
 
   <div th:if="${workspaceSection == 'versiones'}">
     <section class="review-card"><h2>Versiones de esta encuesta</h2><p>Abre una versión para consultar sus datos. Publicar y activar son acciones distintas.</p><div class="table-scroll workspace-version-table"><table><caption>Publicaciones y borrador de la encuesta seleccionada</caption><thead><tr><th scope="col">Versión</th><th scope="col">Estado</th><th scope="col">Envíos</th><th scope="col">Acciones</th></tr></thead><tbody><tr th:each="v : ${workspace.versions}"><td><strong th:text="${v.draft ? 'Próxima versión' : v.code}"></strong><span th:if="${v.code == workspace.selected.code}"> · Seleccionada</span></td><td><span class="badge badge-neutral" th:text="${v.label() + (v.active ? ' · Activa' : '')}"></span></td><td th:text="${v.responses}"></td><td><a class="button button-outline" th:href="@{/admin/espacio/{slug}/versiones(slug=${workspace.slug},version=${v.code})}">Seleccionar</a> <a class="text-link" th:if="${v.draft}" th:href="@{/admin/encuestas/{id}(id=${v.id})}">Editar borrador</a></td></tr></tbody></table></div></section>

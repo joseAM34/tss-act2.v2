@@ -14,13 +14,26 @@ public final class ReportCustomization {
         public Question(String id,boolean included,String title,String comment){this(id,included,title,comment,null);}
         public Question { representations=representations==null?null:List.copyOf(representations); }
     }
-    public record Cross(String id,String title,String comment,List<String> representations) {
+    public record Cross(String id,String title,String comment,List<String> representations,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean assumeIndependent,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean exploratorySmallCounts,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean nonzero,
+                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean group) {
+        public Cross(String id,String title,String comment,List<String> representations,Boolean assumeIndependent,Boolean exploratorySmallCounts){
+            this(id,title,comment,representations,assumeIndependent,exploratorySmallCounts,null,null);
+        }
+        public Cross(String id,String title,String comment,List<String> representations){this(id,title,comment,representations,null,null);}
         public Cross(String id,String title,String comment){this(id,title,comment,null);}
         public Cross { representations=representations==null?null:List.copyOf(representations); }
     }
     public record Advanced(String type,List<String> questions,String title,String comment,boolean included,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Map<String,ReportCrossCuts.Cut> cuts,
-                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String mean) {
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String mean,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean nonzero,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean group) {
+        public Advanced(String type,List<String> questions,String title,String comment,boolean included,Map<String,ReportCrossCuts.Cut> cuts,String mean){
+            this(type,questions,title,comment,included,cuts,mean,null,null);
+        }
         public Advanced(String type,List<String> questions,String title,String comment,boolean included){
             this(type,questions,title,comment,included,null,null);
         }
@@ -130,18 +143,22 @@ public final class ReportCustomization {
     public static List<Map<String,Object>> displayCrosses(Configuration config,List<Map<String,Object>> originals) {
         return originals.stream().map(original->{
             var shown=new LinkedHashMap<String,Object>(original);
-            if(config.crossSettings()!=null)config.crossSettings().stream().filter(c->c.id().equals(original.get("id"))).findFirst().ifPresent(c->{shown.put("display_title",c.title());shown.put("report_comment",c.comment());
-                if(c.representations()!=null){shown.put("report_tables",c.representations().contains("table")&&config.tables());shown.put("report_graphs",config.charts()?c.representations().stream().filter(r->!r.equals("table")).toList():List.of());}
-            });
-            if(Boolean.TRUE.equals(config.assumeIndependent())||Boolean.TRUE.equals(config.exploratorySmallCounts())){
+            var setting=config.crossSettings()==null?null:config.crossSettings().stream().filter(c->c.id().equals(original.get("id"))).findFirst().orElse(null);
+            if(setting!=null){
+                shown.put("display_title",setting.title());shown.put("report_comment",setting.comment());
+                if(setting.representations()!=null){shown.put("report_tables",setting.representations().contains("table")&&config.tables());shown.put("report_graphs",config.charts()?setting.representations().stream().filter(r->!r.equals("table")).toList():List.of());}
+            }
+            boolean assume=Boolean.TRUE.equals(setting!=null&&setting.assumeIndependent()!=null?setting.assumeIndependent():config.assumeIndependent());
+            boolean exploratory=Boolean.TRUE.equals(setting!=null&&setting.exploratorySmallCounts()!=null?setting.exploratorySmallCounts():config.exploratorySmallCounts());
+            if(assume||exploratory){
                 @SuppressWarnings("unchecked") var originalResult=(Map<String,Object>)original.get("result");
                 @SuppressWarnings("unchecked") var originalTable=(Map<String,Object>)originalResult.get("table");
                 if(!Boolean.TRUE.equals(originalResult.get("multiple_memberships"))
-                        && (Boolean.TRUE.equals(config.assumeIndependent())&&!Boolean.TRUE.equals(originalTable.get("independence_documented"))||Boolean.TRUE.equals(config.exploratorySmallCounts())&&"FRECUENCIAS_INSUFICIENTES".equals(originalTable.get("status")))){
+                        && (assume&&!Boolean.TRUE.equals(originalTable.get("independence_documented"))||exploratory&&"FRECUENCIAS_INSUFICIENTES".equals(originalTable.get("status")))){
                     @SuppressWarnings("unchecked") var observed=(List<List<Number>>)originalTable.get("observed");
                     long[][] counts=observed.stream().map(r->r.stream().mapToLong(Number::longValue).toArray()).toArray(long[][]::new);
-                    var table=bo.edu.umss.mercado.statistics.StatisticalMath.contingency(counts,Boolean.TRUE.equals(config.assumeIndependent())||Boolean.TRUE.equals(originalTable.get("independence_documented")),Boolean.TRUE.equals(originalTable.get("structural_zeros")),((Number)originalTable.get("alpha")).doubleValue(),Boolean.TRUE.equals(config.exploratorySmallCounts()));
-                    table.put("independence_documented",originalTable.get("independence_documented"));if(Boolean.TRUE.equals(config.assumeIndependent())&&!Boolean.TRUE.equals(originalTable.get("independence_documented")))table.put("independence_assumed",true);
+                    var table=bo.edu.umss.mercado.statistics.StatisticalMath.contingency(counts,assume||Boolean.TRUE.equals(originalTable.get("independence_documented")),Boolean.TRUE.equals(originalTable.get("structural_zeros")),((Number)originalTable.get("alpha")).doubleValue(),exploratory);
+                    table.put("independence_documented",originalTable.get("independence_documented"));if(assume&&!Boolean.TRUE.equals(originalTable.get("independence_documented")))table.put("independence_assumed",true);
                     var result=new LinkedHashMap<>(originalResult);result.put("table",table);shown.put("result",result);
                 }
             }

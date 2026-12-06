@@ -67,6 +67,8 @@ function reportLocalCoverage(packet, config) {
   }
   if (config.crossIds.some(id => !source.crossIds.includes(id))) return false;
   for (const c of config.crossSettings || []) {
+    const prepared=source.crossSettings?.find(item=>item.id===c.id);
+    if(config.crossIds.includes(c.id)&&['assumeIndependent','exploratorySmallCounts'].some(key=>(c[key]??null)!==(prepared?.[key]??null)))return false;
     if (config.crossIds.includes(c.id) && (c.representations || []).some(rep => !['table','heat','grouped','stacked'].includes(rep))) return false;
   }
   const key = a => JSON.stringify([a.type, a.questions]);

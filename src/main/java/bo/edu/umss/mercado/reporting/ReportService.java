@@ -43,8 +43,23 @@ public class ReportService {
     public Map<String,Object> consultationTabulation(Map<String,Object> logical,ReportCustomization.Advanced setting){
         var selections=textDictionary.selections(logical);
         var source=MultivariableTabulation.source(textProjection.numericLogical(logical,selections));
-        return setting.personalized()?personalizedTabulation(logical,source,selections,setting):
+        var result=setting.personalized()?personalizedTabulation(logical,source,selections,setting):
                 MultivariableTabulation.calculate(source,setting.questions());
+        return setting.nonzero()!=null||setting.group()!=null?MultivariableTabulation.withMargins(result):result;
+    }
+    @SuppressWarnings("unchecked")
+    public Map<String,Object> consultationQuestion(Map<String,Object> logical,Map<String,Object> result,
+                                                   ReportCustomization.Question question){
+        var selections=textDictionary.selections(logical);
+        var config=new ReportCustomization.Configuration("","Consulta","",true,true,true,"",List.of(question),List.of());
+        var projected=ReportUnivariateCuts.apply(config,Map.of("result",result),logical,selections,crossCuts);
+        var variables=(List<Map<String,Object>>)((Map<?,?>)projected.get("result")).get("variables");
+        return variables.stream().filter(item->question.id().equals(item.get("question_id"))).findFirst()
+                .orElseThrow(()->new IllegalArgumentException("La pregunta no está disponible en este corte."));
+    }
+    public Map<String,Object> consultationScatter(Map<String,Object> logical,ReportCustomization.Advanced setting){
+        var config=new ReportCustomization.Configuration("","Dispersión","",true,true,true,"",List.of(),List.of(),List.of(),List.of(setting));
+        return advancedCharts(config,logical,textDictionary.selections(logical)).getFirst();
     }
     Map<String,Object> consultationOptions(Map<String,Object> logical){
         var selections=textDictionary.selections(logical);

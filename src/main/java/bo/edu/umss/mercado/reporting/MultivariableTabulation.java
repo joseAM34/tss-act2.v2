@@ -5,6 +5,65 @@ import java.util.*;
 
 /** Descriptive membership counts; never treats checkbox mentions as independent observations. */
 public final class MultivariableTabulation {
+    @SuppressWarnings("unchecked")
+    static Map<String,Object> withMargins(Map<String,Object> result){
+        var enriched=new LinkedHashMap<>(result);
+        var layers=(List<Map<String,Object>>)result.get("layers");
+        enriched.put("layers",layers.stream().map(layer->{
+            var matrix=(List<Map<String,Object>>)layer.get("matrix");
+            int columns=matrix.isEmpty()?0:((List<?>)matrix.getFirst().get("counts")).size();
+            long[] columnTotals=new long[columns];
+            var rowTotals=new ArrayList<Long>();
+            for(var row:matrix){
+                var counts=(List<Number>)row.get("counts");
+                long rowTotal=0;
+                for(int column=0;column<columns;column++){
+                    long count=counts.get(column).longValue();
+                    rowTotal+=count;
+                    columnTotals[column]+=count;
+                }
+                rowTotals.add(rowTotal);
+            }
+            var withTotals=new LinkedHashMap<>(layer);
+            withTotals.put("row_totals",rowTotals);
+            withTotals.put("column_totals",Arrays.stream(columnTotals).boxed().toList());
+            withTotals.put("total",Arrays.stream(columnTotals).sum());
+            return withTotals;
+        }).toList());
+        var strata=(List<Map<String,Object>>)result.get("strata");
+        enriched.put("strata",strata.stream().map(stratum->map("origin",stratum.get("origin"),
+                "result",withMargins((Map<String,Object>)stratum.get("result")))).toList());
+        return enriched;
+    }
+    @SuppressWarnings("unchecked")
+    public static List<Map<String,Object>> displayedCells(Map<String,Object> result,boolean nonzero,boolean group){
+        var cells=((List<Map<String,Object>>)result.get("cells")).stream()
+                .filter(cell->!nonzero||((Number)cell.get("frequency")).longValue()!=0).toList();
+        int dimensions=((List<?>)result.get("dimensions")).size();
+        int[][] spans=new int[cells.size()][dimensions];
+        int[] anchors=new int[dimensions];
+        List<?> previous=List.of();
+        for(int row=0;row<cells.size();row++){
+            var codes=(List<?>)cells.get(row).get("codes");
+            boolean samePrefix=group&&row>0;
+            for(int axis=0;axis<dimensions;axis++){
+                samePrefix=samePrefix&&Objects.equals(previous.get(axis),codes.get(axis));
+                if(samePrefix)spans[anchors[axis]][axis]++;
+                else{
+                    anchors[axis]=row;
+                    spans[row][axis]=1;
+                }
+            }
+            previous=codes;
+        }
+        var display=new ArrayList<Map<String,Object>>();
+        for(int row=0;row<cells.size();row++){
+            var cell=new LinkedHashMap<>(cells.get(row));
+            cell.put("spans",Arrays.stream(spans[row]).boxed().toList());
+            display.add(cell);
+        }
+        return display;
+    }
     private MultivariableTabulation() {}
     public static final String PROTOCOL="TABULACION_MULTIVARIABLE_V1";
     public static final String METHOD="Cada envío cuenta una vez por combinación distinta. % envíos usa los envíos con todas las categorías válidas; puede sumar más de 100% con selección múltiple. % menciones usa el total de pertenencias a combinaciones. La media general usa envíos únicos con valor numérico válido, no medias de grupos. No sabe conserva su categoría. Sin inferencia ni chi-cuadrado multivariable.";

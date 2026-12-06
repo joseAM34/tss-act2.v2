@@ -4,6 +4,7 @@ import bo.edu.umss.mercado.data.CanonicalJson;
 import bo.edu.umss.mercado.statistics.*;
 import bo.edu.umss.mercado.survey.*;
 import bo.edu.umss.mercado.reporting.ReportCustomization;
+import bo.edu.umss.mercado.reporting.ReportCrossCuts;
 import bo.edu.umss.mercado.reporting.ResultConsultations;
 import jakarta.servlet.http.*;
 import java.security.Principal;
@@ -63,39 +64,84 @@ public class WorkspaceResultsController {
         return "results-consultation";
     }
     private Map<String,Object> consultationFrame(WorkspaceResultsService.Snapshot frame){
-        return Map.of("id",frame.id(),"slug",frame.slug(),"cutoff",frame.cutoff(),"title",frame.result().get("title"),"questions",consultations.choices(frame));
+        return Map.of("id",frame.id(),"slug",frame.slug(),"cutoff",frame.cutoff(),"title",frame.result().get("title"),
+                "questions",consultations.choices(frame),"allowsIndependence",consultations.allowsIndependence(frame));
+    }
+    @GetMapping("/consulta/aplicabilidad") @ResponseBody
+    Map<String,Object> consultationCompatibility(@PathVariable String slug,@RequestParam String frameId,@RequestParam String row,
+            @RequestParam(defaultValue="false") boolean exploratory,HttpSession session,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        return Map.of("choices",consultations.compatibility(cached(slug,frameId,session),row,exploratory));
     }
     @GetMapping("/consulta/fuentes") @ResponseBody
     Map<String,Object> consultationSources(@PathVariable String slug,@RequestParam String frameId,@RequestParam String question,HttpSession session,HttpServletResponse response){
         response.setHeader("Cache-Control","no-store");
         return Map.of("sources",consultations.sources(cached(slug,frameId,session),question));
     }
+    @PostMapping("/consulta/univariado") @ResponseBody
+    Map<String,Object> questionPreview(@PathVariable String slug,@RequestParam String frameId,
+            @RequestBody ReportCustomization.Question question,HttpSession session,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        var variable=consultations.questionPreview(cached(slug,frameId,session),question);
+        var context=new Context(Locale.forLanguageTag("es"),Map.of("v",variable));
+        return Map.of("variable",variable,"html",templates.process("fragments/consultation-question",Set.of("summary"),context));
+    }
     @GetMapping("/consulta/analisis") @ResponseBody
     Map<String,Object> consultationAnalyses(@PathVariable String slug,@RequestParam String frameId,HttpSession session,HttpServletResponse response){
         response.setHeader("Cache-Control","no-store");
         return Map.of("analyses",consultations.analysisDestinations(cached(slug,frameId,session)),"newAnalysisId",UUID.randomUUID().toString());
     }
-    public record ConsultationRequest(String frameId,ResultConsultations.Query query,String name,String expectedHash,String destination,String newAnalysisId) {}
+    public record ConsultationRequest(String frameId,ResultConsultations.Query query,String name,String expectedHash,String destination,String newAnalysisId,String recipeId,String attachmentId) {}
+    @GetMapping("/consulta/adjuntas") @ResponseBody
+    Map<String,Object> attachedConsultations(@PathVariable String slug,@RequestParam String frameId,@RequestParam String analysisId,
+            HttpSession session,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        return Map.of("queries",consultations.analysisQueries(cached(slug,frameId,session),analysisId));
+    }
+    @PostMapping("/consulta/adjuntas") @ResponseBody
+    Map<String,Object> detachConsultations(@PathVariable String slug,@RequestParam String frameId,@RequestParam String analysisId,
+            @RequestBody List<String> ids,HttpSession session,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        var current=cached(slug,frameId,session);
+        consultations.detach(current,analysisId,ids);
+        return Map.of("queries",consultations.analysisQueries(current,analysisId));
+    }
+    @PostMapping("/consulta/quitar-configuraciones") @ResponseBody
+    Map<String,Object> removeConsultationRecipes(@RequestBody List<String> ids,Principal actor,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        consultations.remove(ids,actor.getName());
+        return Map.of("saved",consultations.list(actor.getName()));
+    }
     @PostMapping("/consulta/{action:preview|save|adjuntar}") @ResponseBody
     Map<String,Object> consultationAction(@PathVariable String slug,@PathVariable String action,@RequestBody ConsultationRequest request,
             HttpSession session,Principal actor,HttpServletResponse response){
         response.setHeader("Cache-Control","no-store");
         var frame=cached(slug,request.frameId(),session);
         if(action.equals("save")){
-            consultations.save(frame,request.query(),request.name(),actor.getName());
+            consultations.save(frame,request.query(),request.name(),actor.getName(),request.recipeId());
             return Map.of("saved",consultations.list(actor.getName()));
         }
         var result=consultations.preview(frame,request.query());
-        String hash=CanonicalJson.hash(result);
-        if(action.equals("preview"))return Map.of("result",result,"hash",hash);
+        var cross="cross".equals(request.query().type())?consultations.crossPresentation(frame,request.query(),result):null;
+        String hash=CanonicalJson.hash(cross==null?result:cross.get("result"));
+        if(action.equals("preview")){
+            if(cross==null)return Map.of("result",result,"hash",hash);
+            var context=new Context(Locale.forLanguageTag("es"),Map.of("c",cross,"index",0,"charts",true));
+            return Map.of("result",cross.get("result"),"hash",hash,
+                    "html",templates.process("fragments/report-results",Set.of("cross"),context));
+        }
         if(!hash.equals(request.expectedHash()))
             throw new ResponseStatusException(HttpStatus.CONFLICT,"La consulta cambi?. Revisa la vista previa antes de adjuntarla.");
         String destination=request.destination();
         if(destination==null||destination.isBlank())throw new IllegalArgumentException("Elige un an?lisis existente o crea uno nuevo.");
         boolean create="new".equals(destination);
         String analysisId=create?consultations.attachToNewAnalysis(frame,request.newAnalysisId(),request.query(),actor.getName()):destination;
-        if(!create)consultations.attach(frame,analysisId,request.query(),actor.getName());
-        String section="cross".equals(request.query().type())?"cruces":"tabulaciones";
+        if(!create)consultations.attach(frame,analysisId,request.query(),actor.getName(),request.attachmentId());
+        String section=switch(request.query().type()){
+            case "cross" -> "cruces";
+            case "scatter" -> "dispersion";
+            default -> "tabulaciones";
+        };
         return Map.of("url","/admin/reportes/nuevo?analysisId="+analysisId+"#"+section);
     }
     @GetMapping("/consulta/compatibles") @ResponseBody
@@ -157,7 +203,8 @@ public class WorkspaceResultsController {
         response.setHeader("Cache-Control","no-store");var f=frame(slug,version,versionId,allVersions,from,until,cutId,refresh,actor.getName(),session);
         var result=DescriptiveProfile.enrich(f.result(),f.logical());
         var context=new Context(Locale.forLanguageTag("es"),Map.of("result",result));
-        return Map.of("frameId",f.id(),"cutoff",f.cutoff(),"result",result,"html",templates.process("fragments/workspace-result-questions",Set.of("questions"),context));
+        return Map.of("frameId",f.id(),"cutoff",f.cutoff(),"result",result,"cutQuestions",consultations.cutQuestions(f),
+                "html",templates.process("fragments/workspace-result-questions",Set.of("questions"),context));
     }
     @GetMapping("/respuestas-pregunta") @ResponseBody
     Map<String,Object> questionAnswers(@PathVariable String slug,@RequestParam String frameId,@RequestParam String questionId,@RequestParam(required=false) String keywordRules,@RequestParam(defaultValue="false") boolean sensitiveAcknowledged,Principal actor,HttpSession session,HttpServletResponse response){response.setHeader("Cache-Control","no-store");var frame=cached(slug,frameId,session);var data=new LinkedHashMap<>(keywordRules==null?results.questionAnswers(frame,questionId,actor.getName(),sensitiveAcknowledged):results.questionAnswers(frame,questionId,actor.getName(),keywordRules,sensitiveAcknowledged));var numeric=(Map<?,?>)data.get("numericVariable");if(!numeric.isEmpty())data.put("numericHtml",templates.process("fragments/univariate",Set.of("summary"),new Context(Locale.forLanguageTag("es"),Map.of("v",numeric))));return data;}
@@ -225,7 +272,20 @@ public class WorkspaceResultsController {
         if(representations.length()>131072)throw new IllegalArgumentException("Demasiadas representaciones.");Map<?,?> prefs;try{prefs=CanonicalJson.read(representations,Map.class);}catch(RuntimeException ex){throw new IllegalArgumentException("Representaciones no válidas.");}if(prefs==null)throw new IllegalArgumentException("Representaciones no válidas.");
         var presentationResult=DescriptiveProfile.enrich(results.presentation(f,actor.getName()),f.logical());
         var defaults=ReportCustomization.defaults(Map.of("id",f.id(),"result",presentationResult),List.of());
-        var questions=defaults.questions().stream().map(q->{Object raw=prefs.get(q.id());List<String> styles=raw==null?List.of("table","columns"):raw instanceof List<?> values&&values.stream().allMatch(String.class::isInstance)?(List<String>)values:null;if(styles==null)throw new IllegalArgumentException("Representaciones no válidas.");return new ReportCustomization.Question(q.id(),!styles.isEmpty(),q.title(),q.comment(),styles);}).toList();
+        var questions=defaults.questions().stream().map(q->{
+            Object raw=prefs.get(q.id());
+            Map<?,?> settings=raw instanceof Map<?,?> map?map:Map.of();
+            Object requestedStyles=raw instanceof Map<?,?>?settings.get("representations"):raw;
+            List<String> styles=requestedStyles==null?List.of("table","columns"):
+                    requestedStyles instanceof List<?> values&&values.stream().allMatch(String.class::isInstance)?(List<String>)values:null;
+            if(styles==null)throw new IllegalArgumentException("Representaciones no válidas.");
+            String title=Objects.toString(settings.get("title"),"").strip();
+            String comment=Objects.toString(settings.get("comment"),"");
+            var cut=settings.get("cut")==null?null:CanonicalJson.read(CanonicalJson.json(settings.get("cut")),ReportCrossCuts.Cut.class);
+            var question=new ReportCustomization.Question(q.id(),!styles.isEmpty(),title.isEmpty()?q.title():title,comment,styles,false,cut);
+            if(cut!=null&&question.included())consultations.questionPreview(f,question);
+            return question;
+        }).toList();
         var candidate=new ReportCustomization.Configuration(f.id(),defaults.title(),"",true,true,true,"",questions,List.of());ReportCustomization.validate(candidate,Map.of("id",f.id(),"result",presentationResult));
         String analysisId=results.materialize(f,actor.getName());var config=new ReportCustomization.Configuration(analysisId,candidate.title(),candidate.introduction(),candidate.context(),candidate.tables(),candidate.charts(),candidate.comment(),candidate.questions(),candidate.crossIds());
         synchronized(session){var previous=session.getAttribute("workspaceReportPreferences");var saved=previous instanceof Map<?,?>?new LinkedHashMap<>((Map<String,ReportCustomization.Configuration>)previous):new LinkedHashMap<String,ReportCustomization.Configuration>();saved.put(analysisId,config);while(saved.size()>12)saved.remove(saved.keySet().iterator().next());session.setAttribute("workspaceReportPreferences",saved);}

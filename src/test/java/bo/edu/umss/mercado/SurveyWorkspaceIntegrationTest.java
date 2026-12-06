@@ -88,10 +88,18 @@ class SurveyWorkspaceIntegrationTest {
         assertThat(spaces.counts(spaces.open(slug,"v2")).unverified()).isEqualTo(1);
     }
     @Test void rendersEverySectionAndDraftState() throws Exception {
-        for(String section:List.of("resumen","versiones","respuestas","resultados","importar","reportes")) {
+        for(String section:List.of("resumen","versiones","respuestas","resultados","importar","reportes","analisis-automatico")) {
             var result=mvc.perform(get("/admin/espacio/"+slug+"/"+section).param("version","v2"))
                     .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
                     .andExpect(content().string(containsString("id=\"workspace-version\""))).andReturn();
+            if(section.equals("resumen")){
+                assertThat(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                        .contains("Completitud por pregunta","<meter","1/1");
+            }
+            if(section.equals("analisis-automatico")){
+                assertThat(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                        .contains("Análisis automático","Distribución de respuestas","Base: 1 envío con respuesta","data-automatic-print");
+            }
             if(Boolean.getBoolean("workspace.capture")) {
                 Path dir=Path.of(".codex-tmp/workspace-browser");Files.createDirectories(dir);Files.writeString(dir.resolve(section+".html"),result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
             }

@@ -14,14 +14,76 @@ if(typeof document!=='undefined')(()=>{
   const report=root.querySelector('[data-results-report]'),save=root.querySelector('[data-results-save]'),exportForm=root.querySelector('[data-results-export]');
   const coordinator=createResultsCoordinator(),charts=new Map(),prefs=new Map();let controller,frameId='',busy=false,sessionLost=false;
   const consultationButtons=root.querySelectorAll('[data-results-consultation]');
-  for(const button of consultationButtons)button.addEventListener('click',()=>{
-    if(frameId)location.assign('/admin/espacio/'+encodeURIComponent(root.dataset.resultsRoot)+'/resultados/consulta?'+new URLSearchParams({frameId,type:button.dataset.resultsConsultation}));
-  });
+  const consultationPanel=root.querySelector('[data-results-consultation-panel]');
+  const univariatePanel=root.querySelector('[data-results-univariate]');
+  const consultations=new Map();
+  let activeView='univariate',viewRequest=0;
+  async function showView(type){
+    const token=++viewRequest;
+    activeView=type;
+    for(const button of consultationButtons)button.setAttribute('aria-pressed',String(button.dataset.resultsConsultation===type));
+    univariatePanel.hidden=type!=='univariate';
+    consultationPanel.hidden=type==='univariate';
+    if(consultations.has(type)){
+      const view=consultations.get(type);
+      consultationPanel.replaceChildren(view.element);
+      view.resize();
+      return;
+    }
+    if(type==='univariate'){
+      charts.forEach(chart=>chart.resize());
+      return;
+    }
+    consultationPanel.textContent='Cargando vista…';
+    const url='/admin/espacio/'+encodeURIComponent(root.dataset.resultsRoot)+'/resultados/consulta?'+new URLSearchParams({frameId,type});
+    try{
+      const response=await fetch(url,{cache:'no-store'});
+      if(!response.ok||response.redirected)throw Error();
+      const page=new DOMParser().parseFromString(await response.text(),'text/html');
+      if(token!==viewRequest)return;
+      const source=page.querySelector('[data-consultation]');
+      if(!source)throw Error();
+      const element=document.createElement('section');
+      element.dataset.consultation='';
+      source.querySelectorAll('script, link, .back-link').forEach(node=>node.remove());
+      element.append(...source.childNodes);
+      consultationPanel.replaceChildren(element);
+      const controls=mountResultsConsultation(element);
+      consultations.set(type,{element,...controls});
+    }catch{
+      if(token===viewRequest)consultationPanel.textContent='No se pudo cargar esta vista. Pulsa la pestaña para reintentar.';
+    }
+  }
+  for(const button of consultationButtons)button.addEventListener('click',()=>void showView(button.dataset.resultsConsultation));
   const scope='workspace-results:'+JSON.stringify([root.dataset.resultsRoot,root.dataset.resultsVersion,root.dataset.resultsVersions,root.dataset.resultsFrom,root.dataset.resultsUntil,root.dataset.resultsCut,root.dataset.resultsAllVersions]);
+  const questionSettings=new Map();
+  const pendingQuestionCuts=new Set();
+  const questionEndpoint=(action,params)=>'/admin/espacio/'+encodeURIComponent(root.dataset.resultsRoot)+'/resultados/consulta/'+action+'?'+new URLSearchParams(params);
+  const cutSources=async question=>{
+    const response=await fetchResults(questionEndpoint('fuentes',{frameId,question}));
+    const data=await json(response);
+    if(!response.ok)throw Error(data.message);
+    return data.sources;
+  };
+  const univariateDialog=univariatePanel.querySelector('#cross-cut-dialog');
+  univariateDialog.id='univariate-cut-dialog';
+  univariateDialog.querySelector('#cross-cut-title').id='univariate-cut-title';
+  univariateDialog.setAttribute('aria-labelledby','univariate-cut-title');
+  const univariateEditor=window.createReportCrossCutEditor(univariateDialog,cutSources,()=>{});
   try{Object.entries(JSON.parse(sessionStorage.getItem(scope)||'{}')).forEach(([key,values])=>{if(Array.isArray(values))prefs.set(key,new Set(values));});}catch{}
-  const serialize=()=>JSON.stringify(Object.fromEntries([...prefs].map(([id,values])=>[id,[...values]])));
-  const persist=()=>{try{sessionStorage.setItem(scope,serialize());}catch{};report.elements.representations.value=serialize();};
-  const buttons=()=>{report.querySelector('button').disabled=busy||sessionLost||!frameId||![...prefs.values()].some(values=>values.size>0);if(save)save.querySelector('button').disabled=busy||sessionLost||!frameId;exportForm?.querySelectorAll('[data-response-export]').forEach(button=>button.disabled=busy||sessionLost||!frameId);};
+  const styles=()=>Object.fromEntries([...prefs].map(([id,values])=>[id,[...values]]));
+  const persist=()=>{
+    const representations=styles();
+    try{sessionStorage.setItem(scope,JSON.stringify(representations));}catch{}
+    for(const [id,{title,comment,cut,cutRepresentations,included}] of questionSettings)if(representations[id]){
+      const selected=representations[id];
+      representations[id]={title,comment,cut,representations:included===false?[]:cut&&selected.length?cutRepresentations||selected:selected};
+    }
+    report.elements.representations.value=JSON.stringify(representations);
+  };
+  const buttons=()=>{report.querySelector('button').disabled=busy||sessionLost||!frameId||pendingQuestionCuts.size>0||
+    ![...prefs].some(([id,values])=>values.size>0&&questionSettings.get(id)?.included!==false);
+    if(save)save.querySelector('button').disabled=busy||sessionLost||!frameId;exportForm?.querySelectorAll('[data-response-export]').forEach(button=>button.disabled=busy||sessionLost||!frameId);};
   const sessionNotice=root.querySelector('[data-results-session-notice]'),sessionMessage=root.querySelector('[data-results-session-message]');
   const session=window.ReportSession.createReportSession({owner:root.dataset.resultsOwner,endpoint:root.dataset.sessionUrl,fetcher:(...args)=>fetch(...args),
     updateToken:token=>root.querySelectorAll('input[name="_csrf"]').forEach(input=>input.value=token),
@@ -47,7 +109,7 @@ if(typeof document!=='undefined')(()=>{
     try{element.replaceChildren();const chart=echarts.init(element);chart.setOption(ReportChartOptions.variable(variable,style));charts.set(element,chart);}catch{element.textContent='No se pudo dibujar esta gráfica. Consulta su tabla.';}
   }
   const observer=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(entries=>entries.filter(entry=>entry.isIntersecting).forEach(entry=>{drawChart(entry.target);observer.unobserve(entry.target);}),{rootMargin:'300px'});
-  function drawQuestion(section,v){
+  function drawQuestion(section,v,cuttable){
     const answerButton=section.querySelector('[data-question-answers]'),answerPanel=section.querySelector('[data-question-answers-panel]');
     answerButton.addEventListener('click',()=>{const url=new URL('/admin/espacio/'+encodeURIComponent(root.dataset.resultsRoot)+'/resultados/pregunta',location.origin);url.searchParams.set('frameId',frameId);url.searchParams.set('questionId',v.question_id);location.assign(url);});
     const container=section.querySelector('.result-representations'),figures=section.querySelector('[data-result-charts]'),available=resultRepresentations(v);
@@ -61,7 +123,7 @@ if(typeof document!=='undefined')(()=>{
         const spinner=document.createElement('span');spinner.className='results-spinner';spinner.setAttribute('aria-hidden','true');element.append(spinner,document.createTextNode(' Preparando gráfica…'));wrapper.append(title,element);
         if(['line','area'].includes(style)&&v.advanced?.time){const scroll=document.createElement('div'),table=document.createElement('table'),caption=document.createElement('caption'),head=document.createElement('thead'),row=document.createElement('tr'),body=document.createElement('tbody');scroll.className='table-scroll';caption.textContent='Envíos con valor por mes de recepción · America/La_Paz';for(const label of ['Mes','Envíos con valor']){const cell=document.createElement('th');cell.scope='col';cell.textContent=label;row.append(cell);}head.append(row);v.advanced.time.months.forEach((month,i)=>{const tr=document.createElement('tr'),th=document.createElement('th'),td=document.createElement('td');th.scope='row';th.textContent=month;td.textContent=String(v.advanced.time.counts[i]);tr.append(th,td);body.append(tr);});table.append(caption,head,body);scroll.append(table);const method=document.createElement('p');method.textContent=v.advanced.time.method;wrapper.append(scroll,method);}
         figures.append(wrapper);if(observer)observer.observe(element);else drawChart(element);
-      }persist();buttons();
+      }persist();buttons();section._refreshCut?.();
     };
     const originalVariable=JSON.parse(JSON.stringify(v));
     const extracted=['text','textarea'].includes(v.original_type);
@@ -83,6 +145,100 @@ if(typeof document!=='undefined')(()=>{
     for(const [key,label,enabled] of available){const button=document.createElement('button');button.type='button';button.dataset.representation=key;button.textContent=label;button.disabled=!enabled;button.hidden=['histogram','polygon','ogive','box'].includes(key)&&!enabled;button.title=enabled?'Activar o quitar '+label:'Esta representación requiere otro tipo de dato o más valores.';button.addEventListener('click',()=>{if(selected.has(key))selected.delete(key);else selected.add(key);render();});if(derivedControls&&['histogram','polygon','ogive','box'].includes(key))derivedControls.append(button);else container.append(button);}render();
     if(['text','textarea','email','tel'].includes(v.original_type))textRepresentations(section,v,answerPanel,container);
     if(derivedControls)container.append(derivedControls);
+    addQuestionSettings(section,v,selected,cuttable);
+  }
+  function addQuestionSettings(section,variable,selected,cuttable){
+    const id=variable.question_id;
+    const make=(tag,text)=>{const element=document.createElement(tag);if(text)element.textContent=text;return element;};
+    const settings=questionSettings.get(id)||{title:'',comment:'',cut:null};
+    const heading=section.querySelector('h3');
+    const panel=make('details');panel.append(make('summary','Título, comentario y corte'));
+    const title=make('input'),comment=make('textarea'),commentView=make('p');
+    title.maxLength=200;comment.maxLength=1000;title.value=settings.title;comment.value=settings.comment;
+    function edit(label,input,key){
+      const field=make('label',label);field.append(input);panel.append(field);
+      input.addEventListener('input',()=>{settings[key]=input.value;questionSettings.set(id,settings);syncText();persist();});
+    }
+    function syncText(){
+      heading.textContent=settings.title.trim()||variable.label;
+      commentView.textContent=settings.comment;commentView.hidden=!settings.comment;
+    }
+    edit('Título para el reporte',title,'title');
+    edit('Comentario',comment,'comment');
+    const inclusionLabel=make('label','Incluir en el reporte'),inclusion=make('input');
+    inclusion.type='checkbox';inclusion.checked=settings.included!==false;
+    inclusionLabel.prepend(inclusion);panel.append(inclusionLabel);
+    inclusion.addEventListener('change',()=>{settings.included=inclusion.checked;questionSettings.set(id,settings);persist();buttons();});
+    section.querySelector('.result-question-heading').after(panel,commentView);
+    syncText();
+    if(!cuttable)return;
+    const figures=section.querySelector('.result-figures');
+    const original=[...figures.children];
+    const showOriginal=visible=>{
+      for(const element of original){
+        if(element.matches('[data-result-table]'))element.hidden=!visible||!selected.has('table');
+        if(element.matches('[data-result-charts]'))element.hidden=!visible;
+      }
+    };
+    const preview=make('div'),message=make('p'),controls=make('div');
+    message.setAttribute('role','status');
+    figures.append(preview);panel.before(controls);controls.append(message);
+    let generation=0,dispose,pendingCut;
+    const editCut=make('button','Realizar cortes');
+    editCut.type='button';editCut.className='button button-outline';
+    controls.prepend(editCut);
+    const quick=window.createReportQuickCut({getCut:()=>pendingCut??settings.cut,load:()=>cutSources(id),apply});
+    controls.prepend(quick.panel);
+    editCut.addEventListener('click',()=>univariateEditor({id,label:variable.label},settings.cut,{apply:(_,cut)=>apply(cut)}));
+    async function apply(cut){
+      const token=++generation,expectedFrame=frameId;
+      dispose?.();preview.replaceChildren();
+      if(!cut){
+        pendingCut=null;pendingQuestionCuts.delete(section);buttons();
+        settings.cut=null;questionSettings.set(id,settings);persist();showOriginal(true);message.textContent='';quick.render();return;
+      }
+      pendingCut=cut;quick.render();pendingQuestionCuts.add(section);buttons();
+      message.textContent='Calculando corte…';
+      try{
+        const options=await cutSources(id);
+        const numeric=options.find(source=>source.id===cut.source)?.numeric;
+        const numerical=new Set(['histogram','polygon','ogive','box']);
+        const representations=[...selected].filter(style=>!numerical.has(style)||numeric);
+        if(numeric&&!representations.some(style=>numerical.has(style)))representations.push('histogram');
+        const csrf=report.elements.namedItem('_csrf');
+        const response=await fetchResults(questionEndpoint('univariado',{frameId:expectedFrame}),{method:'POST',
+          headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf.value},
+          body:JSON.stringify({id,included:true,title:variable.label,comment:'',representations,cut})});
+        const data=await json(response);
+        if(token!==generation||expectedFrame!==frameId||!section.isConnected)return;
+        if(!response.ok)throw Error(data.message);
+        settings.cut=cut;questionSettings.set(id,settings);quick.render();
+        showOriginal(false);preview.innerHTML=data.html;
+        preview.firstElementChild.hidden=!selected.has('table');
+        const view=resultRepresentations(data.variable);
+        settings.cutRepresentations=view.filter(([style,,enabled])=>enabled&&selected.has(style)).map(([style])=>style);
+        if(!settings.cutRepresentations.length){settings.cutRepresentations=['table'];preview.firstElementChild.hidden=false;}
+        persist();
+        for(const [style,label,enabled] of view){
+          if(!enabled||style==='table'||!selected.has(style))continue;
+          const chart=make('div');chart.className='general-chart';
+          chart.dataset.reportVariable='0';chart.dataset.representation=style;
+          chart.setAttribute('role','img');chart.setAttribute('aria-label',label+' · '+variable.label);
+          preview.append(chart);
+        }
+        dispose=window.ReportCharts(preview,{analysis:{result:{variables:[data.variable]}}});
+        message.textContent='Corte aplicado a esta pregunta.';
+      }catch(error){
+        if(token!==generation||expectedFrame!==frameId)return;
+        settings.cut=null;persist();
+        showOriginal(true);message.textContent=error.message;
+      }finally{
+        if(token===generation){pendingCut=null;quick.render();pendingQuestionCuts.delete(section);buttons();}
+      }
+    }
+    section._disposeCut=()=>{generation++;pendingQuestionCuts.delete(section);dispose?.();};
+    section._refreshCut=()=>{if(settings.cut){showOriginal(false);void apply(settings.cut);}};
+    if(settings.cut)void apply(settings.cut);
   }
   function textRepresentations(section,v,panel,container){
     let data,pending,consent=false,generation=0;const active=new Map(),nodes=new Map();const expectedFrame=frameId;
@@ -124,10 +280,20 @@ if(typeof document!=='undefined')(()=>{
     url.searchParams.set('from',root.dataset.resultsFrom||'');url.searchParams.set('until',root.dataset.resultsUntil||'');url.searchParams.set('cutId',root.dataset.resultsCut||'');
     try{
       const response=await fetchResults(url,{signal:request.signal,headers:{Accept:'application/json'}});const payload=await json(response);if(!response.ok)throw Error(payload.message||'No se pudieron cargar los datos.');if(!coordinator.current(token))return;
-      dispose();content.innerHTML=payload.html;frameId=payload.frameId;sessionLost=false;report.elements.frameId.value=frameId;if(save)save.elements.frameId.value=frameId;if(exportForm)exportForm.elements.frameId.value=frameId;
+      dispose();content.querySelectorAll('[data-result-question]').forEach(section=>section._disposeCut?.());
+      content.innerHTML=payload.html;frameId=payload.frameId;sessionLost=false;report.elements.frameId.value=frameId;if(save)save.elements.frameId.value=frameId;if(exportForm)exportForm.elements.frameId.value=frameId;
+      if([...consultations.values()].some(view=>view.frameId!==frameId)||activeView!=='univariate'){
+        for(const view of consultations.values())view.dispose();
+        consultations.clear();consultationPanel.replaceChildren();
+        void showView(activeView);
+      }
       consultationButtons.forEach(button=>{button.disabled=false;});
       const ids=new Set(payload.result.variables.map(v=>v.question_id));for(const id of prefs.keys())if(!ids.has(id))prefs.delete(id);
-      content.querySelectorAll('[data-result-question]').forEach(section=>drawQuestion(section,payload.result.variables[Number(section.dataset.variableIndex)]));
+      const cuttable=new Set(payload.cutQuestions);
+      content.querySelectorAll('[data-result-question]').forEach(section=>{
+        const variable=payload.result.variables[Number(section.dataset.variableIndex)];
+        drawQuestion(section,variable,cuttable.has(variable.question_id));
+      });
       const target=new URLSearchParams(location.hash.slice(1)).get('question');
       if(target){const index=payload.result.variables.findIndex(v=>v.question_id===target);const section=content.querySelector('[data-variable-index="'+index+'"]');section?.scrollIntoView({block:'start'});}
       status.textContent='Datos cargados al '+new Date(payload.cutoff).toLocaleString('es-BO',{timeZone:'America/La_Paz'})+' · Hora de Bolivia. Se conservan hasta pulsar Actualizar todos.';

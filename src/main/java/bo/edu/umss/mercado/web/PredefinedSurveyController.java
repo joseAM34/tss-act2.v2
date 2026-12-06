@@ -16,9 +16,10 @@ public class PredefinedSurveyController {
     @GetMapping
     String index(Model model,HttpServletResponse response){response.setHeader("Cache-Control","no-store");model.addAttribute("templates",service.templates());return "survey-predefined";}
     @PostMapping
-    String install(@RequestParam(defaultValue="") List<String> keys,Principal actor,Model model,HttpServletResponse response){
+    String install(@RequestParam(defaultValue="") List<String> keys,@RequestParam(defaultValue="false") boolean forCollection,
+                   Principal actor,Model model,HttpServletResponse response){
         response.setHeader("Cache-Control","no-store");
-        try{model.addAttribute("installed",service.install(keys,actor.getName()));return index(model,response);}
+        try{model.addAttribute("installed",service.install(keys,forCollection,actor.getName()));return index(model,response);}
         catch(IllegalArgumentException ex){response.setStatus(400);model.addAttribute("error",ex.getMessage());return index(model,response);}
     }
 }

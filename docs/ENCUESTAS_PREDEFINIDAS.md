@@ -64,3 +64,6 @@ El ajuste de categorías y reutilización pasa 61 pruebas focalizadas de importa
 La receta actualizada con Docentes pasa 42 pruebas focalizadas de plantillas, establecimiento y lectura/importación. Incluyen regenerar desde una receta anterior publicada, importar ambos cargos sin adaptación posterior, conservar su publicación y archivo y reutilizar la instalación sin duplicarla. Evidencia: `.codex-tmp/preset-docentes-tests.log`.
 
 Evidencia local excluida de Git: `.codex-tmp/preset-final-full.log`, `.codex-tmp/preset-postgres.log` y `.codex-tmp/predefined-browser/`. No se cargaron respuestas reales, no se aplicaron migraciones remotas ni se hizo commit, push o despliegue.
+## Obligatoriedad para recolección
+
+La opción de preparación para recolección marca obligatorias las primeras cinco preguntas de cada plantilla. En titulados, el nivel y la institución de formación complementaria se exigen cuando se declara que se realizó formación complementaria. El borrador permite editar estos requisitos por pregunta. Al publicar desde el panel se exige al menos una pregunta marcada como obligatoria. El formulario público también exige al menos una respuesta válida.

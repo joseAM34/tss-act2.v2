@@ -8,6 +8,11 @@
   <p class="page-intro">Organiza las secciones y preguntas. Guardar aquí no cambia las versiones publicadas.</p>
   <div class="draft-actions"><a class="button button-outline" th:href="@{/admin/encuestas/{id}/vista-previa(id=${draft.id})}">Vista previa</a><a class="button button-primary" th:href="@{/admin/encuestas/{id}/publicar(id=${draft.id})}">Revisar publicación</a></div>
   <p class="field-hint" th:text="${'Revisión guardada: ' + draft.revision}"></p>
+  <form th:if="${T(bo.edu.umss.mercado.survey.OfficialSurveyTemplates).hasCollectionDefaults(draft.sourceSlug)}"
+        th:action="@{/admin/encuestas/{id}/obligatoriedad-predefinida(id=${draft.id})}" method="post">
+    <input type="hidden" name="revision" th:value="${draft.revision}">
+    <button class="button button-outline" type="submit">Marcar las primeras cinco preguntas de la plantilla</button>
+  </form>
   <div class="alert alert-error" role="alert" th:if="${error != null}" th:text="${error}"></div>
   <section class="review-card"><h2>Título e instrucciones</h2>
     <form class="data-form" th:action="@{/admin/encuestas/{id}/titulo(id=${draft.id})}" method="post"><input type="hidden" name="revision" th:value="${draft.revision}">

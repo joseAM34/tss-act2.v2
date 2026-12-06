@@ -102,7 +102,14 @@ public class DraftSurveyController {
         fields.put("questionId", "p_" + UUID.randomUUID().toString().replace("-", ""));
         fields.put("sectionId", d.sections().isEmpty() ? "" : d.sections().getFirst().id());
         fields.put("type", "text"); fields.put("minSelections", "0"); fields.put("maxSelections", "1");
+        fields.put("required",String.valueOf(d.items().isEmpty()));
         return questionForm(d, fields, true, model);
+    }
+
+    @PostMapping("/{id}/obligatoriedad-predefinida")
+    String collectionDefaults(@PathVariable String id,@RequestParam long revision,Principal actor){
+        drafts.applyCollectionDefaults(id,revision,actor.getName());
+        return redirect(id);
     }
 
     @GetMapping("/{id}/preguntas/{questionId}")

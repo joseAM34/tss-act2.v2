@@ -7,7 +7,12 @@ window.createReportTabulationEditor=({config,engine,source,results,changed,prepa
   function updateCombinationView(){
     MultivariableTabulation.updateCombinationView($('tabulation-preview'),{nonzero:!!nonzero?.checked,group:!!group?.checked});
   }
-  for(const input of [nonzero,group])input?.addEventListener('change',updateCombinationView);
+  for(const input of [nonzero,group])input?.addEventListener('change',()=>{
+    updateCombinationView();
+    if(viewing&&!building){
+      viewing.nonzero=nonzero.checked;viewing.group=group.checked;changed();
+    }
+  });
   const showViewOptions=visible=>{
     for(const option of [nonzeroOption,groupOption])if(option)option.hidden=!visible;
     if(viewOptions)viewOptions.hidden=!visible;
@@ -213,7 +218,8 @@ window.createReportTabulationEditor=({config,engine,source,results,changed,prepa
   function selection(){
     const ids=selected();
     const title=$('tabulation-title').value.trim()||ids.map(id=>field(id)?.label||questions().find(q=>q.id===id)?.label||id).join(' × ').slice(0,200);
-    return {type:'tabulation',questions:ids,title,comment:$('tabulation-comment').value,included:config.advanced[editing]?.included??true,...customization()};
+    return {type:'tabulation',questions:ids,title,comment:$('tabulation-comment').value,
+      included:config.advanced[editing]?.included??true,nonzero:nonzero.checked,group:group.checked,...customization()};
   }
   async function ensure(){
     const settings=config.advanced.filter(a=>a.type==='tabulation'&&!personalized(a));
@@ -228,8 +234,10 @@ window.createReportTabulationEditor=({config,engine,source,results,changed,prepa
       const result=calculated||(!personalized(a)&&results.get(key(a)))||await calculate(a);
       if(serial!==previewSerial||!visible)return;
       const chart={...result,id:key(a),title:a.title,comment:a.comment},holder=$('tabulation-preview');
-      dispose?.();holder.innerHTML=MultivariableTabulation.html(chart,0,document,false);
+      dispose?.();holder.innerHTML=MultivariableTabulation.html(chart,0,document);
       showViewOptions(true);
+      if(a.nonzero!=null)nonzero.checked=a.nonzero;
+      if(a.group!=null)group.checked=a.group;
       updateCombinationView();
       const saved=config.advanced.find(item=>item.type==='tabulation'&&signature(item)===signature(a)&&item.title===a.title&&item.comment===a.comment);
       $('tabulation-hint').textContent=saved?(saved.included?'Tabulación incluida en el borrador. Registrar el reporte requiere servidor.':'Esta tabulación está excluida del reporte.'):'Vista previa de cambios pendientes. Pulsa «Añadir o actualizar tabulación» para guardar los cambios.';

@@ -104,6 +104,19 @@ class OfficialSurveyTemplatesTest {
         assertThat(independent.questions()).hasSize(49);
     }
 
+    @Test
+    void publicCollectionRequiresAnAnswerEvenWhenTheSourceQuestionsAreOptional(){
+        var source=templates.get("empleadores-oficial");
+        var survey=new SurveyDefinition(source.key(),source.title(),source.description(),source.version(),source.questions());
+        var fields=new org.springframework.util.LinkedMultiValueMap<String,String>();
+        fields.set("consent","SI");
+        var validator=new SurveyValidator();
+        assertThat(validator.validatePublic(survey,fields).errors()).containsKey("_form");
+        assertThat(validator.validate(survey,fields).valid()).isTrue();
+        fields.set("nombre_organizacion","Organización de prueba");
+        assertThat(validator.validatePublic(survey,fields).valid()).isTrue();
+    }
+
     private static Question question(OfficialSurveyTemplates.Template template, String id) {
         return template.questions().stream().filter(question -> question.id().equals(id)).findFirst().orElseThrow();
     }

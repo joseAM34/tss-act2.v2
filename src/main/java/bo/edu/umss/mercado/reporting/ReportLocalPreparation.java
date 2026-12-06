@@ -35,7 +35,9 @@ public final class ReportLocalPreparation {
         var crosses = c.crossIds().stream().map(id -> {
             var old = settings.stream().filter(s -> s.id().equals(id)).findFirst();
             return new ReportCustomization.Cross(id, old.map(ReportCustomization.Cross::title).orElse("Comparación"),
-                    old.map(ReportCustomization.Cross::comment).orElse(""), List.of("table", "heat", "grouped", "stacked"));
+                    old.map(ReportCustomization.Cross::comment).orElse(""), List.of("table", "heat", "grouped", "stacked"),
+                    old.map(ReportCustomization.Cross::assumeIndependent).orElse(null),
+                    old.map(ReportCustomization.Cross::exploratorySmallCounts).orElse(null));
         }).toList();
         return new ReportCustomization.Configuration(c.analysisId(), c.title(), c.introduction(), true, true, true,
                 c.comment(), questions, c.crossIds(), crosses, c.advanced(), c.assumeIndependent(), c.exploratorySmallCounts());

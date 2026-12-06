@@ -2,9 +2,12 @@ package bo.edu.umss.mercado.web;
 
 import bo.edu.umss.mercado.survey.*;
 import bo.edu.umss.mercado.response.SurveyResponseRepository;
+import bo.edu.umss.mercado.statistics.WorkspaceAutomaticAnalysis;
+import bo.edu.umss.mercado.statistics.GenericCrossService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.security.Principal;
 import java.util.List;
+import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -20,10 +23,12 @@ public class SurveyWorkspaceController {
     private final SurveyPublicationService publications;
     private final bo.edu.umss.mercado.statistics.LiveResultsService live;
     private final bo.edu.umss.mercado.statistics.WorkspaceResultsService results;
-    public SurveyWorkspaceController(SurveyWorkspaceService workspaces, SurveyResponseRepository responses, DraftSurveyService drafts, SurveyPublicationService publications,bo.edu.umss.mercado.statistics.LiveResultsService live,bo.edu.umss.mercado.statistics.WorkspaceResultsService results) {
+    private final GenericCrossService crosses;
+    public SurveyWorkspaceController(SurveyWorkspaceService workspaces, SurveyResponseRepository responses, DraftSurveyService drafts, SurveyPublicationService publications,bo.edu.umss.mercado.statistics.LiveResultsService live,bo.edu.umss.mercado.statistics.WorkspaceResultsService results,GenericCrossService crosses) {
         this.workspaces=workspaces;this.responses=responses;this.drafts=drafts;this.publications=publications;
         this.live=live;
         this.results=results;
+        this.crosses=crosses;
     }
     @GetMapping
     String list(@RequestParam(defaultValue="false") boolean archivadas,Model model,HttpServletResponse response) {
@@ -40,11 +45,23 @@ public class SurveyWorkspaceController {
                      @RequestParam(defaultValue="NO_DECLARADO") String origin,@RequestParam(defaultValue="") String from,@RequestParam(defaultValue="") String until,
                      @RequestParam(defaultValue="") String row,@RequestParam(defaultValue="") String column,java.security.Principal actor,Model model,HttpServletResponse response) {
         section=section==null?"resumen":section;
-        if(!List.of("resumen","versiones","respuestas","resultados","importar","reportes").contains(section)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if(!List.of("resumen","versiones","respuestas","resultados","importar","reportes","analisis-automatico").contains(section)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var w=workspaces.open(slug,version);
         response.setHeader("Cache-Control","no-store");model.addAttribute("workspace",w);model.addAttribute("workspaceSection",section);
         model.addAttribute("counts",workspaces.counts(w));
         if(!w.legacy() && !w.selected().draft()) model.addAttribute("publication",publications.get(w.selected().id()));
+        if(section.equals("resumen")&&!w.legacy()&&!w.selected().draft()){
+            var snapshot=results.load(slug,List.of(w.selected().id()),"","",actor.getName());
+            model.addAttribute("completeness",completeness(snapshot.result()));
+        }
+        if(section.equals("analisis-automatico")&&!w.legacy()&&!w.selected().draft()){
+            var snapshot=results.load(slug,List.of(w.selected().id()),"","",actor.getName());
+            model.addAttribute("automaticSummary",WorkspaceAutomaticAnalysis.summarize(snapshot.result()));
+            model.addAttribute("automaticAssociations",crosses.significantForVersion(w.selected().id()));
+            model.addAttribute("automaticSubmissionCount",snapshot.result().get("submission_count"));
+            model.addAttribute("automaticCutoff",java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+                    .withZone(java.time.ZoneId.of("America/La_Paz")).format(java.time.Instant.parse(snapshot.cutoff())));
+        }
         if(section.equals("respuestas")) model.addAttribute("responses",responses.selected(slug,w.selected().code()));
         if(section.equals("resultados")) {
             model.addAttribute("resultsOwner",bo.edu.umss.mercado.data.CanonicalJson.hash(actor.getName()));
@@ -55,6 +72,12 @@ public class SurveyWorkspaceController {
         if(section.equals("reportes")) {model.addAttribute("savedReports",workspaces.reports(w));model.addAttribute("savedAnalyses",workspaces.analyses(w));}
         if(section.equals("importar")) {model.addAttribute("savedImports",workspaces.imports(w));model.addAttribute("savedWorkbooks",workspaces.workbooks(w));}
         return "workspace";
+    }
+    record Completeness(String label,Number answered,Number base,Number percentage) {}
+    private List<Completeness> completeness(Map<String,Object> result){
+        return ((List<?>)result.get("variables")).stream().map(Map.class::cast)
+                .map(variable->new Completeness((String)variable.get("label"),(Number)variable.get("answered"),
+                        (Number)variable.get("applicable_base"),(Number)variable.get("response_percent"))).toList();
     }
     @PostMapping("/{slug}/variante")
     String variant(@PathVariable String slug,@RequestParam String version,Principal actor) {

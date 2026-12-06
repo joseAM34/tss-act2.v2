@@ -70,7 +70,7 @@ public class SurveyController {
     String submit(@PathVariable String slug, @RequestParam MultiValueMap<String, String> submitted,
                   Model model, HttpSession session, HttpServletResponse response) {
         SurveyDefinition definition = catalog.get(slug);
-        var validation = validator.validate(definition, submitted);
+        var validation = validator.validatePublic(definition, submitted);
         var errors = new LinkedHashMap<>(validation.errors());
         String expected = tokens(session).get(slug);
         List<String> tokenValues = submitted.getOrDefault("formToken", List.of());

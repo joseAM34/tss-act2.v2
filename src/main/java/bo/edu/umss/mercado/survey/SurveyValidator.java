@@ -17,6 +17,12 @@ public class SurveyValidator {
         return validate(survey, submitted, true);
     }
 
+    public ValidationResult validatePublic(SurveyDefinition survey, MultiValueMap<String,String> submitted){
+        var result=validate(survey,submitted);
+        if(!result.valid()||!result.answers().isEmpty())return result;
+        return new ValidationResult(result.answers(),Map.of("_form","Responda al menos una pregunta antes de enviar."),result.states());
+    }
+
     /** Recepción administrativa histórica: valida respuestas sin afirmar consentimiento del participante. */
     public ValidationResult validateHistorical(SurveyDefinition survey, MultiValueMap<String, String> submitted) {
         if (submitted.containsKey("consent")) throw new IllegalArgumentException("La recepción histórica no declara consentimiento del participante.");

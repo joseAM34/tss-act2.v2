@@ -141,8 +141,9 @@ public class CsvImportController {
     }
     @PostMapping("/{id}/confirmar")
     String confirm(@PathVariable String id,@RequestParam String revisionId,@RequestParam String previewHash,@RequestParam(defaultValue="false") boolean overlapReviewed,
+                   @RequestParam(defaultValue="false") boolean coincidencesReviewed,@RequestParam(required=false) List<Integer> skippedRows,
                    Principal actor,Model model,HttpServletResponse response) {
-        try { service.confirm(id,revisionId,previewHash,overlapReviewed,actor.getName()); return "redirect:/admin/importaciones/"+id; }
+        try { service.confirm(id,revisionId,previewHash,overlapReviewed,coincidencesReviewed,skippedRows,actor.getName()); return "redirect:/admin/importaciones/"+id; }
         catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return preview(id,revisionId,model,response); }
     }
     @GetMapping("/{id}/original.txt")

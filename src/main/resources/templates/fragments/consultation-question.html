@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="summary">
+  <p th:text="${v.method}"></p>
+  <div th:replace="~{fragments/frequency-table :: table(${v})}"></div>
+  <div th:replace="~{fragments/univariate :: summary(${v})}"></div>
+</div>
+</body>
+</html>

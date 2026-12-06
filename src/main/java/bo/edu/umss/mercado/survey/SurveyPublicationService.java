@@ -39,12 +39,23 @@ public class SurveyPublicationService {
 
     @Transactional
     public String publish(String id, long revision, String actor) {
+        return publish(id,revision,actor,false);
+    }
+
+    @Transactional
+    public String publishForCollection(String id,long revision,String actor){
+        return publish(id,revision,actor,true);
+    }
+
+    private String publish(String id,long revision,String actor,boolean requireQuestion){
         var initial = drafts.get(id);
         var survey = jdbc.queryForMap("SELECT * FROM survey WHERE id = ? FOR UPDATE", initial.surveyId());
         if (Boolean.TRUE.equals(survey.get("archived"))) throw archived();
         var d = drafts.get(id);
         if (d.revision() != revision || !id.equals(survey.get("draft_version_id"))) throw conflict();
         drafts.validateForPublication(d, actor);
+        if(requireQuestion&&d.items().stream().noneMatch(item->item.question().required()))
+            throw new IllegalArgumentException("Marca al menos una pregunta como obligatoria antes de publicar.");
         int number = ((Number) survey.get("next_publication_number")).intValue();
         String code = "v" + number;
         var definition = new SurveyDefinition(d.slug(), d.title(), d.description(), code, d.items().stream().map(DraftSurveyService.Item::question).toList());
@@ -151,11 +162,24 @@ public class SurveyPublicationService {
 
     @Transactional
     public String successor(String id, String actor) {
+        return successor(id,actor,false);
+    }
+
+    @Transactional
+    public String successorForCollection(String id,String actor){
+        return successor(id,actor,true);
+    }
+
+    private String successor(String id,String actor,boolean collectionDefaults){
         Version version = get(id);
         var survey = jdbc.queryForMap("SELECT * FROM survey WHERE id = ? FOR UPDATE", version.surveyId());
         if (Boolean.TRUE.equals(survey.get("archived"))) throw archived();
         if (survey.get("draft_version_id") != null) return (String) survey.get("draft_version_id");
-        return drafts.insertSuccessor(version.content(), actor, id);
+        String successor=drafts.insertSuccessor(version.content(),actor,id);
+        if(collectionDefaults&&OfficialSurveyTemplates.hasCollectionDefaults(version.content().sourceSlug())
+                &&version.content().items().stream().noneMatch(item->item.question().required()))
+            drafts.applyCollectionDefaults(successor,0,actor);
+        return successor;
     }
 
     private void event(String id, long revision, String operation, String actor, String json, String hash) {

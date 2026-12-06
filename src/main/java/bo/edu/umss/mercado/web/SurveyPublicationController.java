@@ -33,7 +33,7 @@ public class SurveyPublicationController {
         if (draft.revision() != revision) throw new ResponseStatusException(HttpStatus.CONFLICT, "El borrador cambió. Abre de nuevo la vista previa.");
         var fields = new LinkedMultiValueMap<String, String>(submitted);
         fields.remove("revision");
-        var validation = validator.validate(draft.definition(), fields);
+        var validation = validator.validatePublic(draft.definition(), fields);
         if (validation.valid()) model.addAttribute("previewSuccess", true); else response.setStatus(422);
         return previewForm(draft, fields, validation.errors(), model);
     }
@@ -50,7 +50,7 @@ public class SurveyPublicationController {
 
     @PostMapping("/admin/encuestas/{id}/publicar")
     String publish(@PathVariable String id, @RequestParam long revision, Principal actor) {
-        publications.publish(id, revision, actor.getName()); return versionRedirect(id);
+        publications.publishForCollection(id, revision, actor.getName()); return versionRedirect(id);
     }
 
     @GetMapping("/admin/encuestas/versiones/{id}")
@@ -66,7 +66,7 @@ public class SurveyPublicationController {
     }
 
     @PostMapping("/admin/encuestas/versiones/{id}/nueva-version")
-    String successor(@PathVariable String id, Principal actor) { return "redirect:/admin/encuestas/" + publications.successor(id, actor.getName()); }
+    String successor(@PathVariable String id, Principal actor) { return "redirect:/admin/encuestas/" + publications.successorForCollection(id, actor.getName()); }
 
     @PostMapping("/admin/encuestas/versiones/{id}/cerrar")
     String close(@PathVariable String id, @RequestParam long revision, Principal actor) {

@@ -57,9 +57,11 @@ public class ReportCrossComposer {
         source.put("context",Map.of("origin",logical.get("origin"),"mode",logical.get("mode"),"instrument_version",logical.get("instrument_version")));
         source.put("hash",CanonicalJson.hash(source));return source;
     }
-    @SuppressWarnings("unchecked")
     public List<Map<String,Object>> choices(String analysisId){
-        var logical=crosses.source((String)analyses.get(analysisId).get("preparation_id"));
+        return choices(crosses.source((String)analyses.get(analysisId).get("preparation_id")));
+    }
+    @SuppressWarnings("unchecked")
+    static List<Map<String,Object>> choices(Map<String,Object> logical){
         var definition=CanonicalJson.read(CanonicalJson.json(logical.get("definition")),Map.class);
         var groups=new HashMap<Object,Object>();
         for(var question:(List<Map<String,Object>>)definition.get("questions"))groups.put(question.get("id"),question.get("section"));
@@ -73,11 +75,14 @@ public class ReportCrossComposer {
         }).toList();
     }
     @Transactional(readOnly=true)
-    @SuppressWarnings("unchecked")
     public List<Map<String,Object>> compatibility(Pair pair){
         if(pair==null||pair.row()==null)throw new IllegalArgumentException("Selecciona una pregunta.");
         var analysis=analyses.get(pair.analysisId());var logical=crosses.source((String)analysis.get("preparation_id"));
-        var candidates=choices(pair.analysisId());
+        return compatibility(logical,pair);
+    }
+    @SuppressWarnings("unchecked")
+    List<Map<String,Object>> compatibility(Map<String,Object> logical,Pair pair){
+        var candidates=choices(logical);
         var base=candidates.stream().filter(q->q.get("id").equals(pair.row())&&Boolean.TRUE.equals(q.get("eligible"))).findFirst().orElseThrow(()->new IllegalArgumentException("Selecciona una pregunta compatible."));
         var output=new ArrayList<Map<String,Object>>();
         for(var choice:candidates){

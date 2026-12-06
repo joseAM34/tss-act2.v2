@@ -51,7 +51,7 @@ Las correspondencias tienen revisiones inmutables con actor, fecha y huella. La 
 
 Reconfirmar el mismo lote/revisión/vista previa devuelve las mismas referencias, incluso si después se cerró la versión. Los reintentos concurrentes no duplican respuestas. Una versión cerrada no recibe nuevas importaciones. Una nueva revisión de correspondencias de un lote confirmado se puede revisar, pero su confirmación se bloquea hasta definir reconciliación con respuestas existentes; no se duplican mediante otro mapeo.
 
-Registros distintos del archivo permanecen distintos aunque tengan el mismo correo, organización o contenido. Se presentan candidatos por original idéntico o valores completos de registro coincidentes; no se deduplica por persona. La autorización de solapamiento y sus candidatos se conservan en la evidencia del registro importado.
+El modal de la vista previa compara nombres, correos y usuarios dentro del archivo y frente a envíos registrados de la misma encuesta. Reconoce los campos asignados y los encabezados conocidos del original. El administrador puede conservar ambas filas u omitir una fila marcada. Los avisos de solapamiento por archivo o fila original se muestran por separado. La confirmación conserva el original y registra la selección y la huella de las coincidencias revisadas.
 
 V14 añade `csv_import_batch`, `csv_import_mapping`, `csv_import_confirmation` y `csv_import_row`. Cada respuesta importada conserva original/lote, posición, revisión, hashes de fila y captura, plataforma declarada, fecha externa y su precisión cuando se interpreta, e identificador externo cuando existe. Un campo sin columna declarada se distingue de uno vacío en la fuente. La fecha de recepción es la del ingreso al sistema, separada de la fecha externa.
 

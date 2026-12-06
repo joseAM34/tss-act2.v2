@@ -77,6 +77,16 @@ public class GenericCrossService {
             (rs, n) -> new Summary(rs.getString(1), rs.getString(2), rs.getObject(3, OffsetDateTime.class).toInstant().toString())); }
     public List<Summary> forPreparation(String preparationId) { return jdbc.query("SELECT id, preparation_id, created_at FROM survey_general_cross WHERE preparation_id = ? ORDER BY created_at DESC, id DESC LIMIT 100",
             (rs,n)->new Summary(rs.getString(1),rs.getString(2),rs.getObject(3,OffsetDateTime.class).toInstant().toString()),preparationId); }
+    public List<WorkspaceAutomaticAnalysis.Association> significantForVersion(String versionId){
+        var candidates=jdbc.query("""
+                SELECT c.id,c.result_json FROM survey_general_cross c
+                JOIN survey_preparation_run p ON p.id=c.preparation_id
+                WHERE p.version_id=? ORDER BY c.created_at DESC,c.id DESC LIMIT 100
+                """,(row,index)->Map.entry(row.getString(1),CanonicalJson.read(row.getString(2),Map.class)),versionId);
+        return candidates.stream().filter(candidate->WorkspaceAutomaticAnalysis.association(candidate.getKey(),candidate.getValue())!=null)
+                .map(candidate->WorkspaceAutomaticAnalysis.association(candidate.getKey(),(Map<?,?>)get(candidate.getKey()).get("result")))
+                .filter(Objects::nonNull).limit(20).toList();
+    }
     @SuppressWarnings("unchecked")
     public Map<String, Object> calculate(Map<String, Object> logical, Spec spec) {
         if (!GenericPreparationService.supportedRules(logical.get("rules_version"))) throw new IllegalArgumentException("Preparación no compatible.");

@@ -48,7 +48,7 @@ public class DynamicSurveyController {
             response.setStatus(422);
             return form(version, values, Map.of("_form", "El formulario expiró o no corresponde a esta versión. Revísalo antes de enviar."), token(session, version.id()), model);
         }
-        var validation = validator.validate(version.content().definition(), values);
+        var validation = validator.validatePublic(version.content().definition(), values);
         if (!validation.valid()) {
             if (!"PUBLICADA".equals(version.status())) throw closed();
             response.setStatus(422); return form(version, values, validation.errors(), supplied, model);

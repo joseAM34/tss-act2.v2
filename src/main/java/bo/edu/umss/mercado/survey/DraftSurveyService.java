@@ -247,6 +247,16 @@ public class DraftSurveyService {
             throw new IllegalArgumentException("Completa o elimina las secciones vacías antes de publicar.");
     }
 
+    @Transactional
+    public void applyCollectionDefaults(String id,long revision,String actor){
+        var draft=get(id);
+        if(!OfficialSurveyTemplates.hasCollectionDefaults(draft.sourceSlug()))
+            throw new IllegalArgumentException("Este borrador no procede de una de las dos plantillas predefinidas.");
+        var items=draft.items().stream().map(item->new Item(item.sectionId(),
+                OfficialSurveyTemplates.collectionDefault(draft.sourceSlug(),item.question()))).toList();
+        save(withStructure(draft,draft.sections(),items),revision,actor,"OBLIGATORIEDAD_PREDEFINIDA");
+    }
+
     private void save(Draft d, long expected, String actor, String operation) {
         var state=jdbc.queryForMap("SELECT * FROM survey WHERE id=? FOR UPDATE",d.surveyId());
         if(Boolean.TRUE.equals(state.get("archived")))throw new ResponseStatusException(HttpStatus.CONFLICT,"Restaura la encuesta archivada antes de editarla.");

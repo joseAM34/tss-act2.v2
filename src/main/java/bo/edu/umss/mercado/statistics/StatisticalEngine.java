@@ -232,7 +232,7 @@ public class StatisticalEngine {
                 "score_label", "Media de puntajes codificados; convención de borrador sin distancias iguales demostradas.");
     }
 
-    private Map<String, Integer> scores(String variable) {
+    static Map<String, Integer> scores(String variable) {
         if (Set.of("opinion_posgrado_fcyt", "satisfaccion_formacion", "concordancia_formacion").contains(variable))
             return Map.of("TOTALMENTE_DESACUERDO", 1, "DESACUERDO", 2, "ACUERDO", 3, "TOTALMENTE_ACUERDO", 4);
         if (variable.equals("satisfaccion_emprendimiento")) return Map.of("INSATISFECHO", 1, "ALGO_SATISFECHO", 2, "SATISFECHO", 3);

@@ -65,8 +65,8 @@ function reportDraftConfiguration(config) {
   const copy = pick(config, ['analysisId', 'title', 'introduction', 'context', 'tables', 'charts', 'comment', 'assumeIndependent', 'exploratorySmallCounts']);
   copy.questions = config.questions.map(q => ({...pick(q, ['id', 'included', 'title', 'comment', 'representations', 'cut']), sensitiveAcknowledged: false}));
   copy.crossIds = [...config.crossIds];
-  copy.crossSettings = (config.crossSettings || []).map(c => pick(c, ['id', 'title', 'comment', 'representations']));
-  copy.advanced = (config.advanced || []).map(a => pick(a, ['type', 'questions', 'title', 'comment', 'included','cuts','mean']));
+  copy.crossSettings = (config.crossSettings || []).map(c => pick(c, ['id', 'title', 'comment', 'representations','assumeIndependent','exploratorySmallCounts','nonzero','group']));
+  copy.advanced = (config.advanced || []).map(a => pick(a, ['type', 'questions', 'title', 'comment', 'included','cuts','mean','nonzero','group']));
   return JSON.parse(JSON.stringify(copy));
 }
 

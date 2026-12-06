@@ -42,6 +42,24 @@ public class OfficialSurveyTemplates {
         return templates;
     }
 
+    public static boolean hasCollectionDefaults(String key){
+        return "titulados-oficial".equals(key)||"empleadores-oficial".equals(key);
+    }
+
+    static Question collectionDefault(String key,Question question){
+        List<String> required=switch(key==null?"":key){
+            case "titulados-oficial" -> List.of("edad","genero","formacion_complementaria","nivel_cursado","institucion_cursada");
+            case "empleadores-oficial" -> List.of("nombre_organizacion","tipo_organizacion","tamano_organizacion","sector","contratacion_reciente");
+            default -> List.of();
+        };
+        if(!required.contains(question.id()))return question;
+        boolean complementary="titulados-oficial".equals(key)&&question.dependsOn()==null
+                &&List.of("nivel_cursado","institucion_cursada").contains(question.id());
+        return new Question(question.id(),question.section(),question.label(),question.type(),true,question.options(),
+                complementary?"formacion_complementaria":question.dependsOn(),complementary?"SI":question.dependsValue(),
+                question.minSelections(),question.maxSelections(),question.hint(),question.min(),question.max());
+    }
+
     public Template get(String key) {
         return templates.stream().filter(template -> template.key().equals(key)).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,

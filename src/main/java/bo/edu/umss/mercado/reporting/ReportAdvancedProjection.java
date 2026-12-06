@@ -98,6 +98,9 @@ public final class ReportAdvancedProjection {
                     if(tabulationSource==null)tabulationSource=MultivariableTabulation.source(logical);
                     chart=MultivariableTabulation.calculate(tabulationSource,setting.questions());
                 }
+                if(setting.nonzero()!=null||setting.group()!=null)chart=MultivariableTabulation.withMargins(chart);
+                if(setting.nonzero()!=null)chart.put("show_nonzero",setting.nonzero());
+                if(setting.group()!=null)chart.put("group_cells",setting.group());
             }else throw new IllegalArgumentException("Tipo de gráfico avanzado no admitido.");
             chart.putAll(map("id",key,"title",setting.title(),"comment",setting.comment()));if(setting.included())charts.add(chart);
         }return charts;

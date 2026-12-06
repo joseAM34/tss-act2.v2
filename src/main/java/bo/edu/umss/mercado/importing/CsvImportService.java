@@ -30,7 +30,8 @@ public class CsvImportService {
     public record Revision(String id,int revision,String hash,Mapping mapping) {}
     public record Row(int number,List<String> cells,ValidationResult validation,Map<String,String> errors,String externalDate,String externalId) {}
     public record Candidate(String batchId,String fileName,String versionId,String reason,int matchingRows) {}
-    public record Preview(String batchId,String revisionId,String hash,List<Row> rows,List<String> issues,int overlaps,List<Candidate> candidates,boolean valid) {}
+    public record Preview(String batchId,String revisionId,String hash,List<Row> rows,List<String> issues,int overlaps,List<Candidate> candidates,
+                          List<ImportCoincidences.Review> coincidences,boolean valid) {}
     public record Summary(String id,String fileName,String versionId,String createdAt) {}
     private final JdbcTemplate jdbc;
     private final SurveyPublicationService publications;
@@ -168,24 +169,41 @@ public class CsvImportService {
             if(same || count>0) candidates.add(new Candidate((String)row.get("id"),(String)row.get("file_name"),(String)row.get("version_id"),same?"MISMO_ORIGINAL_EXACTO":"FILAS_ORIGINALES_COINCIDENTES",count));
         }
         boolean valid=issues.isEmpty() && rows.stream().allMatch(r -> r.errors().isEmpty());
-        String hash=CanonicalJson.hash(map("batch_id",batchId,"source_hash",b.sourceHash(),"source_selection",b.delimiter(),"publication_hash",version.hash(),"mapping_id",revisionId,"mapping_hash",revision.hash(),"rows",rows,"issues",issues,"overlap_candidates",candidates));
-        return new Preview(batchId,revisionId,hash,List.copyOf(rows),List.copyOf(issues),candidates.size(),List.copyOf(candidates),valid);
+        var coincidences=ImportCoincidences.find(jdbc,b,rows,questions,this::batch);
+        var fingerprint=map("batch_id",batchId,"source_hash",b.sourceHash(),"source_selection",b.delimiter(),"publication_hash",version.hash(),"mapping_id",revisionId,"mapping_hash",revision.hash(),"rows",rows,"issues",issues,"overlap_candidates",candidates);
+        if(!coincidences.isEmpty())fingerprint.put("coincidences",coincidences);
+        return new Preview(batchId,revisionId,CanonicalJson.hash(fingerprint),List.copyOf(rows),List.copyOf(issues),candidates.size(),List.copyOf(candidates),coincidences,valid);
     }
     @Transactional
     public List<String> confirm(String batchId,String revisionId,String previewHash,boolean overlapReviewed,String actor) {
+        return confirm(batchId,revisionId,previewHash,overlapReviewed,overlapReviewed,List.of(),actor);
+    }
+    @Transactional
+    public List<String> confirm(String batchId,String revisionId,String previewHash,boolean overlapReviewed,
+                                boolean coincidencesReviewed,List<Integer> skippedRows,String actor) {
+        var skipped=new TreeSet<>(skippedRows==null?List.<Integer>of():skippedRows);
         var b=batch(batchId); publications.lockForCapture(b.versionId()); jdbc.queryForMap("SELECT id FROM csv_import_batch WHERE id = ? FOR UPDATE",batchId);
         var confirmed=jdbc.queryForList("SELECT mapping_id, preview_hash FROM csv_import_confirmation WHERE batch_id = ?",batchId);
         if(!confirmed.isEmpty()) {
             var prior=confirmed.getFirst(); if(!revisionId.equals(prior.get("mapping_id"))) throw new ResponseStatusException(HttpStatus.CONFLICT,"Este lote ya se confirmó con otra revisión. Se conserva la vista previa nueva, pero su incorporación requiere reconciliar las respuestas existentes.");
             if(!previewHash.equals(prior.get("preview_hash")) && !previewHash.equals(preview(batchId,revisionId).hash())) throw new ResponseStatusException(HttpStatus.CONFLICT,"La vista previa no corresponde al lote confirmado.");
+            var evidence=jdbc.queryForList("SELECT evidence_json FROM csv_import_row WHERE batch_id=? ORDER BY row_number LIMIT 1",String.class,batchId);
+            var saved=evidence.isEmpty()?null:CanonicalJson.read(evidence.getFirst(),Map.class).get("skipped_rows");
+            if(!new ArrayList<>(skipped).equals(saved==null?List.of():saved))
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"Este lote ya se confirmó con otra selección de filas.");
             List<String> ids=imported(batchId); ids.forEach(captures::input); return ids;
         }
         var preview=preview(batchId,revisionId);
         if(!preview.hash().equals(previewHash)) throw new ResponseStatusException(HttpStatus.CONFLICT,"La vista previa cambió. Revísala antes de confirmar.");
         if(!preview.valid()) throw invalid("Hay errores o evidencia pendiente; no se importó ninguna fila.");
         if(preview.overlaps()>0 && !overlapReviewed) throw invalid("Revisa los candidatos a solapamiento antes de confirmar. No se deduplican personas por coincidencias.");
+        if(!preview.coincidences().isEmpty()&&!coincidencesReviewed)throw invalid("Revisa las coincidencias de filas y datos personales antes de confirmar.");
+        var reviewable=preview.coincidences().stream().map(ImportCoincidences.Review::row).toList();
+        if(!reviewable.containsAll(skipped)||skipped.size()==preview.rows().size())
+            throw invalid("Solo puedes omitir filas con coincidencias y debes conservar al menos un envío.");
         actor=text(actor,100,true); var mapping=revision(batchId,revisionId);
         for(Row row:preview.rows()) {
+            if(skipped.contains(row.number()))continue;
             String token=UUID.nameUUIDFromBytes(("csv:"+batchId+":"+row.number()).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
             boolean historical=historical(mapping.mapping());
             String id=historical?responses.saveHistoricalImport(b.versionId(),token,row.validation()):responses.savePublished(b.versionId(),token,row.validation());
@@ -195,6 +213,11 @@ public class CsvImportService {
                     "capture_hash",captureHash,"platform_declared",b.platform(),"external_date",row.externalDate(),"date_precision",mapping.mapping().dateColumn()<0?"SIN_COLUMNA_DECLARADA":datePrecision(row.externalDate()),
                     "external_id",row.externalId(),"external_id_status",mapping.mapping().externalIdColumn()<0?"SIN_COLUMNA_DECLARADA":row.externalId().isBlank()?"VACIO_EN_FUENTE":"PROPORCIONADO_EN_FUENTE",
                     "overlap_reviewed",overlapReviewed,"overlap_candidates",preview.candidates());
+            if(!preview.coincidences().isEmpty()){
+                evidence.put("skipped_rows",List.copyOf(skipped));
+                evidence.put("coincidences_reviewed",coincidencesReviewed);
+                evidence.put("coincidence_review_hash",CanonicalJson.hash(preview.coincidences()));
+            }
             if(historical) { evidence.put("receipt_mode",HISTORICAL_VALUE); evidence.put("consent_status","NO_REGISTRADO_EN_FUENTE"); evidence.put("receipt_evidence",mapping.mapping().consentEvidence()); }
             if(sheet(b.delimiter())>0) { evidence.put("source_format","XLSX"); evidence.put("source_sheet",sheet(b.delimiter())); evidence.put("source_sheet_name",XlsxFile.open(original(batchId)).sheets().get(sheet(b.delimiter())-1).name()); }
             jdbc.update("INSERT INTO csv_import_row (batch_id, row_number, mapping_id, response_id, raw_row_json, raw_row_hash, capture_hash, evidence_json, evidence_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

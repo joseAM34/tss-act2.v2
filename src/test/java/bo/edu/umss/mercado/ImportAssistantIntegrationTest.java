@@ -70,6 +70,34 @@ class ImportAssistantIntegrationTest {
         assertThat(m.columns()).allMatch(c->c.index()>=0);assertThat(m.compatible()).isFalse();assertThat(m.consentEvidence()).isEmpty();
         assertThat(csv.revisions(batch)).isEmpty();assertThat(csv.imported(batch)).isEmpty();capture("mapping",result);
     }
+    @Test void reviewsPersonalMatchesAndImportsOnlyTheChosenRows() throws Exception {
+        String headers="Consentimiento;Tipo;Selecciones;Texto;Meses;Nombre completo;Correo electrónico\n";
+        String imported="Sí;Sí;Azul;Primera participación;4;Ana Pérez;ana@example.test\n";
+        String original=csv.upload(version,"primero.csv",(headers+imported).getBytes(StandardCharsets.UTF_8),"AUTO","GENERICO","assistant-admin");
+        String firstRevision=save(original,true);
+        var first=csv.preview(original,firstRevision);
+        csv.confirm(original,firstRevision,first.hash(),false,"assistant-admin");
+
+        String incoming="Sí;No;Verde;Otra respuesta;8;Ana Perez;otra@example.test\n";
+        String equivalentAnswers="Sí;Sí;Azul;Primera participación;4;Otra Persona;diferente@example.test\n";
+        String second=csv.upload(version,"segundo.csv",(headers+incoming+incoming+equivalentAnswers).getBytes(StandardCharsets.UTF_8),"AUTO","GENERICO","assistant-admin");
+        String revision=save(second,true);
+        var preview=csv.preview(second,revision);
+        assertThat(preview.coincidences()).hasSize(2);
+        var matches=preview.coincidences().getFirst().examples();
+        assertThat(matches).anyMatch(match->match.responseId()!=null&&match.signals().contains("Nombre: Ana Perez"));
+        assertThat(matches).anyMatch(match->Integer.valueOf(3).equals(match.fileRow())
+                &&match.signals().contains("Correo electrónico: otra@example.test"));
+        mvc.perform(get("/admin/importaciones/"+second+"/vista-previa").param("revisionId",revision))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Omitir fila 3")));
+        mvc.perform(post("/admin/importaciones/"+second+"/confirmar").with(csrf())
+                .param("revisionId",revision).param("previewHash",preview.hash())).andExpect(status().isBadRequest());
+        mvc.perform(post("/admin/importaciones/"+second+"/confirmar").with(csrf()).param("revisionId",revision)
+                .param("previewHash",preview.hash()).param("coincidencesReviewed","true").param("skippedRows","3"))
+                .andExpect(redirectedUrl("/admin/importaciones/"+second));
+        assertThat(csv.imported(second)).hasSize(2);
+        assertThat(csv.confirm(second,revision,preview.hash(),false,true,List.of(3),"assistant-admin")).isEqualTo(csv.imported(second));
+    }
     @Test void checkboxesCreateTraceableEvidenceWithoutMandatoryEssayAndPreserveOriginal() throws Exception {
         String revision=save(batch,true);var mapping=csv.revision(batch,revision).mapping();
         assertThat(mapping.compatibilityEvidence()).isEqualTo(CsvImportController.COMPATIBILITY_ACK);

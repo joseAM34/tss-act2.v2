@@ -10,17 +10,59 @@
   <p id="consultation-source"></p>
   <textarea id="consultation-bootstrap" hidden th:text="${consultationBootstrap}" aria-label="Configuración inicial"></textarea>
   <input type="hidden" id="consultation-csrf" th:value="${_csrf.token}">
+  <div id="consultation-mode" class="draft-actions" hidden>
+    <button type="button" class="button button-outline" data-consultation-mode="cross">Cruce categórico</button>
+    <button type="button" class="button button-outline" data-consultation-mode="scatter">Dispersión</button>
+  </div>
   <div class="custom-columns">
     <section class="review-card">
       <h2>Preguntas</h2>
       <p id="consultation-axis-help"></p>
+      <label for="consultation-search">Buscar pregunta</label>
+      <input type="search" id="consultation-search">
+      <ol id="consultation-order" aria-label="Orden de las variables"></ol>
       <div id="consultation-questions"></div>
-      <details><summary>Configuraciones guardadas</summary><ul id="consultation-saved" class="workspace-links"></ul></details>
+      <details>
+        <summary>Configuraciones guardadas</summary>
+        <ul id="consultation-saved" class="workspace-links"></ul>
+        <label><input type="checkbox" id="consultation-select-saved"> Marcar todas</label>
+        <button type="button" class="button button-outline" id="consultation-remove-saved" disabled>Quitar seleccionadas</button>
+        <p id="consultation-saved-status" role="status"></p>
+      </details>
+      <details id="consultation-analysis-panel">
+        <summary>Consultas de un análisis</summary>
+        <label>Seleccionar análisis <select id="consultation-analyses"></select></label>
+        <ul id="consultation-attached" class="workspace-links"></ul>
+        <label><input type="checkbox" id="consultation-select-attached"> Marcar todas</label>
+        <button type="button" class="button button-outline" id="consultation-detach" disabled>Quitar del análisis</button>
+        <p id="consultation-attached-status" role="status"></p>
+      </details>
     </section>
     <section class="custom-scroll" aria-label="Vista previa" tabindex="0">
       <section class="review-card">
         <label for="consultation-title">Título opcional</label>
         <input id="consultation-title" maxlength="200">
+        <details>
+          <summary>Añadir comentario (opcional)</summary>
+          <label for="consultation-comment">Comentario</label>
+          <textarea id="consultation-comment" maxlength="1000" rows="3"></textarea>
+        </details>
+        <div id="consultation-cross-options" hidden>
+          <fieldset class="custom-checks">
+            <legend>Representaciones</legend>
+            <label><input type="checkbox" name="representation" value="table" checked> Tabla</label>
+            <label><input type="checkbox" name="representation" value="heat" checked> Mapa de calor</label>
+            <label><input type="checkbox" name="representation" value="grouped"> Barras agrupadas</label>
+            <label><input type="checkbox" name="representation" value="stacked"> Barras apiladas</label>
+          </fieldset>
+          <details>
+            <summary>Supuestos de chi-cuadrado</summary>
+            <label><input type="checkbox" id="consultation-independent"> Asumir independencia para este ejercicio</label>
+            <label><input type="checkbox" id="consultation-exploratory" disabled> Permitir prueba exploratoria con esperadas menores de 5</label>
+            <p>El supuesto se registra en la consulta. La aplicabilidad sigue dependiendo de las condiciones del cruce.</p>
+            <p id="consultation-mixed-strata" hidden>Este corte combina estratos. Para evaluar chi-cuadrado selecciona una versión y un origen.</p>
+          </details>
+        </div>
         <div class="draft-actions">
           <button type="button" class="button button-primary" id="consultation-preview-button">Calcular vista previa</button>
           <button type="button" class="button button-outline" id="consultation-save" disabled>Guardar configuración</button>
@@ -37,6 +79,7 @@
     <form id="consultation-save-form">
       <h2 id="consultation-save-title">Guardar configuración</h2>
       <label>Nombre <input id="consultation-name" maxlength="200" required></label>
+      <label id="consultation-replace-label" hidden><input type="checkbox" id="consultation-replace"> Actualizar la configuración abierta</label>
       <p role="status" id="consultation-save-status"></p>
       <div class="draft-actions"><button type="button" class="button button-outline" data-close="consultation-save-dialog">Cancelar</button><button class="button button-primary">Guardar</button></div>
     </form>
@@ -64,9 +107,9 @@
   <link rel="stylesheet" th:href="@{/css/report-customizer.css}">
   <script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script>
   <script defer th:src="@{/js/report-charts.js}"></script>
-  <script defer th:src="@{/js/multivariable-tabulation.js(v='5')}"></script>
+  <script defer th:src="@{/js/multivariable-tabulation.js(v='6')}"></script>
   <script defer th:src="@{/js/report-cross-cuts.js(v='3')}"></script>
-  <script defer th:src="@{/js/results-consultation.js(v='3')}"></script>
+  <script defer th:src="@{/js/results-consultation.js(v='6')}"></script>
 </main>
 <footer th:replace="~{fragments/layout :: footer}"></footer>
 </body>
