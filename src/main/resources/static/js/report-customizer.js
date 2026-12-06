@@ -151,6 +151,12 @@
   let pairRepresentations=['table','heat'];
   const axisCuts = new Map();
   const crossQuickCuts = new Map();
+  const univariateRepresentations = ['table','columns','bars'];
+  const numericCutRepresentations = ['histogram','polygon','ogive','box'];
+  const numericQuestionCut = (cut, variable) => cut?.source === 'numeric'
+    || cut?.source === 'original' && variable.treatment === 'MAGNITUD_ENTERA';
+  const originalQuestionRepresentations = new Map();
+  let questionCutPanel;
   let replacingCross = null;
   const cutDialog=$('cross-cut-dialog');
   const dictionaryDialog = $('report-dictionary-dialog');
@@ -211,7 +217,7 @@
     dictionaryFrame.removeAttribute('src');
     if (!dictionarySaved) return;
     await refreshDictionaryMetadata();
-    const section = screen === 'cruce-nuevo' ? $('cross-candidates') : $('tabulation-options');
+    const section = screen === 'cruce-nuevo' ? $('cross-candidates') : screen === 'pregunta' ? $('question-cuts') : $('tabulation-options');
     if (!dictionaryDialog.open) [...section.querySelectorAll('[data-dictionary-question]')]
       .find(button => button.dataset.dictionaryQuestion === id)?.focus({preventScroll:true});
   });
@@ -256,11 +262,66 @@
     }
     const help=node('p','Puedes activar varias representaciones. Resaltado: seleccionado; apagado: disponible; gris: no disponible.');help.className='representation-help';container.append(help);
   }
-  const crossChoices=[['table','Tabla',null,'Datos'],['heat','Mapa de calor',null,'Comparaciones'],['grouped','Barras agrupadas',null,'Comparaciones'],['stacked','Barras apiladas',null,'Comparaciones'],['radar','Radar','Requiere varios criterios de escala compatible.','Otros'],['scatter','Dispersión','Requiere dos variables numéricas.','Otros']];
+  const crossChoices=[['table','Tabla',null,'Datos'],['heat','Mapa de calor',null,'Comparaciones'],['grouped','Barras agrupadas',null,'Comparaciones'],['stacked','Barras apiladas',null,'Comparaciones']];
+  function questionCuts(q, variable) {
+    const host = $('question-cuts');
+    const choice = bootstrap.crossChoices?.find(item => item.id === q.id);
+    if (!cutEditor || !choice?.configurable) {
+      questionCutPanel = null;
+      host.replaceChildren();
+      return;
+    }
+    if (questionCutPanel?.question !== q) {
+      const apply = cut => {
+        if (cut) {
+          if (!q.cut) originalQuestionRepresentations.set(q.id, q.representations);
+          q.cut = cut;
+          q.representations = q.representations.filter(rep => univariateRepresentations.includes(rep)
+            || numericQuestionCut(cut, variable) && numericCutRepresentations.includes(rep));
+          if (!q.representations.some(rep => rep === 'table' ? config.tables : config.charts))
+            q.representations.push(config.tables || !config.charts ? 'table' : 'columns');
+        } else {
+          delete q.cut;
+          const original = originalQuestionRepresentations.get(q.id);
+          if (original) {
+            q.representations = original;
+            originalQuestionRepresentations.delete(q.id);
+            window.ReportDrafts.reconcileReportQuestions(config, bootstrap.result.variables);
+          }
+        }
+        questionButtons();
+        invalidate();
+      };
+      const edit = node('button');
+      edit.type = 'button';
+      edit.className = 'button button-outline';
+      edit.addEventListener('click', () => cutEditor(choice, q.cut, {apply: (_, cut) => apply(cut)}));
+      const actions = node('div');
+      actions.className = 'tabulation-candidate-actions';
+      actions.append(edit);
+      if (variable.text_available && !variable.sensitive_text) actions.append(dictionaryButton(q.id));
+      const quick = window.createReportQuickCut({
+        getCut: () => q.cut,
+        load: () => loadCutSources(q.id),
+        apply,
+      });
+      host.replaceChildren(actions, quick.panel);
+      questionCutPanel = {question:q, edit, quick};
+    }
+    questionCutPanel.edit.textContent = q.cut ? 'Editar cortes' : 'Realizar cortes';
+    questionCutPanel.quick.render();
+  }
   function questionButtons(){
     const q=active(),variable=bootstrap.result.variables.find(v=>v.question_id===question),exclusive=['radio','select','coverage'].includes(variable.type)&&!variable.numeric,advanced=variable.advanced||{},sensitiveLocked=variable.sensitive_text&&!q.sensitiveAcknowledged,textReason=sensitiveLocked?'Confirma la advertencia de datos sensibles.':variable.text_counts?.distribution?.some(row=>row.count>0)?null:'Requiere coincidencias del diccionario en respuestas abiertas.';
-    representationButtons($('question-representations'),q.representations,[['text-content','Textos',sensitiveLocked?'Confirma la advertencia de datos sensibles.':variable.text_available||variable.text_counts?null:'Requiere respuestas abiertas.','Respuestas abiertas'],['text-table','Tabla de coincidencias',textReason,'Respuestas abiertas'],['text-bars','Barras de coincidencias',textReason,'Respuestas abiertas'],['text-pie','Circular de coincidencias',textReason,'Respuestas abiertas'],['text-donut','Anillo de coincidencias',textReason,'Respuestas abiertas'],['table','Tabla',null,'Datos'],['columns','Columnas',null,'Comparar cantidades'],['bars','Barras',null,'Comparar cantidades'],['pie','Circular',exclusive?null:'Requiere categorías de selección única.','Partes de un total'],['donut','Anillo',exclusive?null:'Requiere categorías de selección única.','Partes de un total'],['line','Líneas',advanced.time?null:'Requiere fechas de recepción congeladas.','Evolución de recepción'],['area','Áreas',advanced.time?null:'Requiere fechas de recepción congeladas.','Evolución de recepción'],['histogram','Histograma',advanced.histogram?null:'Requiere al menos un valor numérico.','Distribución'],['polygon','Polígono de frecuencias',(variable.univariate||variable.quality)?.intervals?.length?null:'Requiere valores numéricos.','Distribución'],['ogive','Ojiva acumulada',(variable.univariate||variable.quality)?.intervals?.length?null:'Requiere valores numéricos.','Distribución'],['box','Caja',advanced.box?null:'Requiere al menos dos valores numéricos.','Distribución'],['scatter','Dispersión','Requiere dos variables numéricas.','Otros'],['radar','Radar','Requiere varios criterios de escala compatible.','Otros']].map(choice=>{
+    questionCuts(q,variable);
+    representationButtons($('question-representations'),q.representations,[['text-content','Textos',sensitiveLocked?'Confirma la advertencia de datos sensibles.':variable.text_available||variable.text_counts?null:'Requiere respuestas abiertas.','Respuestas abiertas'],['text-table','Tabla de coincidencias',textReason,'Respuestas abiertas'],['text-bars','Barras de coincidencias',textReason,'Respuestas abiertas'],['text-pie','Circular de coincidencias',textReason,'Respuestas abiertas'],['text-donut','Anillo de coincidencias',textReason,'Respuestas abiertas'],['table','Tabla',null,'Datos'],['columns','Columnas',null,'Comparar cantidades'],['bars','Barras',null,'Comparar cantidades'],['pie','Circular',exclusive?null:'Requiere categorías de selección única.','Partes de un total'],['donut','Anillo',exclusive?null:'Requiere categorías de selección única.','Partes de un total'],['line','Líneas',advanced.time?null:'Requiere fechas de recepción congeladas.','Evolución de recepción'],['area','Áreas',advanced.time?null:'Requiere fechas de recepción congeladas.','Evolución de recepción'],['histogram','Histograma',advanced.histogram?null:'Requiere al menos un valor numérico.','Distribución'],['polygon','Polígono de frecuencias',(variable.univariate||variable.quality)?.intervals?.length?null:'Requiere valores numéricos.','Distribución'],['ogive','Ojiva acumulada',(variable.univariate||variable.quality)?.intervals?.length?null:'Requiere valores numéricos.','Distribución'],['box','Caja',advanced.box?null:'Requiere al menos dos valores numéricos.','Distribución']].map(choice=>{
       const item=[...choice],id=item[0],derived=variable.converted!=null;
+      if(q.cut){
+        if(univariateRepresentations.includes(id))item[3]='Frecuencias del corte';
+        else if(numericCutRepresentations.includes(id))item[2]=numericQuestionCut(q.cut,variable)?null:'Requiere un corte de fuente numérica.';
+        else item[2]='Esta representación no está disponible con un corte activo.';
+        return item;
+      }
       if(id==='text-content')item[3]='Datos de respuestas abiertas';
       else if(id.startsWith('text-')){item[3]='Datos de respuestas abiertas';if(derived)item[2]='Esta pregunta utiliza cantidades extraídas; las coincidencias de términos no están activas.';}
       else if(['histogram','polygon','ogive','box'].includes(id)){item[3]=derived?'Datos de respuestas abiertas':'Datos originales';if(item[2])item[2]=derived?'Las conversiones revisadas no contienen suficientes valores válidos para esta representación.':'Requiere datos numéricos originales compatibles o cantidades extraídas y revisadas. '+item[2];}
@@ -308,18 +369,22 @@
   input('advanced-comment','',value=>{if(advancedIndex!==null)config.advanced[advancedIndex].comment=value;});
   const advancedKey=item=>item.type+':'+item.questions.join('|');
   function renderAdvancedList(){
-    const container=$('advanced-list');container.replaceChildren();
+    const lists = {scatter:$('scatter-list'), radar:$('advanced-list')};
+    Object.values(lists).forEach(container => container.replaceChildren());
     config.advanced.forEach((item,index)=>{
-      if(item.type==='tabulation')return;
+      const container = lists[item.type];
+      if(!container)return;
       const row=node('div');row.className='custom-choice';const label=node('label'),check=node('input');check.type='checkbox';check.checked=item.included;check.setAttribute('aria-label','Incluir '+item.title);check.addEventListener('change',()=>{item.included=check.checked;invalidate();});label.append(check,node('span','Incluir'));
       const button=node('button',item.title);button.type='button';button.dataset.advanced=String(index);button.setAttribute('aria-pressed',String(index===advancedIndex));button.addEventListener('click',()=>{advancedIndex=advancedIndex===index?null:index;renderAdvancedList();render();});row.append(label,button);
       container.append(row);
-    });if(!config.advanced.some(a=>a.type!=='tabulation'))container.append(node('p','No hay gráficos avanzados añadidos.'));
+    });
+    if (!lists.scatter.childElementCount) lists.scatter.append(node('p','No hay dispersiones añadidas.'));
+    if (!lists.radar.childElementCount) lists.radar.append(node('p','No hay radares añadidos.'));
   }
   function addAdvanced(type,ids,title){
     const key=type+':'+ids.join('|');let index=config.advanced.findIndex(item=>advancedKey(item)===key);
     if(index<0){config.advanced.push({type,questions:ids,title:title.slice(0,200),comment:'',included:true});index=config.advanced.length-1;}else config.advanced[index].included=true;
-    advancedIndex=index;renderAdvancedList();invalidate();$('advanced-status').textContent='Gráfico añadido a la configuración. Revisa su vista previa y sus bases.';
+    advancedIndex=index;renderAdvancedList();invalidate();$(type==='scatter'?'scatter-status':'advanced-status').textContent='Gráfico añadido a la configuración. Revisa su vista previa y sus bases.';
   }
   const advancedOptions=bootstrap.advancedOptions||{numeric:[],radar:[]};
   function updateReportMetadata(result,options){
@@ -331,16 +396,17 @@
     if(window.ReportDrafts.reconcileReportQuestions(config,bootstrap.result.variables)){
       draftStatus.textContent='Se ajustaron las representaciones que ya no están disponibles tras actualizar el diccionario.';
     }
-    if(screen==='pregunta')questionButtons();
+    if(screen==='pregunta'){questionCutPanel=null;questionButtons();}
   }
   function renderAdvancedOptions(){
     for(const id of ['scatter-x','scatter-y']){const selected=$(id).value;$(id).replaceChildren();advancedOptions.numeric.forEach(item=>{const option=node('option',item.label+' ('+item.unit+')');option.value=item.id;$(id).append(option);});if(advancedOptions.numeric.some(item=>item.id===selected))$(id).value=selected;else if(id==='scatter-y'&&advancedOptions.numeric.length>1)$(id).selectedIndex=1;}
     $('add-scatter').disabled=advancedOptions.numeric.length<2;$('radar-options').replaceChildren();
+    $('scatter-status').textContent=advancedOptions.numeric.length<2?'Se necesitan dos preguntas numéricas disponibles en este conjunto.':'';
     advancedOptions.radar.forEach(item=>{const button=node('button',item.title);button.type='button';button.className='button button-outline';button.addEventListener('click',()=>addAdvanced('radar',item.questions,item.title));$('radar-options').append(button);});
     if(!advancedOptions.radar.length)$('radar-options').append(node('p','No hay paneles compatibles de cinco criterios de empleadores con su escala original en este conjunto.'));
   }
   renderAdvancedOptions();
-  $('add-scatter').addEventListener('click',()=>{const x=$('scatter-x').value,y=$('scatter-y').value;if(!x||!y||x===y){$('advanced-status').textContent='Selecciona dos magnitudes distintas.';return;}addAdvanced('scatter',[x,y],advancedOptions.numeric.find(item=>item.id===x).label+' × '+advancedOptions.numeric.find(item=>item.id===y).label);});
+  $('add-scatter').addEventListener('click',()=>{const x=$('scatter-x').value,y=$('scatter-y').value;if(!x||!y||x===y){$('scatter-status').textContent='Selecciona dos magnitudes distintas.';return;}addAdvanced('scatter',[x,y],advancedOptions.numeric.find(item=>item.id===x).label+' × '+advancedOptions.numeric.find(item=>item.id===y).label);});
   const questionKinds=()=>[...root.querySelectorAll('[data-question-kind]:checked')].map(input=>input.dataset.questionKind);
   const visibleQuestionIds=()=>reportVisibleQuestions(questions(),bootstrap.result.variables,questionKinds());
   function applyQuestionFilters(){
@@ -479,19 +545,21 @@
       const key=previewKey();
       const data=previewCache.get(key)||await post('/admin/reportes/personalizar/vista-previa'+(cross?'?focusCross='+encodeURIComponent(cross):''),window.ReportDrafts.reportServerConfiguration(config),controller.signal);
       if(token===sequence){if(previewCache.size>=6)previewCache.delete(previewCache.keys().next().value);previewCache.set(key,data);}
-      if(token!==sequence)return;latest=data;for(const v of data.catalog?.display_result?.variables||[]){const original=bootstrap.result.variables.find(q=>q.question_id===v.question_id);if(original){if(v.text_counts)original.text_counts=v.text_counts;else delete original.text_counts;}}if(screen==='pregunta')questionButtons();expectedHash=data.hash;$('custom-generate').disabled=false;status('Vista previa verificada con el corte congelado.');render();prepareReport();
+      if(token!==sequence)return;latest=data;for(const v of data.catalog?.display_result?.variables||[]){const original=bootstrap.result.variables.find(q=>q.question_id===v.question_id);if(original&&!v.cut_source){if(v.text_counts)original.text_counts=v.text_counts;else delete original.text_counts;}}if(screen==='pregunta')questionButtons();expectedHash=data.hash;$('custom-generate').disabled=false;status('Vista previa verificada con el corte congelado.');render();prepareReport();
     }catch(error){if(token!==sequence)return;if(!error.sessionRequired)latest=null;expectedHash='';status(error.name==='AbortError'?'La vista previa superó el tiempo de espera. Puedes volver a intentar; se conserva el mismo corte de datos.':error.message+(error.sessionRequired&&latest?' La vista mostrada corresponde a la última revisión cargada.':''),true);
       if(error.status===400){rejectedPreviewKey=previewKey();if(crossReportError){crossReportError.textContent='Configuración del reporte: '+error.message;crossReportError.hidden=false;}}
       render();}
     finally{clearTimeout(timeout);}
   }
   function render(){
-    const containers=['full-preview','question-list-preview','question-editor-preview','cross-list-preview','edit-cross-preview','advanced-list-preview','advanced-editor-preview','text-preview'];containers.forEach(id=>$(id).replaceChildren());
+    const containers=['full-preview','question-list-preview','question-editor-preview','cross-list-preview','edit-cross-preview','scatter-preview','advanced-list-preview','advanced-editor-preview','text-preview'];containers.forEach(id=>$(id).replaceChildren());
     root.querySelectorAll('[data-question]').forEach(button=>{button.setAttribute('aria-pressed',String(button.dataset.question===question));button.textContent=questions().find(q=>q.id===button.dataset.question).title;});
     root.querySelectorAll('[data-cross]').forEach(button=>{button.setAttribute('aria-pressed',String(button.dataset.cross===cross));button.textContent=config.crossSettings.find(item=>item.id===button.dataset.cross)?.title||crossName(bootstrap.crosses.find(item=>item.id===button.dataset.cross));});
     $('custom-edit-cross').hidden=!cross;
     $('custom-edit-question').hidden=!question;$('question-hint').hidden=!!question;$('cross-hint').hidden=!!cross;
-    $('edit-advanced').hidden=advancedIndex===null;$('advanced-hint').hidden=advancedIndex!==null;
+    const advancedSelection=config.advanced[advancedIndex];
+    $('edit-advanced').hidden=advancedSelection?.type!=='radar';$('advanced-hint').hidden=advancedSelection?.type==='radar';
+    $('edit-scatter').hidden=advancedSelection?.type!=='scatter';$('scatter-hint').hidden=advancedSelection?.type==='scatter';
     if(!latest)return;
     const draw=(container,html,content)=>{
       const source=node('div');source.innerHTML=html;
@@ -518,9 +586,10 @@
       if(section){draw(target,section.outerHTML,latest.catalog);addComparisonView(target,result);}
       else target.append(node('p','Activa una representación para previsualizar esta comparación.'));
     }
-    if((screen==='avanzados'||screen==='avanzado')&&advancedIndex!==null){
-      const source=node('div');source.innerHTML=latest.catalogHtml;const key=advancedKey(config.advanced[advancedIndex]),section=[...source.querySelectorAll('[data-advanced-id]')].find(item=>item.dataset.advancedId===key);
-      if(section)draw($(screen==='avanzados'?'advanced-list-preview':'advanced-editor-preview'),section.outerHTML,latest.catalog);
+    if(['avanzados','avanzado','dispersion'].includes(screen)&&advancedSelection){
+      const source=node('div');source.innerHTML=latest.catalogHtml;const key=advancedKey(advancedSelection),section=[...source.querySelectorAll('[data-advanced-id]')].find(item=>item.dataset.advancedId===key);
+      const target={avanzados:'advanced-list-preview',avanzado:'advanced-editor-preview',dispersion:'scatter-preview'};
+      if(section)draw($(target[screen]),section.outerHTML,latest.catalog);
     }
     if(screen==='presentacion'){
       const t=latest.content.template,p=$('text-preview');p.append(node('h3',t.title));if(config.context)p.append(node('p','Contexto y fuentes incluidos · corte '+bootstrap.cutoff));
@@ -693,23 +762,29 @@
     location.hash = 'cruce-nuevo';
   });
   function route(){
-    const next=(location.hash.slice(1)||'reporte');if(!['reporte','personalizar','preguntas','pregunta','cruces','cruce-nuevo','cruce-editar','avanzados','avanzado','tabulaciones','presentacion'].includes(next)){location.hash='reporte';return;}
+    const next=(location.hash.slice(1)||'reporte');if(!['reporte','personalizar','preguntas','pregunta','cruces','cruce-nuevo','cruce-editar','dispersion','avanzados','avanzado','tabulaciones','presentacion'].includes(next)){location.hash='reporte';return;}
     if(next==='preguntas'&&screen!=='pregunta')question=null;if(next==='cruces'&&!['cruces','cruce-editar','cruce-nuevo'].includes(screen))cross=null;
     if(next==='pregunta'&&!question){location.hash='preguntas';return;}
     if(next==='cruce-editar'&&!cross){location.hash='cruces';return;}
     if(next!=='cruce-nuevo'){pairController?.abort();pairSequence++;newDispose?.();newDispose=null;replacingCross=null;}
     else if(screen!=='cruce-nuevo'){pairHash='';pairPreview=null;$('new-cross-preview').replaceChildren();$('new-cross-status').textContent='Selecciona dos preguntas compatibles.';renderCandidates();
       representationButtons($('new-cross-representations'),pairRepresentations,crossChoices,()=>{saveDraft();pairHash='';pairPreview=null;pairSequence++;pairController?.abort();newDispose?.();newDispose=null;$('new-cross-preview').replaceChildren();renderCandidates();if(pairRepresentations.length)previewPair();else $('new-cross-status').textContent='Activa al menos una representación.';});if(pair.length===2)previewPair();}
-    if(next==='avanzados'&&screen!=='avanzado')advancedIndex=null;if(next==='avanzado'&&advancedIndex===null){location.hash='avanzados';return;}
+    if(['avanzados','dispersion'].includes(next)&&screen!=='avanzado')advancedIndex=null;if(next==='avanzado'&&advancedIndex===null){location.hash='avanzados';return;}
     screen=next;root.querySelectorAll('[data-custom-screen]').forEach(section=>section.hidden=section.dataset.customScreen!==screen);
-    const titles={tabulaciones:'Tabulaciones cruzadas',reporte:'Generar reporte',personalizar:'Personalizar reporte',preguntas:'Preguntas y gráficos',pregunta:'Configurar esta pregunta',cruces:'Comparaciones del reporte','cruce-nuevo':'Crear comparación','cruce-editar':'Editar comparación',avanzados:'Gráficos avanzados',avanzado:'Configurar gráfico avanzado',presentacion:'Presentación y comentarios'};
+    const titles={tabulaciones:'Tabulaciones cruzadas',reporte:'Generar reporte',personalizar:'Personalizar reporte',preguntas:'Preguntas y gráficos',pregunta:'Configurar esta pregunta',cruces:'Comparaciones del reporte','cruce-nuevo':'Crear comparación','cruce-editar':'Editar comparación',dispersion:'Dispersión',avanzados:'Gráficos avanzados',avanzado:'Configurar gráfico avanzado',presentacion:'Presentación y comentarios'};
     $('custom-heading').textContent=screen==='reporte'&&editingTemplate?(templateEditor.id?'Editar plantilla':'Crear plantilla'):titles[screen];$('custom-back').hidden=screen==='reporte';$('custom-back').href=screen==='personalizar'?'#reporte':screen==='pregunta'?'#preguntas':'#personalizar';
     if(screen==='pregunta'){const q=active();$('question-title').value=q.title;$('question-comment').value=q.comment;$('question-original').textContent=bootstrap.result.variables.find(v=>v.question_id===question).label;questionButtons();}
     if(screen==='cruce-editar'){const setting=crossSetting(cross);$('edit-cross-title').value=setting.title;$('edit-cross-comment').value=setting.comment;const editCuts=$('edit-saved-cross-cuts');if(editCuts)editCuts.hidden=!cutEditor||!bootstrap.crosses.find(item=>item.id===cross)?.spec?.rowQuestion;representationButtons($('edit-cross-representations'),setting.representations,crossChoices,invalidate);if(!hasCrossPreview(cross))refresh();}
-    if(screen.startsWith('cruce-'))$('custom-back').href='#cruces';
-    $('custom-back').textContent=screen.startsWith('cruce-')?'← Comparaciones':screen==='pregunta'?'← Preguntas y gráficos':screen==='personalizar'?'← Volver al reporte':'← Personalizar';
-    if(screen==='avanzados')renderAdvancedList();
-    if(screen==='avanzado'){const setting=config.advanced[advancedIndex];$('advanced-title').value=setting.title;$('advanced-comment').value=setting.comment;$('custom-back').href='#avanzados';$('custom-back').textContent='← Gráficos avanzados';}
+    const inCrossEditor=screen.startsWith('cruce-')||screen==='dispersion';
+    if(inCrossEditor)$('custom-back').href='#cruces';
+    $('custom-back').textContent=inCrossEditor?'← Comparaciones':screen==='pregunta'?'← Preguntas y gráficos':screen==='personalizar'?'← Volver al reporte':'← Personalizar';
+    if(screen==='avanzados'||screen==='dispersion')renderAdvancedList();
+    if(screen==='avanzado'){
+      const setting=config.advanced[advancedIndex], scatter=setting.type==='scatter';
+      $('advanced-title').value=setting.title;$('advanced-comment').value=setting.comment;
+      $('custom-back').href=$('back-advanced-editor').href=scatter?'#dispersion':'#avanzados';
+      $('custom-back').textContent=scatter?'← Dispersión':'← Gráficos avanzados';
+    }
     if(screen==='tabulaciones')tabulationEditor.show();else tabulationEditor.hide();
     render();
     if(!root.querySelector('dialog[open]'))$('custom-heading').focus({preventScroll:true});

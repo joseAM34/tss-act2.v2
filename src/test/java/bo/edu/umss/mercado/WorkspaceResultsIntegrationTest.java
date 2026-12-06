@@ -164,6 +164,27 @@ class WorkspaceResultsIntegrationTest {
                 .andExpect(jsonPath("$.cross.result.table.observed[0][1]").value(1))
                 .andExpect(jsonPath("$.cross.result.column_options[1].label").value("≥ 1 y < 1.5 años"));
         var cut = new ReportCrossCuts.Cut("numeric", List.of("1.50","1.25"), List.of());
+        var univariateQuestions = config.questions().stream().map(q -> q.id().equals("vida_profesional")
+                ? new ReportCustomization.Question(q.id(), true, q.title(), q.comment(),
+                        List.of("table","bars","histogram","polygon","ogive","box"), false, cut)
+                : q).toList();
+        var univariate = new ReportCustomization.Configuration(analysis,config.title(),"",true,true,true,"",univariateQuestions,List.of());
+        mvc.perform(post("/admin/reportes/personalizar/vista-previa").with(csrf()).contentType("application/json")
+                        .content(CanonicalJson.json(univariate)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.catalog.display_result.variables[?(@.question_id == 'vida_profesional')].answered").value(1))
+                .andExpect(jsonPath("$.catalog.display_result.variables[?(@.question_id == 'vida_profesional')].distribution[0].respondent_percent").value(100.0))
+                .andExpect(jsonPath("$.catalog.display_result.variables[?(@.question_id == 'vida_profesional')].univariate.n").value(1))
+                .andExpect(jsonPath("$.catalog.display_result.variables[?(@.question_id == 'vida_profesional')].advanced.histogram.bins[0].lower").value(1.5))
+                .andExpect(jsonPath("$.html").value(containsString("Corte aplicado")))
+                .andExpect(jsonPath("$.html").value(containsString("data-representation=\"histogram\"")))
+                .andExpect(jsonPath("$.html").value(containsString("data-representation=\"polygon\"")))
+                .andExpect(jsonPath("$.html").value(containsString("data-representation=\"ogive\"")))
+                .andExpect(jsonPath("$.html").value(containsString("La caja requiere al menos dos envíos")))
+                .andExpect(jsonPath("$.html").value(containsString("data-representation=\"bars\"")));
+        var univariateContent = reports.preview(univariate, ACTOR);
+        var univariateId = reports.generateCustomized(univariate, CanonicalJson.hash(univariateContent), ACTOR);
+        assertThat(CanonicalJson.hash(reports.get(univariateId).get("content"))).isEqualTo(CanonicalJson.hash(univariateContent));
         var customizedTab = new ReportCustomization.Advanced("tabulation",List.of("sector","vida_profesional"),
                 "Experiencia agrupada","",true,Map.of("vida_profesional",cut),"vida_profesional");
         String tabEndpoint="/admin/reportes/personalizar/tabulaciones/vista-previa";

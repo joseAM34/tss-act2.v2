@@ -84,7 +84,7 @@ public class ReportPresentationTemplates {
                 null, axis.selectedRanges());
     }
     private static ReportCustomization.Configuration clean(ReportCustomization.Configuration c,String analysis,List<String> ids,List<ReportCustomization.Cross> settings){
-        return new ReportCustomization.Configuration(analysis,c.title(),c.introduction(),c.context(),c.tables(),c.charts(),"",c.questions().stream().map(q->new ReportCustomization.Question(q.id(),q.included(),q.title(),"",q.sensitiveAcknowledged()?List.of("table"):q.representations())).toList(),ids,settings,c.advanced()==null?null:c.advanced().stream().map(ReportPresentationTemplates::cleanAdvanced).toList());
+        return new ReportCustomization.Configuration(analysis,c.title(),c.introduction(),c.context(),c.tables(),c.charts(),"",c.questions().stream().map(q->new ReportCustomization.Question(q.id(),q.included(),q.title(),"",q.sensitiveAcknowledged()?List.of("table"):q.representations(),false,q.cut())).toList(),ids,settings,c.advanced()==null?null:c.advanced().stream().map(ReportPresentationTemplates::cleanAdvanced).toList());
     }
     private static ReportCustomization.Advanced cleanAdvanced(ReportCustomization.Advanced a){
         if(a.cuts()!=null&&a.cuts().values().stream().anyMatch(cut->"original-text".equals(cut.source())))

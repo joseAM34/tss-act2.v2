@@ -74,6 +74,7 @@ function reportLocalCoverage(packet, config) {
 }
 
 function projectReportLocal(packet, config, doc = document) {
+  if (config.questions.some(question => question.cut)) return null;
   if ((config.advanced||[]).some(item=>item.included&&item.type==='tabulation'&&item.cuts&&Object.keys(item.cuts).length)) return null;
   if (!reportLocalCoverage(packet, config)) return null;
   const content = JSON.parse(JSON.stringify(packet.content));

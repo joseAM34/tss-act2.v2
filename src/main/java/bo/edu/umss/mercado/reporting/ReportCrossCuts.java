@@ -150,7 +150,12 @@ public class ReportCrossCuts {
         return resolve(logical,id,cut,null);
     }
     GenericCrossService.Axis resolve(Map<String,Object> logical,String id,Cut cut,Map<String,Map<String,Object>> frozen) {
-        if (cut == null) return null;
+        return cut == null ? null : resolveWithValues(logical, id, cut, frozen).axis();
+    }
+
+    record ResolvedCut(GenericCrossService.Axis axis, List<Object> numericValues, String unit) {}
+
+    ResolvedCut resolveWithValues(Map<String,Object> logical,String id,Cut cut,Map<String,Map<String,Object>> frozen) {
         var source = sources(logical, id,frozen).get(cut.source());
         if (source == null) throw new IllegalArgumentException("La fuente seleccionada no está disponible.");
         var values = cut.values() == null
@@ -214,8 +219,9 @@ public class ReportCrossCuts {
             }
             return List.copyOf(positions);
         }).toList();
-        return new GenericCrossService.Axis(cut.source(), source.hash(), activeLabels, values,
+        var axis = new GenericCrossService.Axis(cut.source(), source.hash(), activeLabels, values,
                 ranges.stream().map(r -> List.of(r.minimum(), r.maximum())).toList(), assignments, source.multiple(), selectedRanges);
+        return new ResolvedCut(axis, source.numeric() ? source.values() : null, source.unit());
     }
 
     private List<BigDecimal> bounds(Source source) {

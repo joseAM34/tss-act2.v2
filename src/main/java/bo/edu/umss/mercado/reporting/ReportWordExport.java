@@ -39,6 +39,7 @@ public final class ReportWordExport {
         return doc.finish();
     }
     private static void base(WordDocument doc,Map<String,Object> v){
+        if(v.containsKey("cut_source")){doc.paragraph(v.get("method"));return;}
         if(v.containsKey("converted"))doc.paragraph("Valores derivados de equivalencias revisadas · Convertidas: "+v.get("converted")+" · Pendientes excluidas: "+v.get("pending")+". Los originales se conservan; una respuesta sin equivalencia no cuenta como cero.");
         doc.paragraph("Total: "+s(v.get("total"))+" · Con valor: "+s(v.get("answered"))+" · Sin respuesta: "+s(v.get("missing"))+" · No aplica: "+s(v.get("not_applicable"))+" · Base aplicable: "+s(v.get("applicable_base"))+" · % respuesta: "+s(v.get("response_percent")));
         if(v.get("source_versions")!=null)doc.paragraph("Versiones que aportan esta pregunta: "+v.get("source_versions"));
@@ -47,6 +48,7 @@ public final class ReportWordExport {
     private static void distribution(WordDocument doc,Map<String,Object> v){
         var rows=new ArrayList<List<?>>();
         if(v.get("univariate") instanceof Map<?,?>){
+            if(v.containsKey("cut_source")) frequencyTable(doc,v);
             var u=map(v.get("univariate"));doc.paragraph("Base numérica n = "+u.get("n"));
             for(var group:UnivariatePresentation.groups(u)){doc.heading(group.title(),4);rows=new ArrayList<>();rows.add(row("Medida","Fórmula","Resultado","Unidad"));for(var m:group.measures())rows.add(row(m.label(),m.formula(),m.display(),m.unit()));doc.table(rows);}
             doc.paragraph(UnivariatePresentation.QUANTILES);doc.paragraph(u.get("method"));
@@ -55,12 +57,16 @@ public final class ReportWordExport {
             doc.heading("Frecuencias por intervalos",4);doc.paragraph(u.get("interval_method"));rows=new ArrayList<>();rows.add(row("Intervalo","Marca de clase","Frecuencia absoluta (fi)","Frecuencia relativa (hi)","Porcentaje (%)","Frecuencia acumulada (Fi)","Porcentaje acumulado (%)"));for(var f:maps(u.get("intervals")))rows.add(row("["+s(f.get("lower"))+", "+s(f.get("upper"))+(yes(f.get("closed_upper"))?"]":")"),f.get("midpoint"),f.get("count"),f.get("relative"),f.get("percent"),f.get("cumulative"),f.get("cumulative_percent")));doc.table(rows);return;
         }
         if(v.get("numeric") instanceof Map<?,?>){var n=map(v.get("numeric"));rows.add(row("Medida","Valor","Base numérica"));for(String k:List.of("min","max","mean","median","sample_standard_deviation"))rows.add(row(switch(k){case "min"->"Mínimo";case "max"->"Máximo";case "mean"->"Media";case "median"->"Mediana";default->"Desviación estándar muestral";},n.get(k),n.get("n")));}
-        else{
-            boolean multiple="checkbox".equals(v.get("type"));
-            rows.add(multiple?row("Opción / estado","Frecuencia absoluta (fi)","Base de cálculo (n)","Frecuencia relativa (hi)","Porcentaje (%)","Total de selecciones (m)","Frecuencia relativa por selección","Porcentaje por selección (%)"):row("Opción / estado","Frecuencia absoluta (fi)","Base de cálculo (n)","Frecuencia relativa (hi)","Porcentaje (%)"));
-            for(var f:FrequencyPresentation.rows(v))rows.add(multiple?row(f.label(),f.count(),f.base(),f.relativeText(),f.percentText(),f.selections(),f.selectionRelativeText(),f.selectionPercentText()):row(f.label(),f.count(),f.base(),f.relativeText(),f.percentText()));
-            doc.paragraph(FrequencyPresentation.HELP);if(multiple)doc.paragraph(FrequencyPresentation.MULTIPLE_HELP);
-        }
+        else {frequencyTable(doc,v);return;}
+        doc.table(rows);
+    }
+    private static void frequencyTable(WordDocument doc,Map<String,Object> v){
+        var rows=new ArrayList<List<?>>();
+        boolean multiple="checkbox".equals(v.get("type"));
+        rows.add(multiple?row("Opción / estado","Frecuencia absoluta (fi)","Base de cálculo (n)","Frecuencia relativa (hi)","Porcentaje (%)","Total de selecciones (m)","Frecuencia relativa por selección","Porcentaje por selección (%)"):row("Opción / estado","Frecuencia absoluta (fi)","Base de cálculo (n)","Frecuencia relativa (hi)","Porcentaje (%)"));
+        for(var f:FrequencyPresentation.rows(v))rows.add(multiple?row(f.label(),f.count(),f.base(),f.relativeText(),f.percentText(),f.selections(),f.selectionRelativeText(),f.selectionPercentText()):row(f.label(),f.count(),f.base(),f.relativeText(),f.percentText()));
+        doc.paragraph(FrequencyPresentation.HELP);
+        if(multiple)doc.paragraph(FrequencyPresentation.MULTIPLE_HELP);
         doc.table(rows);
     }
     private static void variable(WordDocument doc,Map<String,Object> v,boolean charts)throws IOException{

@@ -37,6 +37,9 @@ function reconcileReportQuestions(config, variables, mustAcknowledge = false) {
     if (variable.univariate?.n > 0 || (variable.quality?.kind === 'NUMERIC' && variable.quality.n > 0)) {
       allowed.add('polygon'); allowed.add('ogive');
     }
+    if (question.cut?.source === 'numeric' || question.cut?.source === 'original' && variable.treatment === 'MAGNITUD_ENTERA') {
+      ['histogram','polygon','ogive','box'].forEach(key => allowed.add(key));
+    }
     const retained = question.representations.filter(key => allowed.has(key));
     if (retained.length === question.representations.length) continue;
     if (question.included && !retained.some(key => ['table','text-content','text-table'].includes(key) ? config.tables : config.charts)) {
@@ -60,7 +63,7 @@ function reportLocalCrossForPair(crosses, snapshot) {
 function reportDraftConfiguration(config) {
   const pick = (item, fields) => Object.fromEntries(fields.map(key => [key, item[key]]));
   const copy = pick(config, ['analysisId', 'title', 'introduction', 'context', 'tables', 'charts', 'comment', 'assumeIndependent', 'exploratorySmallCounts']);
-  copy.questions = config.questions.map(q => ({...pick(q, ['id', 'included', 'title', 'comment', 'representations']), sensitiveAcknowledged: false}));
+  copy.questions = config.questions.map(q => ({...pick(q, ['id', 'included', 'title', 'comment', 'representations', 'cut']), sensitiveAcknowledged: false}));
   copy.crossIds = [...config.crossIds];
   copy.crossSettings = (config.crossSettings || []).map(c => pick(c, ['id', 'title', 'comment', 'representations']));
   copy.advanced = (config.advanced || []).map(a => pick(a, ['type', 'questions', 'title', 'comment', 'included','cuts','mean']));

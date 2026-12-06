@@ -29,8 +29,7 @@ public final class ReportAdvancedProjection {
         var enriched=new LinkedHashMap<>(result);var variables=new ArrayList<Map<String,Object>>();
         for(var original:(List<Map<String,Object>>)result.get("variables")){
             var v=new LinkedHashMap<>(original);String id=(String)v.get("question_id");var advanced=new LinkedHashMap<String,Object>();
-            if(v.get("numeric")!=null){var values=numbers(logical,id);if(!values.isEmpty())advanced.put("histogram",histogram(values));
-                if(values.size()>=2){var stats=StatisticalMath.numeric(values);advanced.put("box",map("values",List.of(stats.get("min"),stats.get("q1"),stats.get("median"),stats.get("q3"),stats.get("max")),"n",values.size(),"method","Cuartiles tipo 7; bigotes mínimo/máximo; sin clasificación de atípicos."));}}
+            if(v.get("numeric")!=null)advanced.putAll(numericCharts(numbers(logical,id)));
             if(!rows(logical).isEmpty()&&rows(logical).stream().allMatch(r->r.get("submitted_at") instanceof String)){
                 var counts=new TreeMap<YearMonth,Integer>();for(var row:rows(logical)){var month=YearMonth.from(Instant.parse((String)row.get("submitted_at")).atZone(ZoneId.of("America/La_Paz")));counts.putIfAbsent(month,0);if(value(row,id)!=null)counts.merge(month,1,Integer::sum);}
                 YearMonth start=logical.get("from_date")==null?counts.firstKey():YearMonth.from(LocalDate.parse(logical.get("from_date").toString()));
@@ -58,6 +57,16 @@ public final class ReportAdvancedProjection {
         var bins=new ArrayList<Map<String,Object>>();int[] counts=new int[k];for(double n:values)counts[min==max?0:Math.min(k-1,(int)((n-min)/width))]++;
         for(int i=0;i<k;i++)bins.add(map("lower",min+i*width,"upper",i==k-1?max:min+(i+1)*width,"closed_upper",i==k-1,"count",counts[i]));
         return map("bins",bins,"n",values.size(),"method","Sturges: techo(1+log2(n)), máximo 20 intervalos iguales. Intervalos [inferior, superior); último cerrado. Valor constante: un intervalo puntual.");
+    }
+    static Map<String, Object> numericCharts(List<Double> values) {
+        var charts = new LinkedHashMap<String, Object>();
+        if (!values.isEmpty()) charts.put("histogram", histogram(values));
+        if (values.size() >= 2) {
+            var stats = StatisticalMath.numeric(values);
+            charts.put("box", map("values", List.of(stats.get("min"), stats.get("q1"), stats.get("median"), stats.get("q3"), stats.get("max")),
+                    "n", values.size(), "method", "Cuartiles tipo 7; bigotes mínimo/máximo; sin clasificación de atípicos."));
+        }
+        return charts;
     }
     public static List<Map<String,Object>> charts(ReportCustomization.Configuration configuration,Map<String,Object> logical){
         return charts(configuration,logical,null);

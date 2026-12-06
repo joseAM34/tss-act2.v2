@@ -206,7 +206,8 @@ public class ReportService {
         }
         var definition=ReportCustomization.template(config);
         var content=build(new Revision(null,null,0,actor,"",CanonicalJson.hash(definition),definition),config.analysisId(),config.crossIds(),config.comment(),actor);
-        content.put("format","REPORTE_HTML_V3");content.put("presentation",config);content.put("display_result",ReportCustomization.display(config,analysis));
+        content.put("format","REPORTE_HTML_V3");content.put("presentation",config);
+        content.put("display_result",ReportCustomization.display(config,ReportUnivariateCuts.apply(config,analysis,textLogical,textSelections,crossCuts)));
         content.put("univariate_projection_version",1);
         content.put("text_dictionary",map("revision",dictionary.revision(),"rules",dictionary.rules(),"hash",CanonicalJson.hash(dictionary.rules())));
         content.put("text_projection_version",3);content.put("text_dictionaries",textSelections);content.put("descriptive_profile",bo.edu.umss.mercado.statistics.DescriptiveProfile.PROTOCOL);
@@ -275,6 +276,10 @@ public class ReportService {
             ReportCustomization.validate(config,analysis);
             if(!advanced&&ReportCustomization.multiple(config)!= "REPORTE_HTML_V5".equals(content.get("format")))throw corrupt();
             if(advanced){var logical=(Map<String,Object>)preparation.bundle((String)analysis.get("preparation_id")).get("logical");if(!CanonicalJson.hash(advancedCharts(config,logical,(Map<String,Map<String,Object>>)content.getOrDefault("text_dictionaries",Map.of()))).equals(CanonicalJson.hash(content.get("advanced_charts"))))throw corrupt();}
+            if(config.questions().stream().anyMatch(q->q.included()&&q.cut()!=null)){
+                var logical=(Map<String,Object>)preparation.bundle((String)analysis.get("preparation_id")).get("logical");
+                analysis=ReportUnivariateCuts.apply(config,analysis,logical,(Map<String,Map<String,Object>>)content.getOrDefault("text_dictionaries",Map.of()),crossCuts);
+            }
             if(!CanonicalJson.hash(ReportCustomization.display(config,analysis)).equals(CanonicalJson.hash(content.get("display_result"))))throw corrupt();
             if(!CanonicalJson.hash(ReportCustomization.template(config)).equals(CanonicalJson.hash(content.get("template"))) || !config.comment().equals(content.get("comment")))throw corrupt();
             if(!config.crossIds().equals(((List<Map<String,Object>>)content.get("crosses")).stream().map(c->c.get("id")).toList()))throw corrupt();
