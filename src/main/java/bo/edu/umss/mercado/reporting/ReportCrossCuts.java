@@ -10,8 +10,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class ReportCrossCuts {
     public record Cut(String source, List<String> values, List<Range> ranges,
-                      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean fixedBounds) {
-        public Cut(String source,List<String> values,List<Range> ranges){this(source,values,ranges,null);}
+                      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Boolean fixedBounds,
+                      @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<Integer> selectedRanges) {
+        public Cut(String source,List<String> values,List<Range> ranges){this(source,values,ranges,null,null);}
+        public Cut(String source,List<String> values,List<Range> ranges,Boolean fixedBounds){this(source,values,ranges,fixedBounds,null);}
     }
     public record Range(String minimum, String maximum) {}
     private record Source(List<Object> values, Map<String, String> options, Map<String, String> labels,
@@ -125,15 +127,21 @@ public class ReportCrossCuts {
     public List<Map<String, Object>> options(Map<String, Object> logical, String id) {
         return sources(logical, id).entrySet().stream().map(entry -> {
             var source = entry.getValue();
-            var bounds = bounds(source);
+            var observed = new TreeSet<BigDecimal>();
+            if (source.numeric()) {
+                for (Object value : source.values()) {
+                    if (value != null) observed.add(decimal(value.toString()));
+                }
+            }
             var option = new LinkedHashMap<String, Object>();
             option.put("id", entry.getKey());
             option.put("numeric", source.numeric());
             option.put("unit", source.unit());
             option.put("sourceHash", source.hash());
-            option.put("minimum", bounds.isEmpty() ? null : bounds.getFirst().toPlainString());
-            option.put("maximum", bounds.isEmpty() ? null : bounds.getLast().toPlainString());
+            option.put("minimum", observed.isEmpty() ? null : observed.first().toPlainString());
+            option.put("maximum", observed.isEmpty() ? null : observed.last().toPlainString());
             option.put("options", source.options().entrySet().stream().map(o -> Map.of("value", o.getKey(), "label", o.getValue())).toList());
+            if (source.numeric()) option.put("observedValues", observed.stream().map(BigDecimal::toPlainString).toList());
             return (Map<String, Object>) option;
         }).toList();
     }
@@ -149,6 +157,12 @@ public class ReportCrossCuts {
                 ? ("terms".equals(cut.source()) ? List.copyOf(source.labels().keySet()) : List.<String>of())
                 : cut.values();
         var ranges = cut.ranges() == null ? List.<Range>of() : cut.ranges();
+        var selectedRanges = cut.selectedRanges();
+        if (selectedRanges != null && (selectedRanges.isEmpty()
+                || new HashSet<>(selectedRanges).size() != selectedRanges.size()
+                || selectedRanges.stream().anyMatch(index -> index == null || index < 0 || index >= ranges.size()))) {
+            throw new IllegalArgumentException("Selecciona al menos un rango disponible sin repetir.");
+        }
         if (values.size() + ranges.size() == 0 || values.size() + ranges.size() > 2500
                 || (!values.isEmpty() && !ranges.isEmpty()) || values.stream().anyMatch(Objects::isNull)
                 || ranges.stream().anyMatch(Objects::isNull) || new HashSet<>(values).size() != values.size()) {
@@ -174,6 +188,14 @@ public class ReportCrossCuts {
             if (!ranges.isEmpty() || !source.labels().keySet().containsAll(values)) throw new IllegalArgumentException("Selecciona categorías disponibles.");
             values.forEach(value -> labels.add(source.labels().get(value)));
         }
+        var activePositions = new HashMap<Integer, Integer>();
+        var activeLabels = new ArrayList<String>();
+        for (int i = 0; i < labels.size(); i++) {
+            if (selectedRanges == null || selectedRanges.contains(i)) {
+                activePositions.put(i, activeLabels.size());
+                activeLabels.add(labels.get(i));
+            }
+        }
         var assignments = source.values().stream().map(value -> {
             var positions = new ArrayList<Integer>();
             if (value == null) return null;
@@ -182,7 +204,7 @@ public class ReportCrossCuts {
                 for (int i = 0; i < intervals.size(); i++) {
                     var bounds = intervals.get(i);
                     if (number.compareTo(bounds.getFirst()) >= 0 && number.compareTo(bounds.getLast()) <= 0) {
-                        positions.add(i);
+                        if (activePositions.containsKey(i)) positions.add(activePositions.get(i));
                         break;
                     }
                 }
@@ -192,8 +214,8 @@ public class ReportCrossCuts {
             }
             return List.copyOf(positions);
         }).toList();
-        return new GenericCrossService.Axis(cut.source(), source.hash(), labels, values,
-                ranges.stream().map(r -> List.of(r.minimum(), r.maximum())).toList(), assignments, source.multiple());
+        return new GenericCrossService.Axis(cut.source(), source.hash(), activeLabels, values,
+                ranges.stream().map(r -> List.of(r.minimum(), r.maximum())).toList(), assignments, source.multiple(), selectedRanges);
     }
 
     private List<BigDecimal> bounds(Source source) {

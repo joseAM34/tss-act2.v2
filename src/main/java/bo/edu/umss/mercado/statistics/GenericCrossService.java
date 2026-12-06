@@ -16,7 +16,13 @@ import static bo.edu.umss.mercado.statistics.StatisticalMath.map;
 public class GenericCrossService {
     public static final String PROTOCOL = "CRUCE_GENERAL_V1";
     public record Axis(String source, String sourceHash, List<String> labels, List<String> values,
-                       List<List<String>> ranges, List<List<Integer>> assignments, boolean multiple) {}
+                       List<List<String>> ranges, List<List<Integer>> assignments, boolean multiple,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) List<Integer> selectedRanges) {
+        public Axis(String source, String sourceHash, List<String> labels, List<String> values,
+                    List<List<String>> ranges, List<List<Integer>> assignments, boolean multiple) {
+            this(source, sourceHash, labels, values, ranges, assignments, multiple, null);
+        }
+    }
     public record Spec(String rowQuestion, String columnQuestion, double alpha, boolean independenceDocumented,
                        String unit, String evidence, boolean structuralZeros,
                        @JsonInclude(JsonInclude.Include.NON_NULL) Axis rowAxis,

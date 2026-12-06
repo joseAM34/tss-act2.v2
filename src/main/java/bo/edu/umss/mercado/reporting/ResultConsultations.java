@@ -189,7 +189,7 @@ public class ResultConsultations {
     private Query fixed(Query query){
         if(query.cuts()==null)return query;
         var fixed=new LinkedHashMap<String,ReportCrossCuts.Cut>();
-        query.cuts().forEach((id,cut)->fixed.put(id,new ReportCrossCuts.Cut(cut.source(),cut.values(),cut.ranges(),true)));
+        query.cuts().forEach((id,cut)->fixed.put(id,new ReportCrossCuts.Cut(cut.source(),cut.values(),cut.ranges(),true,cut.selectedRanges())));
         return new Query(query.type(),query.title(),query.questions(),fixed,query.mean());
     }
     private Field fingerprint(Snapshot frame,Query query,String id){

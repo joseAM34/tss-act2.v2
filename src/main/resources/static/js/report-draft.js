@@ -83,7 +83,8 @@ function createReportDraftStore(getStorage, scope, now = Date.now) {
       .map(item => ({id:item.id, source:item.source, values:strings(item.values).slice(0,2500),
         ranges:(Array.isArray(item.ranges) ? item.ranges : []).slice(0,2500)
           .filter(range => range && typeof range.minimum === 'string' && typeof range.maximum === 'string')
-          .map(({minimum,maximum}) => ({minimum,maximum}))})),
+          .map(({minimum,maximum}) => ({minimum,maximum})),
+        ...(Array.isArray(item.selectedRanges) ? {selectedRanges:item.selectedRanges.filter(Number.isInteger).slice(0,2500)} : {})})),
     pairTitle: typeof ui.pairTitle === 'string' ? ui.pairTitle : '',
     pairComment: typeof ui.pairComment === 'string' ? ui.pairComment : '',
     tabulation: {questions:strings(ui.tabulation?.questions).slice(0,4),title:typeof ui.tabulation?.title==='string'?ui.tabulation.title.slice(0,200):'',comment:typeof ui.tabulation?.comment==='string'?ui.tabulation.comment.slice(0,1000):'',editingKey:typeof ui.tabulation?.editingKey==='string'?ui.tabulation.editingKey:'',

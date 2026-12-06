@@ -80,7 +80,8 @@ public class ReportPresentationTemplates {
             throw new IllegalArgumentException("Para guardar una plantilla reutilizable, usa términos o cantidades en los cortes de texto abierto. Los números de respuesta original pertenecen al conjunto actual.");
         }
         return new ReportCrossCuts.Cut(axis.source(), axis.values(),
-                axis.ranges().stream().map(range -> new ReportCrossCuts.Range(range.getFirst(), range.getLast())).toList());
+                axis.ranges().stream().map(range -> new ReportCrossCuts.Range(range.getFirst(), range.getLast())).toList(),
+                null, axis.selectedRanges());
     }
     private static ReportCustomization.Configuration clean(ReportCustomization.Configuration c,String analysis,List<String> ids,List<ReportCustomization.Cross> settings){
         return new ReportCustomization.Configuration(analysis,c.title(),c.introduction(),c.context(),c.tables(),c.charts(),"",c.questions().stream().map(q->new ReportCustomization.Question(q.id(),q.included(),q.title(),"",q.sensitiveAcknowledged()?List.of("table"):q.representations())).toList(),ids,settings,c.advanced()==null?null:c.advanced().stream().map(ReportPresentationTemplates::cleanAdvanced).toList());

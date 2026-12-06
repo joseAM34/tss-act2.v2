@@ -19,7 +19,7 @@
             <input type="range" step="1" data-cut-lower aria-label="Deslizador del mínimo">
             <input type="range" step="1" data-cut-upper aria-label="Deslizador del máximo">
           </div>
-          <div class="cross-cut-scale"><span data-cut-scale-min></span><span data-cut-scale-max></span></div>
+          <div class="cross-cut-scale" data-cut-scale aria-hidden="true"></div>
           <div class="cross-cut-limits">
             <label>Mínimo <input type="number" step="any" data-cut-minimum></label>
             <label>Máximo <input type="number" step="any" data-cut-maximum></label>
@@ -28,10 +28,15 @@
           <p class="field-hint">Si dos rangos comparten un límite, ese valor se cuenta en el primero que añadiste.</p>
         </div>
         <div data-cut-value-fields hidden>
-          <label>Valor exacto <input type="number" step="any" data-cut-exact></label>
-          <button type="button" class="button button-outline" data-cut-add-value>Añadir valor</button>
+          <label>Buscar valores <input type="search" data-cut-exact-search></label>
+          <div class="draft-actions">
+            <button type="button" class="button button-outline" data-cut-exact-all>Marcar todos</button>
+            <button type="button" class="button button-outline" data-cut-exact-none>Desmarcar todos</button>
+          </div>
+          <div class="cross-cut-options" data-cut-exact-options></div>
+          <p class="field-hint" role="status" data-cut-exact-status></p>
         </div>
-        <ul data-cut-groups></ul>
+        <ul class="cross-cut-groups" data-cut-groups></ul>
         <label data-cut-mean-field hidden><input type="checkbox" data-cut-mean> Mostrar también el promedio de esta pregunta</label>
       </div>
     </div>

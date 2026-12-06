@@ -47,4 +47,35 @@ class UnivariateSummaryTest {
         assertThat(updated).containsEntry("univariate_projection_version",1);
         var detailed=(Map<?,?>)rows(updated.get("variables")).getFirst().get("univariate");assertThat(detailed.get("n")).isEqualTo(2);
     }
+
+    @Test
+    void pe14EightGraduateAgesMatchTheDesktopSummary() {
+        var summary = UnivariateSummary.calculate(
+                List.of(22d, 24d, 26d, 28d, 24d, 26d, 28d, 30d), "años completos");
+
+        assertThat(summary).containsEntry("n", 8).containsEntry("modes", List.of(24d, 26d, 28d));
+        assertThat(measure(summary, "mean")).isEqualTo(26d);
+        assertThat(measure(summary, "median")).isEqualTo(26d);
+        assertThat(measure(summary, "min")).isEqualTo(22d);
+        assertThat(measure(summary, "max")).isEqualTo(30d);
+        assertThat(measure(summary, "range")).isEqualTo(8d);
+        assertThat((Double) measure(summary, "sample_variance")).isCloseTo(48d / 7, within(1e-12));
+        assertThat((Double) measure(summary, "sample_standard_deviation"))
+                .isCloseTo(Math.sqrt(48d / 7), within(1e-12));
+        assertThat((Double) measure(summary, "cv")).isCloseTo(100 * Math.sqrt(48d / 7) / 26, within(1e-10));
+        assertThat(measure(summary, "q1")).isEqualTo(24d);
+        assertThat(measure(summary, "q3")).isEqualTo(28d);
+        assertThat(measure(summary, "iqr")).isEqualTo(4d);
+        assertThat((Double) measure(summary, "p90")).isCloseTo(28.6, within(1e-12));
+
+        var frequencies = rows(summary.get("frequencies"));
+        assertThat(frequencies).extracting(row -> row.get("count")).containsExactly(1, 2, 2, 2, 1);
+        assertThat(frequencies).extracting(row -> row.get("cumulative")).containsExactly(1, 3, 5, 7, 8);
+        assertThat(frequencies.get(1)).containsEntry("relative", .25).containsEntry("cumulative_percent", 37.5);
+        var intervals = rows(summary.get("intervals"));
+        assertThat(intervals).extracting(row -> row.get("lower")).containsExactly(22d, 24d, 26d, 28d);
+        assertThat(intervals).extracting(row -> row.get("upper")).containsExactly(24d, 26d, 28d, 30d);
+        assertThat(intervals).extracting(row -> row.get("count")).containsExactly(1, 2, 2, 3);
+        assertThat(intervals.getLast()).containsEntry("closed_upper", true).containsEntry("cumulative_percent", 100d);
+    }
 }

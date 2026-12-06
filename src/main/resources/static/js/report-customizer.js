@@ -152,7 +152,7 @@
   const axisCuts = new Map();
   let replacingCross = null;
   const cutDialog=$('cross-cut-dialog');
-  const cutEditor = cutDialog && window.createReportCrossCutEditor?.(cutDialog, async question => {
+  const loadCutSources = async question => {
     const params = new URLSearchParams({analysisId:config.analysisId, question});
     const response = await fetch('/admin/reportes/personalizar/cruces/cortes?' + params, {
       headers:{Accept:'application/json'}, signal:AbortSignal.timeout(PREVIEW_TIMEOUT_MS)
@@ -160,7 +160,8 @@
     if (!response.ok) throw Error('No se pudieron cargar los cortes. Comprueba tu conexión y sesión.');
     if (!response.headers.get('Content-Type')?.includes('application/json')) throw Error('Inicia sesión para configurar los cortes.');
     return (await response.json()).sources;
-  }, (question, cut) => {
+  };
+  const cutEditor = cutDialog && window.createReportCrossCutEditor?.(cutDialog, loadCutSources, (question, cut) => {
     if (cut) axisCuts.set(question, cut); else axisCuts.delete(question);
     pairHash = ''; pairPreview = null; pairSequence++; pairController?.abort();
     saveDraft(); drawNewCross(); renderCandidates(); previewPair();
@@ -355,7 +356,7 @@
   tabulationEditor=window.createReportTabulationEditor({
     config,engine:offlineEngine,source:()=>localTabulationSource,results:tabulationResults,
     changed:()=>{advancedIndex=null;invalidate();},prepare:()=>prepareReport(true),draft:recovered.value?.ui?.tabulation,
-    questions:()=>bootstrap.crossChoices||[],numericQuestions:()=>advancedOptions.numeric||[],openCut:cutEditor,
+    questions:()=>bootstrap.crossChoices||[],numericQuestions:()=>advancedOptions.numeric||[],openCut:cutEditor,loadCutSources,
     calculateCuts:setting=>post('/admin/reportes/personalizar/tabulaciones/vista-previa?'+new URLSearchParams({analysisId:config.analysisId}),
       setting,AbortSignal.timeout(PREVIEW_TIMEOUT_MS)),
     textQuestions:()=>bootstrap.result.variables.filter(v=>v.text_available&&!v.sensitive_text),dictionaryOpened:()=>dictionaryOpened=true
@@ -497,7 +498,8 @@
         card.append(label);
         if (configurable) {
           const description = cut ? (cut.source === 'terms' ? 'Términos extraídos' : cut.source === 'numeric' ? 'Cantidades extraídas' : 'Datos de origen')
-            + ' · ' + (cut.ranges.length ? cut.ranges.map(window.reportCrossRangeLabel||((range)=>range.minimum+'–'+range.maximum)).join(', ')
+            + ' · ' + (cut.ranges.length ? cut.ranges.map(window.reportCrossRangeLabel||((range)=>range.minimum+'–'+range.maximum))
+              .filter((_, index) => !cut.selectedRanges || cut.selectedRanges.includes(index)).join(', ')
               : cut.source==='terms'||cut.source==='numeric'||choice.numeric ? cut.values.join(', ') : cut.values.length+' seleccionados')
             : choice.eligible ? 'Datos de origen' : 'Configura los cortes para usar este eje.';
           card.append(node('small',(chosen?(pair[0]===choice.id?'Filas · ':'Columnas · '):'')+description));
@@ -583,7 +585,8 @@
     pair = [spec.rowQuestion, spec.columnQuestion];
     axisCuts.clear();
     for (const [id, axis] of [[spec.rowQuestion, spec.rowAxis], [spec.columnQuestion, spec.columnAxis]]) {
-      if (axis) axisCuts.set(id, {source:axis.source, values:axis.values, ranges:axis.ranges.map(([minimum, maximum])=>({minimum, maximum}))});
+      if (axis) axisCuts.set(id, {source:axis.source, values:axis.values,
+        ranges:axis.ranges.map(([minimum, maximum])=>({minimum, maximum})), selectedRanges:axis.selectedRanges});
     }
     pairRepresentations = [...setting.representations];
     $('new-cross-title').value = setting.title;

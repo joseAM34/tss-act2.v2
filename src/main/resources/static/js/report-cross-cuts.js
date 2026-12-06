@@ -8,13 +8,23 @@ window.reportCrossRangeLabel = function (group, index, groups) {
   return (openMinimum ? '> ' : '≥ ') + group.minimum + ' y ' + (openMaximum ? '< ' : '≤ ') + group.maximum;
 };
 
+window.reportCrossDecimalKey = function (value) {
+  const [mantissa, exponent = '0'] = value.toLowerCase().split('e');
+  const [whole, fraction = ''] = mantissa.replace(/^[+-]/, '').split('.');
+  const digits = (whole + fraction).replace(/^0+/, '');
+  if (!digits) return '0';
+  const significant = digits.replace(/0+$/, '');
+  const scale = Number(exponent) - fraction.length + digits.length - significant.length;
+  return (mantissa.startsWith('-') ? '-' : '') + significant + 'e' + scale;
+};
+
 window.createReportCrossCutEditor = function (dialog, load, apply) {
   const field = name => dialog.querySelector('[data-cut-' + name + ']');
   const sourceSelect = field('source'), mode = field('mode'), options = field('options');
   const message = field('message'), filter = field('search'), save = field('apply');
-  const minimum = field('minimum'), maximum = field('maximum'), exact = field('exact');
+  const minimum = field('minimum'), maximum = field('maximum'), exactSearch = field('exact-search');
   const lower = field('lower'), upper = field('upper');
-  let request = 0, question, sources = [], source, categories, numbers, ranges, sliderValues = [];
+  let request = 0, question, sources = [], source, categories, numbers, exactChoices, ranges, selectedRanges, fixedBounds, sliderValues = [];
   let session={};
 
   function item(tag, text) {
@@ -24,35 +34,61 @@ window.createReportCrossCutEditor = function (dialog, load, apply) {
   }
 
   function renderOptions() {
-    options.replaceChildren();
-    const query = filter.value.trim().toLocaleLowerCase();
-    for (const option of source.options.filter(option => option.label.toLocaleLowerCase().includes(query))) {
+    renderCheckboxes(options, source.options, filter, categories);
+  }
+
+  function renderCheckboxes(container, choices, search, selection, onChange = () => {}) {
+    container.replaceChildren();
+    const query = search.value.trim().toLocaleLowerCase();
+    for (const option of choices.filter(option => option.label.toLocaleLowerCase().includes(query))) {
       const label = document.createElement('label');
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';
-      checkbox.checked = categories.has(option.value);
+      checkbox.checked = selection.has(option.value);
       checkbox.addEventListener('change', () => {
-        if (checkbox.checked) categories.add(option.value);
-        else categories.delete(option.value);
+        if (checkbox.checked) selection.add(option.value);
+        else selection.delete(option.value);
+        onChange();
       });
       label.append(checkbox, item('span', option.label));
-      options.append(label);
+      container.append(label);
     }
+  }
+
+  function updateExactStatus() {
+    field('exact-status').textContent = numbers.size + ' valores seleccionados';
+    field('exact-none').disabled = numbers.size === 0;
+  }
+
+  function renderExactOptions() {
+    renderCheckboxes(field('exact-options'), exactChoices, exactSearch, numbers, updateExactStatus);
+    field('exact-all').disabled = source.observedValues.length === 0;
+    updateExactStatus();
   }
 
   function renderGroups() {
     const list = field('groups');
     list.replaceChildren();
-    const isRange = mode.value === 'ranges';
-    const groups = isRange ? ranges : numbers;
-    groups.forEach((group, index) => {
-      const label = isRange ? window.reportCrossRangeLabel(group, index, groups) : group;
-      const row = item('li', label + (source.unit ? ' ' + source.unit : '') + ' ');
+    if (mode.value !== 'ranges') return;
+    ranges.forEach((group, index) => {
+      const label = window.reportCrossRangeLabel(group, index, ranges);
+      const row = document.createElement('li');
+      const inactive = selectedRanges && !selectedRanges.has(index);
+      const description = item('span', label + (source.unit ? ' ' + source.unit : '') + (inactive ? ' (desmarcado)' : ''));
       const remove = item('button', 'Quitar');
       remove.type = 'button';
+      remove.className = 'button button-outline cross-cut-remove';
       remove.setAttribute('aria-label', 'Quitar ' + label);
-      remove.addEventListener('click', () => { groups.splice(index, 1); renderGroups(); });
-      row.append(remove);
+      remove.addEventListener('click', () => {
+        ranges.splice(index, 1);
+        if (selectedRanges) {
+          selectedRanges = new Set([...selectedRanges].filter(position => position !== index)
+            .map(position => position > index ? position - 1 : position));
+          if (!selectedRanges.size) selectedRanges = null;
+        }
+        renderGroups();
+      });
+      row.append(description, remove);
       list.append(row);
     });
   }
@@ -82,6 +118,22 @@ window.createReportCrossCutEditor = function (dialog, load, apply) {
     return [...ticks, high];
   }
 
+  function renderSliderScale(low) {
+    const scale = field('scale');
+    scale.replaceChildren();
+    if (low === null) return;
+    const last = sliderValues.length - 1;
+    const spacing = Math.max(1, Math.ceil(last / 7));
+    for (let index = 0; index <= last; index++) {
+      if (index !== last && (index % spacing !== 0 || (index > 0 && last - index < spacing / 2))) continue;
+      const value = sliderValues[index];
+      const tick = item('span', value);
+      tick.title = value;
+      tick.style.left = (last === 0 ? 50 : 100 * index / last) + '%';
+      scale.append(tick);
+    }
+  }
+
   function nearestTick(input) {
     if (input.value === '') return;
     const value = Number(input.value);
@@ -97,9 +149,20 @@ window.createReportCrossCutEditor = function (dialog, load, apply) {
     const allowed = new Set((source.options || []).map(option => option.value));
     const initialValues=initial?.source==='terms'&&initial.values==null?[...allowed]:initial?.values||[];
     categories = new Set((!source.numeric ? initialValues : []).filter(value => allowed.has(value)));
-    numbers = source.numeric ? [...initial?.values || []] : [];
+    if (source.numeric) {
+      const decimalKey = window.reportCrossDecimalKey;
+      const observed = new Map(source.observedValues.map(value => [decimalKey(value), value]));
+      numbers = new Set(initialValues.map(value => observed.get(decimalKey(value)) ?? value));
+      const saved = [...numbers].filter(value => !observed.has(decimalKey(value)));
+      exactChoices = [...source.observedValues.map(value => ({value, label:value})),
+        ...saved.map(value => ({value, label:value + ' (corte guardado)'}))];
+    } else {
+      numbers = new Set();
+    }
     ranges = [...initial?.ranges || []];
-    mode.value = ranges.length ? 'ranges' : numbers.length ? 'exact' : 'ranges';
+    selectedRanges = initial?.selectedRanges ? new Set(initial.selectedRanges) : null;
+    fixedBounds = initial?.fixedBounds;
+    mode.value = ranges.length ? 'ranges' : numbers.size ? 'exact' : 'ranges';
     filter.value = '';
     field('categorical').hidden = source.numeric;
     field('quantitative').hidden = !source.numeric;
@@ -111,7 +174,7 @@ window.createReportCrossCutEditor = function (dialog, load, apply) {
       : 'Intervalo observado ' + source.minimum + '–' + source.maximum + (source.unit ? ' ' + source.unit : '');
     if (!source.numeric) { renderOptions(); return; }
     const [low, high] = [source.minimum, source.maximum];
-    for (const input of [minimum, maximum, exact]) {
+    for (const input of [minimum, maximum]) {
       input.min = low ?? '0';
       input.max = high ?? '0';
       input.disabled = low === null;
@@ -126,9 +189,8 @@ window.createReportCrossCutEditor = function (dialog, load, apply) {
     upper.value = upper.max;
     minimum.value = low ?? '';
     maximum.value = high ?? '';
-    field('scale-min').textContent = low ?? '';
-    field('scale-max').textContent = high ?? '';
-    exact.value = '';
+    renderSliderScale(low);
+    exactSearch.value = '';
     syncSlider();
     updateMode();
   }
@@ -136,6 +198,7 @@ window.createReportCrossCutEditor = function (dialog, load, apply) {
   function updateMode() {
     field('range-fields').hidden = mode.value !== 'ranges';
     field('value-fields').hidden = mode.value !== 'exact';
+    if (mode.value === 'exact') renderExactOptions();
     renderGroups();
   }
 
@@ -157,24 +220,27 @@ window.createReportCrossCutEditor = function (dialog, load, apply) {
         throw Error('Los rangos solo pueden coincidir en un límite compartido.');
       }
       ranges.push({minimum:minimum.value, maximum:maximum.value});
+      selectedRanges?.add(ranges.length - 1);
       message.textContent = '';
       renderGroups();
     } catch (error) { message.textContent = error.message; }
   });
 
-  field('add-value').addEventListener('click', () => {
-    try {
-      const value = validated(exact);
-      if (numbers.some(saved => Number(saved) === value)) throw Error('Ese valor ya está añadido.');
-      numbers.push(exact.value);
-      exact.value = '';
-      message.textContent = '';
-      renderGroups();
-    } catch (error) { message.textContent = error.message; }
+  exactSearch.addEventListener('input', renderExactOptions);
+  exactSearch.addEventListener('keydown', event => {
+    if (event.key === 'Enter') event.preventDefault();
   });
-  for (const [input, action] of [[exact, 'add-value'], [minimum, 'add-range'], [maximum, 'add-range']]) {
+  field('exact-all').addEventListener('click', () => {
+    for (const value of source.observedValues) numbers.add(value);
+    renderExactOptions();
+  });
+  field('exact-none').addEventListener('click', () => {
+    numbers.clear();
+    renderExactOptions();
+  });
+  for (const input of [minimum, maximum]) {
     input.addEventListener('keydown', event => {
-      if (event.key === 'Enter') { event.preventDefault(); field(action).click(); }
+      if (event.key === 'Enter') { event.preventDefault(); field('add-range').click(); }
     });
   }
 
@@ -209,11 +275,16 @@ window.createReportCrossCutEditor = function (dialog, load, apply) {
   dialog.querySelector('form').addEventListener('submit', event => {
     event.preventDefault();
     if (save.disabled) return;
-    const values = source.numeric ? (mode.value === 'exact' ? numbers : []) : [...categories];
+    const values = source.numeric
+      ? (mode.value === 'exact' ? exactChoices.map(option => option.value).filter(value => numbers.has(value)) : [])
+      : [...categories];
     const intervals = source.numeric && mode.value === 'ranges' ? ranges : [];
     if (!values.length && !intervals.length) { message.textContent = 'Añade al menos una categoría, rango o valor.'; return; }
     dialog.close();
-    (session.apply||apply)(question.id, {source:source.id, values, ranges:intervals}, !!(session.allowMean&&source.numeric&&field('mean')?.checked));
+    const cut = {source:source.id, values, ranges:intervals};
+    if (fixedBounds) cut.fixedBounds = true;
+    if (intervals.length && selectedRanges && selectedRanges.size < intervals.length) cut.selectedRanges = [...selectedRanges];
+    (session.apply||apply)(question.id, cut, !!(session.allowMean&&source.numeric&&field('mean')?.checked));
   });
 
   return async (choice, initial, settings={}) => {

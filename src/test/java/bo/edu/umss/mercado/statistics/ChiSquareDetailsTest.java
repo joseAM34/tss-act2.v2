@@ -29,4 +29,30 @@ class ChiSquareDetailsTest {
         var blocked=ChiSquareDetails.comparison(StatisticalMath.contingency(new long[][]{{10,20},{20,10}},false,false,.05));
         assertThat(blocked).containsEntry("executed",false).doesNotContainKey("critical");
     }
+
+    @Test
+    void pe03EmploymentAndInterestMatchesAllFourDesktopCellDiagnostics() {
+        var table = StatisticalMath.contingency(new long[][]{{20, 10}, {10, 20}}, true, false, .05);
+        var detail = ChiSquareDetails.describe(table);
+
+        assertThat(cells(detail)).extracting(cell -> cell.get("expected")).containsExactly(15d, 15d, 15d, 15d);
+        assertThat(cells(detail)).extracting(cell -> cell.get("difference")).containsExactly(5d, -5d, -5d, 5d);
+        assertThat(cells(detail)).allSatisfy(cell ->
+                assertThat((Double) cell.get("contribution")).isCloseTo(25d / 15, within(1e-12)));
+        assertThat(cells(detail)).extracting(cell -> cell.get("pearson_residual"))
+                .containsExactly(5 / Math.sqrt(15), -5 / Math.sqrt(15), -5 / Math.sqrt(15), 5 / Math.sqrt(15));
+        assertThat((Double) detail.get("diagnostic_sum")).isCloseTo(20d / 3, within(1e-12));
+        assertThat((Double) ChiSquareDetails.comparison(table).get("critical"))
+                .isCloseTo(3.841458820694, within(1e-9));
+    }
+
+    @Test
+    void pe14EmploymentAndInterestLeavesInferenceAbsentWithSmallExpectations() {
+        var table = StatisticalMath.contingency(new long[][]{{3, 1}, {2, 2}}, true, false, .05);
+
+        assertThat(table).containsEntry("status", "FRECUENCIAS_INSUFICIENTES")
+                .containsEntry("expected", List.of(List.of(2.5, 1.5), List.of(2.5, 1.5)))
+                .containsEntry("below_five_count", 4)
+                .containsEntry("p", null).containsEntry("cramers_v", null).containsEntry("reject_h0", null);
+    }
 }
