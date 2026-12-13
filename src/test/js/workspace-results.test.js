@@ -2,7 +2,15 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createResultsCoordinator,resultRepresentations}=require('../../main/resources/static/js/workspace-results.js');
 const {textRepresentationAvailability}=require('../../main/resources/static/js/workspace-results.js');
-const {numericDictionaryLabel,responseExportFilename}=require('../../main/resources/static/js/workspace-results.js');
+const {numericDictionaryLabel,responseExportFilename,responseExportAction}=require('../../main/resources/static/js/workspace-results.js');
+test('la descarga usa la acción del formulario salvo cuando el botón declara una ruta propia',()=>{
+  const form={action:'/resultados/respuestas.csv'};
+  const csvButton={formAction:'/resultados',getAttribute:()=>null};
+  const excelButton={getAttribute:name=>name==='formaction'?'/resultados/respuestas.xlsx':null};
+  assert.equal(responseExportAction(form,csvButton),form.action);
+  assert.equal(responseExportAction(form,excelButton),'/resultados/respuestas.xlsx');
+  assert.equal(responseExportAction(form,null),form.action);
+});
 test('identifica diccionarios cuantificables compartidos con nombre y revisión efectiva',()=>{
   assert.equal(numericDictionaryLabel({revision:3,definition:{shared_id:'g',shared_name:'Duración',shared_revision:7}}),'Normalización compartida «Duración» · revisión 7');
   assert.equal(numericDictionaryLabel({revision:3,definition:{}}),'Normalización privada · revisión 3');
