@@ -21,6 +21,7 @@ public class SurveyWorkspaceAdvice {
         if (request.isUserInRole("ADMIN") && (path.equals("/admin") || path.startsWith("/admin/"))
                 && !path.equals("/admin/sincronizacion/revision")) {
             model.addAttribute("changeRevision", jdbc.queryForObject("SELECT revision FROM app_change_revision WHERE id = 1", String.class));
+            model.addAttribute("pendingDuplicates", jdbc.queryForObject("SELECT COUNT(*) FROM response_duplicate_review WHERE status = 'PENDIENTE'", Long.class));
         }
         return request.isUserInRole("ADMIN") && (path.equals("/admin") || path.startsWith("/admin/"));
     }

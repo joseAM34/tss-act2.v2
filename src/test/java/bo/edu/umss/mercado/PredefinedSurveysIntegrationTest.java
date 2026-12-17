@@ -41,7 +41,7 @@ class PredefinedSurveysIntegrationTest {
     @Test void emptyInstallationIsOptionalAndOrdinaryDraftsAreReusableEditableAndRecoverable(){
         assertThat(spaces.all()).isEmpty();assertThat(drafts.recent()).isEmpty();assertThat(publications.activeDefinitions()).isEmpty();
         var first=service.install(keys,"preset-admin");assertThat(first).allMatch(PredefinedSurveyService.Installed::created);
-        assertThat(first.stream().map(i->drafts.get(i.versionId()).items().size()).toList()).containsExactly(49,30);
+        assertThat(first.stream().map(i->drafts.get(i.versionId()).items().size()).toList()).containsExactly(49,32);
         assertThat(spaces.all()).hasSize(2).allMatch(c->!c.legacy());
         assertThat(service.install(keys,"preset-admin")).extracting(PredefinedSurveyService.Installed::versionId).containsExactlyElementsOf(first.stream().map(PredefinedSurveyService.Installed::versionId).toList());
         var edited=drafts.get(first.getFirst().versionId());
@@ -62,16 +62,42 @@ class PredefinedSurveysIntegrationTest {
         publications.publish(id,draft.revision(),"preset-admin");
         var version=publications.get(id);
         mvc.perform(get("/admin/espacio/"+draft.slug()+"/importar").param("version",version.content().definition().version())).andExpect(status().isOk());
-        String successor=publications.successor(id,"preset-admin");assertThat(drafts.get(successor).items()).hasSize(30);
+        String successor=publications.successor(id,"preset-admin");assertThat(drafts.get(successor).items()).hasSize(32);
         drafts.updateHeader(successor,0,"Edición oficial revisada",draft.description(),"preset-admin");
         var restored=service.install(List.of("empleadores-oficial"),"preset-admin").getFirst();
         assertThat(restored.created()).isTrue();assertThat(publications.get(id).content().definition().title()).isEqualTo(draft.title());
     }
+    @Test void graduateCollectionBranchesAreEditableAndDoNotChangeTheHistoricalTemplate() throws Exception {
+        String key = "titulados-oficial";
+        String id = service.install(List.of(key), true, "preset-admin").getFirst().versionId();
+        var draft = drafts.get(id);
+        var questions = draft.definition().questions();
+        assertThat(questions).hasSize(49);
+        mvc.perform(get("/admin/encuestas/" + id + "/preguntas/origen_emprendimiento"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("data-control=\"estado_laboral\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("value=\"EMPRENDIMIENTO\"")));
+        publications.publishForCollection(id, draft.revision(), "preset-admin");
+        var published = publications.get(id);
+        mvc.perform(get("/encuestas/" + published.slug() + "/versiones/" + published.code()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("data-depends-on=\"estado_laboral\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("data-depends-value=\"EMPRENDIMIENTO\"")));
+        var historical = service.install(List.of(key), "preset-admin").getFirst();
+        assertThat(historical.versionId()).isNotEqualTo(id);
+        assertThat(drafts.get(historical.versionId()).definition().questions())
+                .allMatch(q -> q.dependsOn() == null);
+        assertThat(publications.get(id).content().definition().questions()).isEqualTo(questions);
+    }
+
     @Test void collectionDefaultsRequireFiveQuestionsAndPreserveThePreviousPublication() {
         var installed=service.install(keys,true,"preset-admin");
         for(var item:installed){
             var questions=drafts.get(item.versionId()).definition().questions();
-            assertThat(questions.stream().filter(Question::required).toList()).containsExactlyElementsOf(questions.subList(0,5));
+            assertThat(questions.stream().filter(Question::required).map(Question::id).toList()).containsExactlyElementsOf(
+                    item.key().equals("titulados-oficial")
+                            ? List.of("edad","genero","formacion_complementaria","nivel_cursado","institucion_cursada")
+                            : List.of("nombre_organizacion","tipo_organizacion","tamano_organizacion","sector","contratacion_reciente"));
             if(item.key().equals("titulados-oficial")){
                 assertThat(questions.get(3).applicable(Map.of("formacion_complementaria",List.of("NO")))).isFalse();
                 assertThat(questions.get(4).applicable(Map.of("formacion_complementaria",List.of("SI")))).isTrue();
@@ -99,7 +125,7 @@ class PredefinedSurveysIntegrationTest {
         var installed=service.install(List.of(template.key()),"preset-admin").getFirst();
         assertThat(installed.created()).isTrue();assertThat(installed.versionId()).isNotEqualTo(previous);
         var draft=drafts.get(installed.versionId());
-        assertThat(draft.sourceVersion()).isEqualTo("2026-10-fuente-oficial-3");
+        assertThat(draft.sourceVersion()).isEqualTo("2026-10-fuente-oficial-4");
         var cargo=draft.definition().questions().stream().filter(q->q.id().equals("cargos_desempenados")).findFirst().orElseThrow();
         assertThat(cargo.options()).contains(new Question.Option("DOCENTES","Docentes"));
         assertThat(cargo.maxSelections()).isEqualTo(cargo.options().size());

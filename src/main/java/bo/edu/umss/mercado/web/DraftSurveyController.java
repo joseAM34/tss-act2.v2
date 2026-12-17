@@ -121,7 +121,9 @@ public class DraftSurveyController {
         var fields = new LinkedHashMap<String, String>();
         fields.put("questionId", q.id()); fields.put("sectionId", item.sectionId());
         fields.put("label", q.label()); fields.put("type", q.type()); fields.put("required", String.valueOf(q.required()));
-        fields.put("hint", q.hint()); fields.put("min", number(q.min())); fields.put("max", number(q.max()));
+        fields.put("hint", q.hint()); boolean length = Question.hasLengthLimits(q.type());
+        fields.put(length ? "minLength" : "min", number(q.min()));
+        fields.put(length ? "maxLength" : "max", number(q.max()));
         fields.put("minSelections", String.valueOf(q.minSelections())); fields.put("maxSelections", String.valueOf(q.maxSelections()));
         fields.put("options", q.options().stream().map(o -> o.value() + " | " + o.label()).collect(java.util.stream.Collectors.joining("\n")));
         fields.put("dependsOn", q.dependsOn() == null ? "" : q.dependsOn());
@@ -167,11 +169,12 @@ public class DraftSurveyController {
                 if (pair.length != 2) throw new IllegalArgumentException("Cada opción debe indicar código | texto.");
                 options.add(new Question.Option(pair[0].strip(), pair[1].strip()));
             }
+            boolean length = Question.hasLengthLimits(field(fields, "type"));
             Question q = new Question(questionId, sectionTitle, field(fields, "label"), field(fields, "type"),
                     "true".equals(field(fields, "required")), options, nullable(field(fields, "dependsOn")),
                     nullable(field(fields, "dependsValue")), integer(field(fields, "minSelections"), 0),
                     integer(field(fields, "maxSelections"), 1), field(fields, "hint"),
-                    integer(field(fields, "min"), null), integer(field(fields, "max"), null));
+                    integer(field(fields, length ? "minLength" : "min"), null), integer(field(fields, length ? "maxLength" : "max"), null));
             drafts.question(id, Long.parseLong(field(fields, "revision")), sectionId, q, adding, actor.getName());
             return redirect(id);
         } catch (IllegalArgumentException ex) {
@@ -186,6 +189,8 @@ public class DraftSurveyController {
         model.addAttribute("draft", d); model.addAttribute("fields", fields); model.addAttribute("adding", adding);
         Map<String, String> labels = Map.of("radio", "Selección única", "checkbox", "Selección múltiple", "select", "Desplegable",
                 "text", "Texto corto", "textarea", "Texto largo", "number", "Número entero", "email", "Correo electrónico", "tel", "Teléfono", "url", "Enlace web");
+        model.addAttribute("editingPosition", adding ? d.items().size() : d.items().stream()
+                .takeWhile(item -> !item.question().id().equals(fields.get("questionId"))).count());
         model.addAttribute("typeChoices", DraftSurveyService.TYPES.stream().map(type -> new Question.Option(type, labels.get(type))).toList());
         return "survey-question-editor";
     }

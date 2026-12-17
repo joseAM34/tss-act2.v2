@@ -67,3 +67,19 @@ Evidencia local excluida de Git: `.codex-tmp/preset-final-full.log`, `.codex-tmp
 ## Obligatoriedad para recolección
 
 La opción de preparación para recolección marca obligatorias las primeras cinco preguntas de cada plantilla. En titulados, el nivel y la institución de formación complementaria se exigen cuando se declara que se realizó formación complementaria. El borrador permite editar estos requisitos por pregunta. Al publicar desde el panel se exige al menos una pregunta marcada como obligatoria. El formulario público también exige al menos una respuesta válida.
+
+## Ramificación para recolección de titulados (CP-C4-37, página 57)
+
+Estas reglas son propuestas editables para la recolección. No acreditan aprobación institucional. Para un archivo histórico usa la plantilla sin **Preparar para recolección**, verifica la versión y revisa las correspondencias. Las versiones publicadas conservan su definición.
+
+| Respuesta que activa el bloque | Preguntas que se muestran |
+|---|---|
+| Realizó formación complementaria | Nivel, institución, financiamiento y programa cursado |
+| Tiene interés en posgrado | Área e institución de interés. La opinión general sobre la FCyT sigue disponible para todos |
+| Trabaja en una organización | Datos del empleo actual, organización, rubro, área, cargo, remuneración y primer empleo actual |
+| Se dedica a un emprendimiento | Origen, entregable, financiamiento, satisfacción e importancia de la formación para el negocio |
+| Actualmente no trabaja | Motivo y experiencia laboral anterior |
+
+Para actualizar una encuesta existente, crea la siguiente versión y usa el botón de la plantilla que marca las primeras cinco preguntas y aplica condiciones. Revisa el borrador antes de publicar. El botón conserva las condiciones personalizadas y omite las nuevas dependencias si el control ya no aparece antes o falta el código requerido.
+
+Para comprobar el comportamiento, cambia de empleado a emprendedor y luego a desempleado en la vista previa. Verifica que solo aparezca el bloque correspondiente y que el resto del cuestionario siga disponible. Repite con formación e interés en posgrado por separado. En la captura pública, una pregunta inactiva queda como NO_APLICA y sus valores se excluyen aunque se reciban. En una importación, los valores incompatibles se señalan para revisión.

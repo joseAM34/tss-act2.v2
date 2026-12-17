@@ -16,7 +16,7 @@ class OfficialSurveyTemplatesTest {
         var employers = templates.get("empleadores-oficial");
         assertThat(templates.all()).hasSize(2);
         assertThat(graduates.questions()).hasSize(49);
-        assertThat(employers.questions()).hasSize(30);
+        assertThat(employers.questions()).hasSize(32);
         assertThat(graduates.questions()).extracting(Question::id)
                 .doesNotContain("anio_egreso", "meses_vida_profesional", "meses_desempleado", "competencia_tecnica_01");
         assertThat(employers.questions()).extracting(Question::id)
@@ -61,7 +61,7 @@ class OfficialSurveyTemplatesTest {
     void reconstructedDefinitionsAreEditableAndDoNotPretendToKnowOriginalRequiredFieldsOrSkips() {
         for (var template : templates.all()) {
             assertThat(template.version()).isEqualTo(template.key().equals("empleadores-oficial")
-                    ? "2026-10-fuente-oficial-3" : "2026-10-fuente-oficial-2");
+                    ? "2026-10-fuente-oficial-4" : "2026-10-fuente-oficial-2");
             assertThat(template.reviewNotes()).hasSize(template.questions().size());
             assertThat(template.questions()).extracting(Question::id).doesNotHaveDuplicates();
             for (var question : template.questions()) {
@@ -113,8 +113,23 @@ class OfficialSurveyTemplatesTest {
         var validator=new SurveyValidator();
         assertThat(validator.validatePublic(survey,fields).errors()).containsKey("_form");
         assertThat(validator.validate(survey,fields).valid()).isTrue();
+        fields.set("nombre_organizacion"," \u00a0\u200b\ufeff");
+        assertThat(validator.validatePublic(survey,fields).errors()).containsKey("_form");
         fields.set("nombre_organizacion","Organización de prueba");
         assertThat(validator.validatePublic(survey,fields).valid()).isTrue();
+    }
+
+    @Test
+    void employersRecordInformantRoleWithoutPersonalNameCpC107() {
+        var employers = templates.get("empleadores-oficial");
+        var role = question(employers, "cargo_informante");
+        assertThat(role.type()).isEqualTo("select");
+        assertThat(role.options()).extracting(Question.Option::value).contains("RECURSOS_HUMANOS", "OTRO");
+        assertThat(role.hint()).contains("no escriba su nombre");
+        var other = OfficialSurveyTemplates.collectionDefault("empleadores-oficial",
+                question(employers, "otro_cargo_informante"), employers.questions());
+        assertThat(other.dependsOn()).isEqualTo("cargo_informante");
+        assertThat(other.dependsValue()).isEqualTo("OTRO");
     }
 
     private static Question question(OfficialSurveyTemplates.Template template, String id) {

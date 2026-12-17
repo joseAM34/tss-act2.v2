@@ -70,6 +70,8 @@ public class CsvImportController {
         model.addAttribute("batch",batch); model.addAttribute("version",version); model.addAttribute("revisions",revisions); model.addAttribute("expectedRevision",revisions.isEmpty()?0:revisions.getFirst().revision());
         var proposal=ImportSuggestions.propose(version.content().definition(),batch.table());
         model.addAttribute("proposal",proposal);
+        model.addAttribute("supportsHistoricalAx",version.content().definition().questions().stream()
+                .anyMatch(ImportSuggestions::supportsHistoricalAx));
         if(!model.containsAttribute("mapping"))model.addAttribute("mapping",revisions.isEmpty()?proposal.mapping():revisions.getFirst().mapping());
         var shown=(CsvImportService.Mapping)model.getAttribute("mapping");
         model.addAttribute("mappingPending",shown.columns().stream().filter(c->c.index()<0).count());

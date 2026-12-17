@@ -11,7 +11,7 @@
   <form th:if="${T(bo.edu.umss.mercado.survey.OfficialSurveyTemplates).hasCollectionDefaults(draft.sourceSlug)}"
         th:action="@{/admin/encuestas/{id}/obligatoriedad-predefinida(id=${draft.id})}" method="post">
     <input type="hidden" name="revision" th:value="${draft.revision}">
-    <button class="button button-outline" type="submit">Marcar las primeras cinco preguntas de la plantilla</button>
+    <button class="button button-outline" type="submit">Marcar las primeras cinco preguntas de la plantilla<span th:if="${draft.sourceSlug == 'titulados-oficial'}"> y aplicar condiciones de formación, posgrado y situación laboral</span></button>
   </form>
   <div class="alert alert-error" role="alert" th:if="${error != null}" th:text="${error}"></div>
   <section class="review-card"><h2>Título e instrucciones</h2>

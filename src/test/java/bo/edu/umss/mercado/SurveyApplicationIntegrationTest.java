@@ -326,8 +326,8 @@ class SurveyApplicationIntegrationTest {
     @WithMockUser(roles = "ADMIN")
     void csvPreservesUnicodeAndQuotedMultilineValuesAndNeutralizesFormulas() throws Exception {
         OpenForm form = openForm("empleadores");
-        form.values().set("nombre_organizacion", "Árbol, \"Ñandú\"\nsegunda línea");
-        form.values().set("herramientas_tecnologicas", "=2+2");
+        form.values().set("herramientas_tecnologicas", "Árbol, \"Ñandú\"\nsegunda línea");
+        form.values().set("nombre_organizacion", "=2+2");
         form.values().set("areas_emergentes", "-2+2");
         form.values().add("cargos_desempenados", "OTRO");
         form.values().set("otro_cargo", "+2+2");
@@ -340,7 +340,7 @@ class SurveyApplicationIntegrationTest {
         assertThat(csv).contains("\"Árbol, \"\"Ñandú\"\"\nsegunda línea\"", "\"'=2+2\"", "\"'+2+2\"",
                 "\"'-2+2\"", "\"'@SUM(1)\"", catalog.get("empleadores").version());
         assertThat(exported.getResponse().getHeader("Content-Disposition")).contains("attachment");
-        assertThat(jdbc.queryForObject("SELECT answer_value FROM survey_answer WHERE question_id = 'herramientas_tecnologicas'",
+        assertThat(jdbc.queryForObject("SELECT answer_value FROM survey_answer WHERE question_id = 'nombre_organizacion'",
                 String.class)).isEqualTo("=2+2");
     }
 

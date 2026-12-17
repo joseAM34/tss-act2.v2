@@ -9,6 +9,21 @@ public record Question(String id, String section, String label, String type, boo
                        List<Option> options, String dependsOn, String dependsValue,
                        int minSelections, int maxSelections, String hint,
                        Integer min, Integer max) {
+    public static boolean hasLengthLimits(String type) {
+        return switch (type) {
+            case "text", "textarea", "email", "tel", "url" -> true;
+            default -> false;
+        };
+    }
+
+    public static int lengthLimit(String type) {
+        return switch (type) {
+            case "textarea" -> 2000;
+            case "tel" -> 30;
+            default -> 1000;
+        };
+    }
+
     public record Option(String value, String label) {}
 
     public Question {

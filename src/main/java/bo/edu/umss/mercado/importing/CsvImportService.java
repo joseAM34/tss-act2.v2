@@ -114,7 +114,10 @@ public class CsvImportService {
         index(m.dateColumn(),n); index(m.externalIdColumn(),n);
         for(int c:List.of(m.consentColumn(),m.dateColumn(),m.externalIdColumn())) if(c>=0 && !used.add(c)) throw invalid("Una columna no puede asignarse a dos campos.");
         text(m.consentValue(),80,true); text(m.compatibilityEvidence(),2000,false); text(m.consentEvidence(),2000,false);
-        require(Set.of("CODIGOS","ETIQUETAS","AUTO"),m.optionMode(),"Representación de opciones no admitida.");
+        if (ImportSuggestions.HISTORICAL_AX.equals(m.optionMode())
+                && (!historical(m) || questions.stream().noneMatch(ImportSuggestions::supportsHistoricalAx)))
+            throw invalid("La equivalencia de estado laboral requiere recepción histórica y el catálogo compatible de titulados.");
+        require(Set.of("CODIGOS","ETIQUETAS","AUTO",ImportSuggestions.HISTORICAL_AX),m.optionMode(),"Representación de opciones no admitida.");
         if(m.multipleSeparator()==null || !Set.of("","|",";",",","AUTO","JSON","MIXTO_V1").contains(m.multipleSeparator())) throw invalid("Separador de selección múltiple no admitido.");
     }
     public Preview preview(String batchId,String revisionId) {
@@ -133,7 +136,7 @@ public class CsvImportService {
             for(int q=0;q<questions.size();q++) {
                 var question=questions.get(q); String raw=cell(cells,m.columns().get(q).index()); if(raw.isBlank()) continue;
                 // Las revisiones anteriores conservan su conversión y huellas exactamente.
-                if(m.optionMode().equals("AUTO") || Set.of("AUTO","JSON","MIXTO_V1").contains(m.multipleSeparator())) {
+                if(ImportSuggestions.HISTORICAL_AX.equals(m.optionMode()) || m.optionMode().equals("AUTO") || Set.of("AUTO","JSON","MIXTO_V1").contains(m.multipleSeparator())) {
                     try {fields.put(question.id(),question.options().isEmpty()?List.of(question.type().equals("number")?raw.strip():raw):ImportSuggestions.options(question,raw,m.optionMode(),m.multipleSeparator()));}
                     catch(IllegalArgumentException ex){errors.put(question.id(),ex.getMessage());}
                 } else {

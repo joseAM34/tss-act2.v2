@@ -104,3 +104,17 @@ Registros y capturas excluidos de Git: `.codex-tmp/draft-verify-h2.log`, `.codex
 ## Siguiente incremento
 
 Después de revisar este editor local: vista previa, publicación transaccional, versión fija y cierre, conservando separación de aprobación metodológica. El primer circuito de recolección dinámica se completa al agregar después la recepción validada contra esa versión. No se hace push como parte del editor local.
+
+## Validaciones de formato por pregunta (CP-C4-36)
+
+Al editar texto corto, texto largo, correo, teléfono o enlace se puede indicar la longitud mínima y máxima. Si la pregunta es opcional puede dejarse vacía. Los topes son 1000 caracteres para texto corto, correo y enlace, 2000 para texto largo y 30 para teléfono, que exige al menos cinco dígitos. La ayuda de la pregunta permite explicar el formato esperado. Se conservan tildes, espacios y símbolos como los de C++ y .NET.
+
+Los campos de definición existentes min y max representan límites numéricos en enteros y longitudes en los tipos anteriores. Cada publicación conserva sus reglas. El navegador orienta al escribir y el servidor valida antes de persistir. Los controles de texto se rechazan en la captura pública, salvo tabulaciones y saltos de línea del texto largo. La recepción histórica sigue usando la versión seleccionada y mantiene el límite anterior de 8000 caracteres para texto sin máximo definido.
+
+## Configurar una condición de aparición
+
+1. Edita la pregunta que quieres mostrar y abre **Condición de aparición**.
+2. Selecciona una pregunta anterior de selección única, múltiple o desplegable y marca una o varias respuestas. Basta que coincida una de ellas. Para eliminar la regla elige **Sin condición**.
+3. Guarda y prueba los cambios de respuesta en la vista previa. Si la pregunta de control también depende de otra y queda oculta, sus preguntas dependientes se desactivan. La obligatoriedad solo se exige cuando la pregunta aplica.
+
+Sin JavaScript se conservan los campos de códigos separados por barra vertical. El servidor valida el orden de las preguntas y los códigos de las opciones.

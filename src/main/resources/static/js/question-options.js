@@ -4,7 +4,7 @@ function mountQuestionLimits(form, type) {
   const groups = form.querySelectorAll('[data-question-type]');
   function update() {
     groups.forEach(group => {
-      const active = group.dataset.questionType === type.value;
+      const active = group.dataset.questionType.split(' ').includes(type.value);
       group.hidden = !active;
       group.querySelectorAll('input').forEach(input => { input.disabled = !active; });
     });
@@ -93,5 +93,61 @@ function mountQuestionOptions(document) {
   refresh(); updateType();
 }
 
-if (typeof document !== 'undefined') mountQuestionOptions(document);
-if (typeof module !== 'undefined') module.exports = {mountQuestionOptions, mountQuestionLimits};
+function mountConditions(document) {
+  const control = document.querySelector('#depends-on');
+  if (!control) return;
+  const section = document.querySelector('#section');
+  const codes = document.querySelector('#depends-value');
+  const choices = document.querySelector('#condition-choices');
+  const list = choices.querySelector('[data-choices]');
+  const labels = document.querySelector('#condition-options').content.querySelectorAll('[data-control]');
+  const sections = Array.from(section.options, option => option.value);
+  const saved = new Map([[control.value, codes.value.split('|')]]);
+  codes.parentElement.hidden = true;
+
+  function render() {
+    const parent = control.value;
+    const selected = saved.get(parent) || [];
+    const rows = Array.from(labels).filter(label => label.dataset.control === parent)
+      .map(label => label.cloneNode(true));
+    list.replaceChildren(...rows);
+    choices.hidden = !parent;
+    const inputs = rows.map(row => row.querySelector('input'));
+    function sync() {
+      const active = inputs.filter(input => input.checked).map(input => input.value);
+      saved.set(parent, active);
+      codes.value = active.join('|');
+      control.setCustomValidity(parent && !active.length ? 'Selecciona al menos una respuesta que active la pregunta.' : '');
+    }
+    inputs.forEach(input => {
+      input.checked = selected.includes(input.value);
+      input.addEventListener('change', sync);
+    });
+    sync();
+  }
+
+  function filterParents() {
+    const target = sections.indexOf(section.value);
+    for (const option of control.options) {
+      if (!option.value) continue;
+      const index = sections.indexOf(option.dataset.section);
+      const later = index > target || (index === target && Number(option.dataset.position) >= Number(control.dataset.position));
+      option.hidden = later;
+      option.disabled = later;
+    }
+    const invalid = control.selectedOptions[0]?.disabled;
+    if (invalid) {
+      control.setCustomValidity('Elige una pregunta anterior o quita la condición.');
+      choices.hidden = true;
+    } else render();
+  }
+  control.addEventListener('change', render);
+  section.addEventListener('change', filterParents);
+  filterParents();
+}
+
+if (typeof document !== 'undefined') {
+  mountQuestionOptions(document);
+  mountConditions(document);
+}
+if (typeof module !== 'undefined') module.exports = {mountQuestionOptions, mountQuestionLimits, mountConditions};

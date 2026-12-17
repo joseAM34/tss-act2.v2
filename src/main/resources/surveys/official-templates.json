@@ -1510,7 +1510,7 @@
     "key": "empleadores-oficial",
     "title": "Encuesta oficial a empleadores de Ingeniería en Sistemas",
     "description": "Encuesta para conocer las necesidades de contratación, las competencias profesionales y la vinculación de los empleadores con Ingeniería de Sistemas.",
-    "version": "2026-10-fuente-oficial-3",
+    "version": "2026-10-fuente-oficial-4",
     "questions": [
       {
         "id": "nombre_organizacion",
@@ -1651,6 +1651,61 @@
             "label": "Otros"
           }
         ],
+        "dependsOn": null,
+        "dependsValue": null,
+        "minSelections": 0,
+        "maxSelections": 1,
+        "hint": "",
+        "min": null,
+        "max": null
+      },
+      {
+        "id": "cargo_informante",
+        "section": "Datos de la organización",
+        "label": "Cargo o área de quien responde la encuesta",
+        "type": "select",
+        "required": false,
+        "options": [
+          {
+            "value": "GERENCIA",
+            "label": "Gerencia o dirección general"
+          },
+          {
+            "value": "RECURSOS_HUMANOS",
+            "label": "Recursos humanos"
+          },
+          {
+            "value": "JEFATURA_TI",
+            "label": "Jefatura o coordinación de sistemas/TI"
+          },
+          {
+            "value": "JEFATURA_OTRA_AREA",
+            "label": "Jefatura de otra área"
+          },
+          {
+            "value": "TECNICO_TI",
+            "label": "Personal técnico de sistemas/TI"
+          },
+          {
+            "value": "OTRO",
+            "label": "Otro"
+          }
+        ],
+        "dependsOn": null,
+        "dependsValue": null,
+        "minSelections": 0,
+        "maxSelections": 1,
+        "hint": "Indique solo el cargo o área; no escriba su nombre.",
+        "min": null,
+        "max": null
+      },
+      {
+        "id": "otro_cargo_informante",
+        "section": "Datos de la organización",
+        "label": "Si eligió Otro, indique el cargo o área",
+        "type": "text",
+        "required": false,
+        "options": [],
         "dependsOn": null,
         "dependsValue": null,
         "minSelections": 0,
@@ -2477,6 +2532,8 @@
       "nombre_organizacion": "Fuente: columna C del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable.",
       "tipo_organizacion": "Fuente: columna D del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",
       "tamano_organizacion": "Fuente: columna E del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",
+      "cargo_informante": "Sin columna en el Excel oficial: añadida para CP-C1-07 / DEF-I1-7 (consignar el cargo o área del informante, sin pedir su nombre). Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Las respuestas históricas no registran este dato y no se infiere.",
+      "otro_cargo_informante": "Sin columna en el Excel oficial: añadida para CP-C1-07 / DEF-I1-7 (consignar el cargo o área del informante, sin pedir su nombre). Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Las respuestas históricas no registran este dato y no se infiere.",
       "sector": "Fuente: columna F del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",
       "contratacion_reciente": "Fuente: columna G del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",
       "probabilidad_contratacion": "Fuente: columna H del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",

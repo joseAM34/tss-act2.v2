@@ -49,6 +49,7 @@ class DynamicSurveyResponseIntegrationTest {
         publications.publish(id, 5, "dynamic-admin");
     }
     @AfterEach void clear() {
+        jdbc.update("DELETE FROM response_duplicate_review");
         jdbc.update("DELETE FROM survey_answer WHERE response_id IN (SELECT id FROM survey_response WHERE publication_version_id IS NOT NULL)");
         jdbc.update("DELETE FROM survey_question_state WHERE response_id IN (SELECT id FROM survey_response WHERE publication_version_id IS NOT NULL)");
         jdbc.update("DELETE FROM survey_response WHERE publication_version_id IS NOT NULL");
@@ -301,5 +302,35 @@ class DynamicSurveyResponseIntegrationTest {
         Files.writeString(directory.resolve("responses.html"), mvc.perform(get("/admin/respuestas").param("survey", opened.version().slug()).param("version", "v1")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         Files.writeString(directory.resolve("detail.html"), mvc.perform(get("/admin/respuestas/" + reference)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         Files.writeString(directory.resolve("review.html"), mvc.perform(get("/admin/respuestas/" + reference + "/revision")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    // CP-C4-38: un reenvío con las mismas respuestas se marca para revisión del admin, sin borrar nada.
+    @Test void repeatedSubmissionIsFlaggedForAdminReviewWithoutDeletingResponsesCpC438() throws Exception {
+        var version = publications.get(id).id();
+        var first = open(version, null); var answers = values(first); answers.add("opciones", "A"); answers.set("edad", "30");
+        String original = submit(first, answers);
+        var second = open(version, null); var repeated = values(second); repeated.add("opciones", "A"); repeated.set("edad", "30");
+        String again = submit(second, repeated);
+        var third = open(version, null); var other = values(third); other.add("opciones", "B"); other.set("edad", "41");
+        submit(third, other);
+        assertThat(count()).isEqualTo(3);
+        assertThat(jdbc.queryForList("SELECT response_id, matched_response_id FROM response_duplicate_review WHERE status = 'PENDIENTE'"))
+                .singleElement().satisfies(row -> {
+                    assertThat(row.get("response_id")).isEqualTo(again);
+                    assertThat(row.get("matched_response_id")).isEqualTo(original);
+                });
+        mvc.perform(get("/admin")).andExpect(content().string(org.hamcrest.Matchers.containsString("Envíos duplicados (1)")));
+        mvc.perform(get("/admin/duplicados").with(anonymous())).andExpect(status().is3xxRedirection());
+        mvc.perform(get("/admin/duplicados")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Todas las respuestas")));
+        String review = jdbc.queryForObject("SELECT id FROM response_duplicate_review", String.class);
+        mvc.perform(post("/admin/duplicados/" + review).param("decision", "DUPLICADO")).andExpect(status().isForbidden());
+        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "BORRAR")).andExpect(status().isBadRequest());
+        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "DUPLICADO"))
+                .andExpect(redirectedUrl("/admin/duplicados"));
+        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "DISTINTOS")).andExpect(status().isConflict());
+        assertThat(jdbc.queryForMap("SELECT status, reviewed_by FROM response_duplicate_review WHERE id = ?", review))
+                .containsEntry("STATUS", "DUPLICADO").containsEntry("REVIEWED_BY", "dynamic-admin");
+        assertThat(count()).isEqualTo(3);
     }
 }

@@ -135,6 +135,23 @@ class DraftSurveyIntegrationTest {
         assertThat(optionsHtml).contains("value=\"" + type + "\" selected=\"selected\">" + typeLabel(type) + "</option>");
     }
 
+    @Test void textLengthLimitsSurviveEditingAndRejectReversedBounds() throws Exception {
+        mvc.perform(post(path() + "/preguntas").with(csrf()).param("revision", "1").param("questionId", "detalle")
+                .param("sectionId", section).param("label", "Detalle").param("type", "textarea")
+                .param("minLength", "3").param("maxLength", "45"))
+                .andExpect(status().is3xxRedirection());
+        var q = drafts.get(id).items().getFirst().question();
+        assertThat(q.min()).isEqualTo(3);
+        assertThat(q.max()).isEqualTo(45);
+        mvc.perform(get(path() + "/preguntas/detalle")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("value=\"45\"")));
+        mvc.perform(post(path() + "/preguntas/detalle").with(csrf()).param("revision", "2")
+                .param("sectionId", section).param("label", "Detalle").param("type", "textarea")
+                .param("minLength", "46").param("maxLength", "45"))
+                .andExpect(status().isUnprocessableEntity());
+        assertThat(drafts.get(id).revision()).isEqualTo(2);
+    }
+
     @Test void webQuestionEditorSavesOptionsAndPreservesInvalidInput() throws Exception {
         mvc.perform(post(path() + "/preguntas").with(csrf()).param("revision", "1").param("questionId", "preferencia")
                 .param("sectionId", section).param("label", "¿Qué prefieres?").param("type", "radio").param("options", "A | Opción A\nB | Opción B"))

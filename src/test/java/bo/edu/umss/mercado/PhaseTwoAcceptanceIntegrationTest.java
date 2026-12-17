@@ -385,10 +385,27 @@ class PhaseTwoAcceptanceIntegrationTest {
                 .doesNotContain(firstId, secondId, "comprobante-privado@example.test");
     }
 
-    @Test
-    void validationFailureDoesNotIssueAReceiptOrSaveQuestionStates() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"area_interes", "institucion_interes", "nivel_interes"})
+    void academicPreferenceIsRequiredWhenInterested(String id) throws Exception {
+        OpenForm form = openForm("titulados", Map.of("interes_posgrado", "SI"));
+        String original = form.values().getFirst(id);
+        form.values().remove(id);
+        var result = mvc.perform(post("/encuestas/titulados").session(form.session()).params(form.values()).with(csrf()))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(result.getResponse().getContentAsString()).contains("id=\"error-" + id + "\"");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_response", Long.class)).isZero();
+        form.values().set(id, original);
+        submit(form);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_response", Long.class)).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " \u00a0\u200b\ufeff"})
+    void validationFailureDoesNotIssueAReceiptOrSaveQuestionStates(String organization) throws Exception {
         OpenForm form = openForm("empleadores");
-        form.values().remove("nombre_organizacion");
+        if (organization.isEmpty()) form.values().remove("nombre_organizacion");
+        else form.values().set("nombre_organizacion", organization);
         mvc.perform(post("/encuestas/empleadores").session(form.session()).params(form.values()).with(csrf()))
                 .andExpect(status().isOk()).andExpect(model().attributeExists("errors"));
         mvc.perform(get("/gracias").session(form.session()))

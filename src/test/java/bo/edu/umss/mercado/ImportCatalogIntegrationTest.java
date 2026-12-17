@@ -188,6 +188,10 @@ class ImportCatalogIntegrationTest {
                 .andExpect(status().is3xxRedirection()).andExpect(header().string("Cache-Control","no-store")).andReturn();
         String draft=prepared.getResponse().getRedirectedUrl().substring("/admin/encuestas/".length());
         assertThat(drafts.editable(draft)).isTrue();assertThat(imports.imported(batch)).isEmpty();
+        // La publicación desde el panel exige al menos una pregunta obligatoria.
+        var pending=drafts.get(draft);var q=question(draft);
+        drafts.question(draft,pending.revision(),pending.sections().getFirst().id(),new Question(q.id(),q.section(),q.label(),q.type(),true,
+                q.options(),q.dependsOn(),q.dependsValue(),q.minSelections(),q.maxSelections(),q.hint(),q.min(),q.max()),false,ACTOR);
         mvc.perform(post("/admin/encuestas/"+draft+"/publicar").with(csrf()).param("revision",String.valueOf(drafts.get(draft).revision())))
                 .andExpect(status().is3xxRedirection());
         mvc.perform(get("/admin/importaciones/"+batch)).andExpect(status().isOk())

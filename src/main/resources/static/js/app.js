@@ -26,7 +26,38 @@
         .map(input => input.value);
     };
 
-    const updateQuestions = () => {
+    const hasContent = value => /[^\s\p{Z}\p{Cf}\p{Cc}]/u.test(value);
+    const emptyMessage = form.querySelector('[data-empty-survey]');
+    form.addEventListener('submit', event => {
+      if (!questions.some(question => answersOf(question).some(hasContent))) {
+        event.preventDefault();
+        emptyMessage.hidden = false;
+        emptyMessage.focus();
+      }
+    });
+
+    function formatError(input, required) {
+      const value = input.value;
+      if (!hasContent(value)) return required ? 'Responde esta pregunta.' : '';
+      const controls = input.type === 'textarea' ? /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/ : /\p{Cc}/u;
+      if (controls.test(value)) return 'Quita los caracteres de control de la respuesta.';
+      if (input.minLength > value.length) return 'Ingresa al menos ' + input.minLength + ' caracteres.';
+      if (input.maxLength > 0 && input.maxLength < value.length) return 'Ingresa como máximo ' + input.maxLength + ' caracteres.';
+      if (input.type === 'tel' && (!/^[+()0-9 .-]{5,30}$/.test(value) || value.replace(/\D/g, '').length < 5))
+        return 'Ingresa un teléfono con al menos cinco dígitos.';
+      if (input.type === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Ingresa un correo electrónico válido.';
+      if (input.type === 'url') {
+        try {
+          const url = new URL(value);
+          if (/^https?:\/\//i.test(value) && url.hostname && !url.username && !url.password) return '';
+        } catch { /* Mostrar la misma ayuda para cualquier URL inválida. */ }
+        return 'Ingresa un enlace completo que comience con http:// o https://.';
+      }
+      return '';
+    }
+
+    const updateQuestions = event => {
+      emptyMessage.hidden = true;
       // Definiciones ordenadas: cada condición hace referencia a una pregunta anterior.
       for (const question of questions) {
         const parentId = question.dataset.dependsOn;
@@ -36,6 +67,18 @@
         const required = active && question.dataset.required === 'true';
         for (const input of question.querySelectorAll('input, select, textarea')) {
           input.disabled = !active;
+          if (['text', 'textarea', 'email', 'tel', 'url'].includes(input.type)) {
+            const error = active ? formatError(input, required) : '';
+            input.setCustomValidity(error);
+            const feedback = question.querySelector('[data-format-error]');
+            if (feedback && (!active || event?.target === input)) {
+              feedback.textContent = error;
+              feedback.hidden = !error;
+              input.setAttribute('aria-invalid', String(Boolean(error)));
+              const previous = question.querySelector('.field-error:not([data-format-error])');
+              if (previous) previous.hidden = true;
+            }
+          }
           // Cada grupo tiene su propio límite; required en cada casilla exigiría marcarlas todas.
           input.required = required && input.type !== 'checkbox';
         }

@@ -51,6 +51,63 @@ class HistoricalImportIntegrationTest {
         return new CsvImportService.Mapping(proposed.columns(),-2,CsvImportService.HISTORICAL_VALUE,-1,-1,"AUTO","JSON",true,"Instrumento revisado",CsvImportService.HISTORICAL_ACK);
     }
     String revision() {return imports.mapColumns(batch,0,mapping(batch),"historical-admin");}
+    @Test void publishedTextLimitsBlockInvalidRequestsBeforePersistence() throws Exception {
+        String actor = "historical-admin";
+        String id = drafts.create("Límites", "Encuesta ficticia", actor);
+        drafts.section(id, 0, null, "Datos", actor);
+        var q = new Question("texto", "Datos", "Detalle", "text", true, List.of(), null, null, 0, 1, "", 3, 8);
+        drafts.question(id, 1, drafts.get(id).sections().getFirst().id(), q, true, actor);
+        publications.publish(id, 2, actor);
+        var published = publications.get(id);
+        String path = "/encuestas/" + published.slug() + "/versiones/" + published.code();
+        var form = mvc.perform(get(path)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("minlength=\"3\"")))
+                .andExpect(content().string(containsString("maxlength=\"8\""))).andReturn();
+        var session = (org.springframework.mock.web.MockHttpSession) form.getRequest().getSession(false);
+        String token = (String) form.getModelAndView().getModel().get("formToken");
+        int before = jdbc.queryForObject("SELECT COUNT(*) FROM survey_response", Integer.class);
+        for (String value : List.of("ab", "123456789", "a\u0007b")) {
+            mvc.perform(post(path).session(session).with(csrf()).param("consent","SI")
+                    .param("formToken", token).param("texto", value))
+                    .andExpect(status().isUnprocessableEntity()).andExpect(content().string(containsString("error-texto")));
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_response", Integer.class)).isEqualTo(before);
+        mvc.perform(post(path).session(session).with(csrf()).param("consent","SI")
+                .param("formToken", token).param("texto","C++")).andExpect(redirectedUrl("/gracias"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_response", Integer.class)).isEqualTo(before + 1);
+    }
+
+    @Test void historicalEmploymentAliasRequiresExplicitReviewAndPreservesOriginal() {
+        String actor = "historical-admin";
+        String id = drafts.create("Prueba de opciones", "Prueba", actor);
+        drafts.section(id, 0, null, "Datos", actor);
+        var q = new OfficialSurveyTemplates().get("titulados-oficial").questions().stream()
+                .filter(item -> item.id().equals("estado_laboral")).findFirst().orElseThrow();
+        drafts.question(id, 1, drafts.get(id).sections().getFirst().id(), q, true, actor);
+        publications.publish(id, 2, actor);
+        byte[] source = "estado_laboral;otra\nActualmente me encuentro trabajando un una organización;test\n".getBytes(StandardCharsets.UTF_8);
+        String file = imports.upload(id, "ejemplo.csv", source, "PUNTO_COMA", "MICROSOFT_FORMS", actor);
+        var proposal = ImportSuggestions.propose(publications.get(id).content().definition(), imports.batch(file).table());
+        assertThat(proposal.notices()).anyMatch(note -> note.contains("Estado laboral"));
+        var columns = proposal.mapping().columns();
+        var normal = new CsvImportService.Mapping(columns, -2, CsvImportService.HISTORICAL_VALUE, -1, -1,
+                "AUTO", "MIXTO_V1", true, "Revisión", CsvImportService.HISTORICAL_ACK);
+        String first = imports.mapColumns(file, 0, normal, actor);
+        assertThat(imports.preview(file, first).valid()).isFalse();
+        var publicMode = new CsvImportService.Mapping(columns, 1, "SI", -1, -1,
+                ImportSuggestions.HISTORICAL_AX, "MIXTO_V1", true, "Revisión", "Prueba");
+        assertThatThrownBy(() -> imports.mapColumns(file, 1, publicMode, actor))
+                .hasMessageContaining("recepción histórica");
+        var reviewed = new CsvImportService.Mapping(columns, -2, CsvImportService.HISTORICAL_VALUE, -1, -1,
+                ImportSuggestions.HISTORICAL_AX, "MIXTO_V1", true, "Revisión", CsvImportService.HISTORICAL_ACK);
+        String second = imports.mapColumns(file, 1, reviewed, actor);
+        var preview = imports.preview(file, second);
+        assertThat(preview.valid()).isTrue();
+        assertThat(preview.rows().getFirst().validation().answers()).containsEntry("estado_laboral", List.of("EMPLEADO"));
+        assertThat(imports.original(file)).isEqualTo(source);
+        assertThat(imports.preview(file, first).valid()).isFalse();
+    }
+
     @Test void groupedResultsVerifyImportedSourceAgainAfterEveryLoad() {
         confirm();
         var first=workspaceResults.load(publications.get(version).slug(),List.of(version),"","","historical-admin");

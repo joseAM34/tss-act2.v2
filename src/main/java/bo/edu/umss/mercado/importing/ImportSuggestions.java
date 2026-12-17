@@ -16,6 +16,17 @@ public final class ImportSuggestions {
     private static String optionKey(String value) {
         return Normalizer.normalize(value,Normalizer.Form.NFD).replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT).strip().replaceAll("\\s+"," ");
     }
+    public static final String HISTORICAL_AX = "HIST_AX_V1";
+    private static final String AX_SOURCE = "Actualmente me encuentro trabajando un una organización";
+    private static final String AX_LABEL = "Actualmente me encuentro trabajando en una organización";
+
+    public static boolean supportsHistoricalAx(Question q) {
+        return q.id().equals("estado_laboral") && Set.of("radio", "select").contains(q.type())
+                && q.options().contains(new Question.Option("EMPLEADO", AX_LABEL))
+                && matchingSourceOptions(q.options(), AX_SOURCE, "AUTO").isEmpty()
+                && matchingSourceOptions(q.options(), AX_LABEL, "AUTO").equals(List.of("EMPLEADO"));
+    }
+
     public static Proposal propose(SurveyDefinition definition,List<List<String>> table) {
         var headers=table.getFirst(); var candidates=new ArrayList<List<Integer>>();
         for(var q:definition.questions()) candidates.add(matches(headers,List.of(q.id(),q.label()),true));
@@ -43,6 +54,13 @@ public final class ImportSuggestions {
             int d=date;
             boolean valid=table.subList(1,table.size()).stream().allMatch(r->{try {if(!r.get(d).isBlank())OffsetDateTime.parse(r.get(d).strip());return true;}catch(java.time.format.DateTimeParseException ex){return false;}});
             if(!valid){date=-1;notices.add("La fecha externa tiene un formato ambiguo. Se conserva sin interpretar; puedes asignarla si contiene fechas ISO 8601 con zona.");}
+        }
+        for (int i = 0; i < n; i++) {
+            int col = selected.get(i);
+            if (col < 0 || !supportsHistoricalAx(definition.questions().get(i))) continue;
+            long count = table.stream().skip(1).filter(row -> AX_SOURCE.equals(row.get(col).strip())).count();
+            if (count > 0) notices.add("Estado laboral presenta «trabajando un una organización» en " + count
+                    + " filas. Si corresponde a «trabajando en una organización», elige la opción histórica de titulados en Opciones en las celdas.");
         }
         boolean mixedMultiple=false;
         for(int i=0;i<definition.questions().size();i++) {
@@ -77,6 +95,10 @@ public final class ImportSuggestions {
     }
 
     public static List<String> options(Question question,String raw,String mode,String separator) {
+        if (HISTORICAL_AX.equals(mode)) {
+            if (supportsHistoricalAx(question) && AX_SOURCE.equals(raw.strip())) return List.of("EMPLEADO");
+            return options(question, raw, "AUTO", separator);
+        }
         if(separator.equals("MIXTO_V1")) return mixedOptions(question,raw,mode);
         if(question.type().equals("checkbox") && separator.equals("JSON")) {
             return jsonValues(raw).stream().map(v->option(question,v,mode)).toList();
@@ -133,6 +155,7 @@ public final class ImportSuggestions {
     }
     /** Unknown labels from an unambiguous list with at least one recognized option; no recoding. */
     public static List<String> unrecognizedOptions(Question question,String raw,String mode,String separator) {
+        if (HISTORICAL_AX.equals(mode)) return unrecognizedOptions(question, raw, "AUTO", separator);
         if(!question.type().equals("checkbox") || !separator.equals("MIXTO_V1") || mode.equals("CODIGOS") || raw==null || raw.isBlank())return List.of();
         raw=sourceSpaces(raw).strip();
         try {option(question,raw,mode,true);return List.of();}catch(IllegalArgumentException ignored){}
@@ -198,6 +221,7 @@ public final class ImportSuggestions {
         return optionMatches(q.options(),value,mode,sourceFormat);
     }
     static List<String> matchingSourceOptions(List<Question.Option> options,String raw,String mode) {
+        if (HISTORICAL_AX.equals(mode)) mode = "AUTO";
         return optionMatches(options,sourceSpaces(raw).strip(),mode,true);
     }
     private static List<String> optionMatches(List<Question.Option> options,String value,String mode,boolean sourceFormat) {

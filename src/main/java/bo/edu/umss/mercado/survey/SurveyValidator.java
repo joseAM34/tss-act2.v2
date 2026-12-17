@@ -14,11 +14,11 @@ public class SurveyValidator {
     private static final Set<String> CONTROL_FIELDS = Set.of("_csrf", "formToken", "consent");
 
     public ValidationResult validate(SurveyDefinition survey, MultiValueMap<String, String> submitted) {
-        return validate(survey, submitted, true);
+        return validate(survey, submitted, true, false);
     }
 
     public ValidationResult validatePublic(SurveyDefinition survey, MultiValueMap<String,String> submitted){
-        var result=validate(survey,submitted);
+        var result = validate(survey, submitted, true, true);
         if(!result.valid()||!result.answers().isEmpty())return result;
         return new ValidationResult(result.answers(),Map.of("_form","Responda al menos una pregunta antes de enviar."),result.states());
     }
@@ -26,10 +26,10 @@ public class SurveyValidator {
     /** Recepción administrativa histórica: valida respuestas sin afirmar consentimiento del participante. */
     public ValidationResult validateHistorical(SurveyDefinition survey, MultiValueMap<String, String> submitted) {
         if (submitted.containsKey("consent")) throw new IllegalArgumentException("La recepción histórica no declara consentimiento del participante.");
-        return validate(survey, submitted, false);
+        return validate(survey, submitted, false, false);
     }
 
-    private ValidationResult validate(SurveyDefinition survey, MultiValueMap<String, String> submitted, boolean requireConsent) {
+    private ValidationResult validate(SurveyDefinition survey, MultiValueMap<String, String> submitted, boolean requireConsent, boolean publicForm) {
         var answers = new LinkedHashMap<String, List<String>>();
         var errors = new LinkedHashMap<String, String>();
         var states = new LinkedHashMap<String, AnswerState>();
@@ -49,7 +49,11 @@ public class SurveyValidator {
             }
             states.put(q.id(), AnswerState.SIN_RESPUESTA);
             List<String> values = submitted.getOrDefault(q.id(), List.of()).stream()
-                    .filter(v -> v != null && !v.isBlank()).toList();
+                    .filter(v -> v != null && !v.isBlank())
+                    .filter(v -> !publicForm || v.codePoints().anyMatch(c -> !Character.isWhitespace(c)
+                            && !Character.isSpaceChar(c) && Character.getType(c) != Character.FORMAT
+                            && !Character.isISOControl(c)))
+                    .toList();
             if (values.isEmpty()) {
                 if (q.required()) errors.put(q.id(), "Responda esta pregunta.");
                 continue;
@@ -65,8 +69,10 @@ public class SurveyValidator {
                 errors.put(q.id(), "Cada opción puede seleccionarse una sola vez.");
                 continue;
             }
-            int maxLength = !requireConsent && Set.of("text","textarea").contains(q.type()) ? 8000 : q.type().equals("textarea") ? 2000 : 1000;
-            if (values.stream().anyMatch(v -> v.length() > maxLength || v.indexOf('\0') >= 0)) {
+            int maxLength = !requireConsent && Set.of("text", "textarea").contains(q.type())
+                    ? 8000 : Question.lengthLimit(q.type());
+            if (values.stream().anyMatch(v -> v.indexOf('\0') >= 0
+                    || answerLength(q, v, publicForm) > maxLength)) {
                 errors.put(q.id(), "La respuesta debe tener como máximo " + maxLength + " caracteres válidos.");
                 continue;
             }
@@ -79,6 +85,22 @@ public class SurveyValidator {
                 }
             }
             String value = values.getFirst();
+            if (Question.hasLengthLimits(q.type())) {
+                int length = answerLength(q, value, publicForm);
+                if (q.min() != null && length < q.min()) {
+                    errors.put(q.id(), "Ingrese al menos " + q.min() + " caracteres.");
+                    continue;
+                }
+                if (q.max() != null && length > q.max()) {
+                    errors.put(q.id(), "Ingrese como máximo " + q.max() + " caracteres.");
+                    continue;
+                }
+                if (publicForm && value.codePoints().anyMatch(c -> Character.isISOControl(c)
+                        && !(q.type().equals("textarea") && (c == '\r' || c == '\n' || c == '\t')))) {
+                    errors.put(q.id(), "Quite los caracteres de control de la respuesta.");
+                    continue;
+                }
+            }
             String error = switch (q.type()) {
                 case "number" -> validateNumber(q, value);
                 case "email" -> value.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
@@ -121,10 +143,17 @@ public class SurveyValidator {
         return new ValidationResult(answers, errors, states);
     }
 
+    private static int answerLength(Question question, String value, boolean publicForm) {
+        // El navegador envía CRLF, pero mide cada salto de línea como un carácter.
+        return publicForm && question.type().equals("textarea") ? value.replace("\r\n", "\n").length() : value.length();
+    }
+
     private String validateNumber(Question q, String value) {
         if (!value.matches("[0-9]{1,9}")) return "Ingrese un número entero sin espacios.";
         int number = Integer.parseInt(value);
         if ((q.min() != null && number < q.min()) || (q.max() != null && number > q.max())) {
+            if (q.min() == null) return "Ingrese un valor máximo de " + q.max() + ".";
+            if (q.max() == null) return "Ingrese un valor mínimo de " + q.min() + ".";
             return "Ingrese un valor entre " + q.min() + " y " + q.max() + ".";
         }
         return null;

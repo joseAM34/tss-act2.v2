@@ -87,18 +87,44 @@ public final class ImportCoincidences {
         for(var signal:source.signals().keySet())index.computeIfAbsent(signal,ignored->new ArrayList<>()).add(source);
     }
     private static void add(Map<Signal,String> signals,String kind,String value){
-        if(kind==null||value==null||value.isBlank())return;
-        String normalized="Correo electrónico".equals(kind)||"Usuario".equals(kind)?value.strip().toLowerCase(Locale.ROOT):normalize(value);
-        if(normalized.isBlank()||Set.of("no aplica","n a","sin nombre","anonimo","no sabe","no proporcionado").contains(normalize(value)))return;
-        if("Correo electrónico".equals(kind)&&!normalized.matches("[^\\s@]+@[^\\s@]+"))return;
-        signals.putIfAbsent(new Signal(kind,normalized),value.strip());
+        String normalized=signalValue(kind,value);
+        if(normalized!=null)signals.putIfAbsent(new Signal(kind,normalized),value.strip());
     }
-    private static String kind(String id,String label){
+    /** Valor comparable de un dato de contacto, o null si no permite comparar (vacío, anónimo, formato inválido). */
+    public static String signalValue(String kind,String value){
+        if(kind==null||value==null||value.isBlank())return null;
+        if(Set.of("no aplica","n a","sin nombre","anonimo","anonymous","no sabe","no proporcionado","ninguno","no tengo").contains(normalize(value)))return null;
+        return switch(kind){
+            case "Correo electrónico","Usuario" -> {
+                String email=value.strip().toLowerCase(Locale.ROOT);
+                yield "Correo electrónico".equals(kind)&&!email.matches("[^\\s@]+@[^\\s@]+")?null:email;
+            }
+            case "Teléfono" -> {
+                String digits=value.replaceAll("\\D+","");
+                yield digits.length()<7?null:digits.substring(digits.length()-Math.min(8,digits.length()));
+            }
+            case "LinkedIn" -> {
+                String path=value.strip().toLowerCase(Locale.ROOT).replaceAll("[?#].*$","").replaceAll("/+$","");
+                int at=path.indexOf("/in/");
+                String text=at>=0?path.substring(at):normalize(value);
+                yield text.isBlank()?null:text;
+            }
+            default -> {String text=normalize(value);yield text.isBlank()?null:text;}
+        };
+    }
+    /** Clasifica una pregunta o encabezado como dato de contacto comparable; null si no lo es. */
+    public static String kind(String id,String label){
         String key=normalize(Objects.toString(id,"")),title=normalize(Objects.toString(label,""));
         for(String field:List.of(key,title)){
-            if(Set.of("email","e mail","correo","correo electronico","direccion de correo electronico","correo de contacto","correo institucional").contains(field))return "Correo electrónico";
+            // Columnas auxiliares de Forms (Puntos:, Comentarios:) no son datos del participante.
+            if(field.startsWith("puntos ")||field.startsWith("comentarios ")||field.startsWith("comentario "))return null;
+            if(Set.of("email","e mail","correo","correo electronico","direccion de correo electronico","correo de contacto","correo institucional",
+                    "email contacto","email de contacto","correo contacto").contains(field))return "Correo electrónico";
             if(Set.of("usuario","nombre de usuario","username","user name").contains(field))return "Usuario";
             if(Set.of("nombre","nombres","nombre completo","nombre y apellido","nombre y apellidos","nombres y apellidos","nombre del participante","nombre del encuestado").contains(field))return "Nombre";
+            if(Set.of("telefono","telefono contacto","celular","whatsapp","numero de celular","numero de telefono").contains(field)
+                    ||field.startsWith("numero telefonico de contacto")||field.startsWith("telefono de contacto"))return "Teléfono";
+            if(Set.of("linkedin","linkedin contacto","link de linkedin","perfil de linkedin").contains(field))return "LinkedIn";
         }
         return null;
     }

@@ -45,3 +45,14 @@ Los textos de recepción histórica se conservan hasta el límite de celda de 80
 Ese aviso corresponde a una revisión de correspondencias en modo individual que no tiene columna de consentimiento o su revisión documental. Para un archivo histórico sin ese registro, pulsa **Revisar como archivo histórico** desde el aviso (o vuelve a correspondencias y elige el tipo de recepción histórico). El acceso solo preselecciona la pantalla: no guarda correspondencias, copia declaraciones anteriores ni marca la confirmación.
 
 Revisa la recepción y compatibilidad, marca las casillas correspondientes y pulsa **Validar y continuar**. Se crea otra revisión y se abre su nueva vista previa. Una vista previa anterior conserva su aviso; no se altera su huella ni se convierte automáticamente en válida. Las pruebas de este acceso comprueban también que una declaración de consentimiento anterior no se reutilice como referencia de entrega histórica. Verificación: 22 pruebas de integración de recepción histórica y asistente correctas.
+
+## Estado laboral de titulados en la exportación de Forms
+
+La plantilla histórica de titulados puede recibir la variante «Actualmente me encuentro trabajando un una organización». La lectura normal la señala para revisión. Si el administrador verifica que corresponde a «Actualmente me encuentro trabajando en una organización», puede aplicar la equivalencia de esta forma.
+
+1. Elegir una versión publicada que corresponda al instrumento histórico. Revisar el mapeo de preguntas. Las columnas de puntos y comentarios de Forms no son respuestas.
+2. Seleccionar recepción histórica y completar su declaración cuando la fuente no registre consentimiento individual.
+3. Abrir **Opciones de lectura y referencia documental** y elegir **Histórico de titulados** en **Opciones en las celdas**. Conservar la lectura mixta de selecciones múltiples cuando corresponda.
+4. Revisar la vista previa, documentar la correspondencia y confirmar únicamente si la versión y el lote son correctos.
+
+La revisión guarda el modo HIST_AX_V1. Solo admite la variante indicada para estado_laboral con código EMPLEADO y etiqueta de destino inequívoca. Las demás opciones usan la lectura automática. El archivo y las revisiones anteriores permanecen intactos. El modo se rechaza en la recepción ordinaria.

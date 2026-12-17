@@ -46,17 +46,43 @@ public class OfficialSurveyTemplates {
         return "titulados-oficial".equals(key)||"empleadores-oficial".equals(key);
     }
 
-    static Question collectionDefault(String key,Question question){
+    private record Branch(String parent, String value) {}
+
+    private static Branch graduateBranch(String id) {
+        return switch (id) {
+            case "nivel_cursado", "institucion_cursada", "financiamiento_cursado", "programa_cursado" ->
+                    new Branch("formacion_complementaria", "SI");
+            case "area_interes", "institucion_interes" -> new Branch("interes_posgrado", "SI");
+            case "nombre_organizacion", "rubro_organizacion", "otro_rubro", "sector_organizacion",
+                    "departamento_trabajo", "area_organizacion", "otra_area", "cargo_actual", "otro_cargo",
+                    "pertinencia_formacion_trabajo", "antiguedad_trabajo", "medio_acceso_empleo",
+                    "remuneracion_mensual", "primer_empleo_actual" -> new Branch("estado_laboral", "EMPLEADO");
+            case "origen_emprendimiento", "entregable_emprendimiento", "financiamiento_emprendimiento",
+                    "satisfaccion_emprendimiento", "importancia_formacion_negocio" ->
+                    new Branch("estado_laboral", "EMPRENDIMIENTO");
+            case "motivo_no_trabajar", "trabajo_anterior" -> new Branch("estado_laboral", "DESEMPLEADO");
+            default -> null;
+        };
+    }
+
+    static Question collectionDefault(String key, Question question, List<Question> questions) {
         List<String> required=switch(key==null?"":key){
             case "titulados-oficial" -> List.of("edad","genero","formacion_complementaria","nivel_cursado","institucion_cursada");
             case "empleadores-oficial" -> List.of("nombre_organizacion","tipo_organizacion","tamano_organizacion","sector","contratacion_reciente");
             default -> List.of();
         };
-        if(!required.contains(question.id()))return question;
-        boolean complementary="titulados-oficial".equals(key)&&question.dependsOn()==null
-                &&List.of("nivel_cursado","institucion_cursada").contains(question.id());
-        return new Question(question.id(),question.section(),question.label(),question.type(),true,question.options(),
-                complementary?"formacion_complementaria":question.dependsOn(),complementary?"SI":question.dependsValue(),
+        Branch branch = question.dependsOn() != null ? null
+                : "titulados-oficial".equals(key) ? graduateBranch(question.id())
+                : "empleadores-oficial".equals(key) && "otro_cargo_informante".equals(question.id())
+                        ? new Branch("cargo_informante", "OTRO") : null;
+        // Un borrador editado puede haber movido o eliminado el control o cambiado sus opciones.
+        boolean attach = branch != null && questions.stream().takeWhile(q -> !q.id().equals(question.id()))
+                .anyMatch(q -> q.id().equals(branch.parent())
+                        && q.options().stream().anyMatch(o -> o.value().equals(branch.value())));
+        if (!attach && !required.contains(question.id())) return question;
+        return new Question(question.id(),question.section(),question.label(),question.type(),
+                question.required() || required.contains(question.id()),question.options(),
+                attach ? branch.parent() : question.dependsOn(), attach ? branch.value() : question.dependsValue(),
                 question.minSelections(),question.maxSelections(),question.hint(),question.min(),question.max());
     }
 

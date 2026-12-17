@@ -252,8 +252,9 @@ public class DraftSurveyService {
         var draft=get(id);
         if(!OfficialSurveyTemplates.hasCollectionDefaults(draft.sourceSlug()))
             throw new IllegalArgumentException("Este borrador no procede de una de las dos plantillas predefinidas.");
+        var questions = draft.definition().questions();
         var items=draft.items().stream().map(item->new Item(item.sectionId(),
-                OfficialSurveyTemplates.collectionDefault(draft.sourceSlug(),item.question()))).toList();
+                OfficialSurveyTemplates.collectionDefault(draft.sourceSlug(),item.question(),questions))).toList();
         save(withStructure(draft,draft.sections(),items),revision,actor,"OBLIGATORIEDAD_PREDEFINIDA");
     }
 
@@ -352,7 +353,14 @@ public class DraftSurveyService {
                         || (q.max() != null && (q.max() < 0 || q.max() > 999999999))
                         || (q.min() != null && q.max() != null && q.min() > q.max()))
                     throw new IllegalArgumentException("Los enteros deben estar entre 0 y 999999999, con mínimo no mayor al máximo.");
-            } else if (q.min() != null || q.max() != null) throw new IllegalArgumentException("Solo las preguntas numéricas admiten rango.");
+            } else if (Question.hasLengthLimits(q.type())) {
+                int minimum = q.min() == null ? 0 : q.min();
+                int maximum = q.max() == null ? Question.lengthLimit(q.type()) : q.max();
+                if (minimum < 0 || maximum < 1 || minimum > maximum || maximum > Question.lengthLimit(q.type())
+                        || q.type().equals("tel") && maximum < 5)
+                    throw new IllegalArgumentException("Revisa las longitudes. El máximo permitido es "
+                            + Question.lengthLimit(q.type()) + " caracteres y el teléfono requiere al menos cinco dígitos.");
+            } else if (q.min() != null || q.max() != null) throw new IllegalArgumentException("Este tipo de pregunta no admite rango.");
             if (q.dependsOn() != null) {
                 Question control = preceding.get(q.dependsOn());
                 if (control == null || !CHOICES.contains(control.type()) || q.dependsValue() == null || q.dependsValue().isBlank())

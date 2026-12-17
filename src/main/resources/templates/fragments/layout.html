@@ -41,6 +41,8 @@
 <div th:fragment="adminBar" class="admin-bar">
   <div class="container admin-bar-inner">
     <span><span class="status-dot" aria-hidden="true"></span> Sesión de administración</span>
+    <a class="text-link" th:href="@{/admin/duplicados}" th:if="${pendingDuplicates != null}" data-duplicates-link
+       th:text="${pendingDuplicates > 0 ? 'Envíos duplicados (' + pendingDuplicates + ')' : 'Envíos duplicados'}"></a>
     <form th:action="@{/logout}" method="post"><button type="submit" class="button-text">Cerrar sesión <span aria-hidden="true">↗</span></button></form>
   </div>
   <div th:replace="~{fragments/workspace :: navigation}"></div>
