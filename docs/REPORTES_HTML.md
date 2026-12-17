@@ -21,7 +21,7 @@ mvn "-Dspring-boot.run.profiles=dev" spring-boot:run
 3. Decide si mostrar gráficos junto a las tablas y pulsa **Guardar nueva revisión**.
 4. Pulsa **Generar reporte**, elige un análisis descriptivo general guardado y pulsa **Abrir sus fuentes**. También puedes abrir un análisis y pulsar **Generar reporte de este análisis**.
 5. Selecciona la revisión exacta de plantilla. Marca los cruces que incluirás, hasta diez, y añade comentarios si quieres.
-6. Pulsa **Generar reporte HTML**. Se muestra el documento protegido con sus fuentes, tablas, gráficos y huella.
+6. Pulsa **Generar reporte**. Se muestra el documento protegido con sus fuentes, tablas, gráficos y huella, y los botones para descargarlo como PDF, Word, Excel o CSV (CP-C4-41).
 7. Para cambiar la presentación, vuelve a **Reportes y plantillas** → **Editar última revisión**. Guardar crea otra revisión; la anterior sigue disponible mediante **Usar esta revisión**.
 8. Para cambiar comentarios o selección de cruces, abre el reporte y pulsa **Generar otro con estas fuentes**. El formulario conserva análisis, plantilla, cruces y comentarios para que puedas ajustarlos; guardar genera otra instancia y conserva el reporte original.
 
@@ -81,7 +81,7 @@ Implementado el 2026-10-17, autorizado con «luz verde paso 2».
 1. En **Encuesta → versión → Resultados**, aplica los filtros y revisa el corte.
 2. Pulsa **Generar reporte de este corte**. Se conserva el conjunto y análisis exactos mediante el guardado verificado existente. Si hay un cruce seleccionado, queda disponible y marcado en el formulario.
 3. Ajusta el título si quieres, selecciona los cruces guardados del mismo conjunto y añade un comentario opcional.
-4. Pulsa **Generar reporte HTML**. No necesitas crear ni elegir una plantilla. La presentación predeterminada contiene contexto, descriptivos con tablas/gráficos, cruces y comentarios.
+4. Pulsa **Generar reporte**. No necesitas crear ni elegir una plantilla. La presentación predeterminada contiene contexto, descriptivos con tablas/gráficos, cruces y comentarios.
 
 También puedes entrar desde un análisis guardado o desde Reportes. **Usar una plantilla guardada** permanece como opción plegable; si eliges una revisión, se utilizan su título y presentación. **Generar otro con estas fuentes** conserva el análisis, selección de cruces, título directo y comentario, creando una nueva instancia.
 

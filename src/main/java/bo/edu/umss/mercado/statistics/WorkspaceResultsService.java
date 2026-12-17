@@ -102,7 +102,7 @@ public class WorkspaceResultsService {
             for(var q:version.content().definition().questions()){
                 String unit=unit(q,config),treatment=!q.options().isEmpty()?"NOMINAL":q.type().equals("number")&&!unit.isBlank()?"MAGNITUD_ENTERA":"COBERTURA";
                 String signature=CanonicalJson.hash(map("question",q,"unit",unit,"treatment",treatment,"conditions",dependencies(q,version.content().definition())));
-                var group=groups.computeIfAbsent(signature,key->map("original_id",q.id(),"question_id",q.id(),"label",q.label(),"type",treatment.equals("COBERTURA")?"coverage":q.type(),"original_type",q.type(),"treatment",treatment,"unit",unit,
+                var group=groups.computeIfAbsent(signature,key->map("original_id",q.id(),"question_id",q.id(),"label",q.label(),"section",Objects.toString(q.section(),""),"type",treatment.equals("COBERTURA")?"coverage":q.type(),"original_type",q.type(),"treatment",treatment,"unit",unit,
                         "options",treatment.equals("COBERTURA")?COVERAGE:q.options(),"source_versions",new ArrayList<String>(),"required",q.required(),"depends_on",q.dependsOn(),"depends_value",q.dependsValue(),"min",q.min(),"max",q.max(),"privacy","SIN_TEXTOS_ORIGINALES"));
                 ((List<String>)group.get("source_versions")).add(version.code());keys.put(q.id(),signature);
             }sourceKeys.put(version.id(),keys);

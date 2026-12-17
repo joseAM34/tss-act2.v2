@@ -555,7 +555,8 @@ class GenericPreparationIntegrationTest {
         assertThat(presentationTemplates.apply(saved.id(),nextAnalysis,"admin").crossIds()).isEqualTo(applied.crossIds());
         mvc.perform(post("/admin/reportes/personalizar/plantillas/aplicar").contentType("application/json").content(CanonicalJson.json(Map.of("templateId",saved.id(),"analysisId",nextAnalysis)))).andExpect(status().isForbidden());
         mvc.perform(post("/admin/reportes/personalizar/plantillas/aplicar").with(csrf()).contentType("application/json").content(CanonicalJson.json(Map.of("templateId",saved.id(),"analysisId",nextAnalysis)))).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"));
-        mvc.perform(get("/admin/reportes/nuevo").param("analysisId",nextAnalysis)).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Aplicar y revisar")));
+        mvc.perform(get("/admin/reportes/nuevo").param("analysisId",nextAnalysis)).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Aplicar y revisar")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Excel (.xlsx)"))); // CP-C4-41
         var fixture=Path.of(".codex-tmp/report-step7-browser");Files.createDirectories(fixture);
         Files.writeString(fixture.resolve("generator.html"),mvc.perform(get("/admin/reportes/nuevo").param("analysisId",nextAnalysis)).andReturn().getResponse().getContentAsString());
         Files.writeString(fixture.resolve("apply.json"),CanonicalJson.json(Map.of("configuration",applied,"crosses",applied.crossIds().stream().map(crosses::get).toList())));

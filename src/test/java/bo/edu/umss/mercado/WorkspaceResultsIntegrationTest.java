@@ -797,6 +797,8 @@ class WorkspaceResultsIntegrationTest {
         var dir=java.nio.file.Path.of(".codex-tmp/workspace-results-browser");java.nio.file.Files.createDirectories(dir);
         var before=load(v,session,false);
         assertThat(before.get("html").toString()).contains("<th scope=\"row\">Mínimo</th>","<th scope=\"row\">Media</th>","<td>2.00</td>","Varianza muestral","Frecuencia absoluta (fi)","Marca de clase","Medidas de tendencia central","Medidas de dispersión","Medidas de posición","<th>Fórmula</th>","<th>Resultado</th>","Frecuencia relativa (hi)","Frecuencia acumulada (Fi)","Base de cálculo (n)").doesNotContain("<th>Interpretación</th>","Base menciones","Total de selecciones (m)");
+        // CP-C3-24/27: cada pregunta muestra su sección (p. ej. «Emprendimiento propio») sobre el enunciado.
+        assertThat(before.get("html").toString()).contains("class=\"result-question-section\"");
         String page=mvc.perform(get("/admin/espacio/"+slug(v)+"/resultados").session(session).param("version",publications.get(v).code())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         java.nio.file.Files.writeString(dir.resolve("total.html"),page);
         java.nio.file.Files.writeString(dir.resolve("before.json"),CanonicalJson.json(before));response(v,"NO_SABE",6);

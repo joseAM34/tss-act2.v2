@@ -100,7 +100,7 @@ public class GenericAnalysisService {
                     "total", available.size(), "answered", answered, "missing", missing, "not_applicable", notApplicable,
                     "applicable_base", answered + missing, "response_percent", percent(answered, answered + missing),
                     "mentions", mentions, "distribution", distribution, "numeric", "MAGNITUD_ENTERA".equals(q.get("treatment")) ? StatisticalMath.numeric(numbers) : null));
-            if(totals){var variable=variables.getLast();variable.put("source_versions",q.get("source_versions"));variable.put("coverage_only","COBERTURA".equals(q.get("treatment")));variable.put("original_type",q.get("original_type"));}
+            if(totals){var variable=variables.getLast();variable.put("source_versions",q.get("source_versions"));variable.put("coverage_only","COBERTURA".equals(q.get("treatment")));variable.put("original_type",q.get("original_type"));if(q.get("section") instanceof String section&&!section.isBlank())variable.put("section",section);}
         }
         var result=map("protocol", PROTOCOL, "preparation_rules", logical.get("rules_version"), "title", ((Map<String, Object>) logical.get("definition")).get("title"),
                 "study_id", logical.get("study_id"), "survey_id", logical.get("survey_id"), "version_id", logical.get("version_id"),

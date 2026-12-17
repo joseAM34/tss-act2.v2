@@ -39,7 +39,7 @@
 <details th:if="${!#lists.isEmpty(presentationTemplates)}"><summary>Aplicar una plantilla personalizada</summary>
 <label for="presentation-template">Plantilla</label><select id="presentation-template"><option th:each="t : ${presentationTemplates}" th:value="${t.id}" th:text="${t.name}"></option></select>
 <p>Reemplaza la configuración actual. Recrea los cruces necesarios en este corte como exploratorios, sin trasladar aprobaciones estadísticas.</p><button type="button" id="apply-presentation-template" class="button button-outline">Aplicar y revisar</button><p id="presentation-template-status" role="status" aria-live="polite"></p></details>
-<button type="submit" class="button button-primary" id="custom-generate" disabled>Generar reporte HTML</button>
+<button type="submit" class="button button-primary" id="custom-generate" disabled>Generar reporte</button><p class="field-hint" data-report-formats>Al generarlo podrás descargarlo como PDF, Word (.docx), Excel (.xlsx) con fórmulas y gráficos, y CSV de resultados.</p>
 <p><a th:href="@{/admin/reportes}">Abrir biblioteca de plantillas y elegir otra fuente</a></p>
 </section><section><div class="custom-heading"><h2>Vista previa del reporte</h2><a class="button button-outline" href="#personalizar">Personalizar</a></div><div class="custom-scroll" tabindex="0" role="region" aria-label="Vista previa del reporte"><div id="full-preview"></div></div></section></div></section>
 <section data-custom-screen="personalizar" hidden><div class="custom-menu">
