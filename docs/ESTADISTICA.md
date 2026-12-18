@@ -88,8 +88,9 @@ Un código válido de una versión futura puede carecer de regla de orden o punt
 | B06_01…B06_10 | `tipo_organizacion` × cada `criterio_01`…`criterio_10` | Familia completa de diez por estrato, M=10. `NO_SABE` se informa y se excluye del contraste de acuerdo. |
 | B07 | Antigüedad derivada × estado/sector | `PENDIENTE_DEFINICION`: no hay referencia/metodología aprobada para derivar antigüedad. |
 | B08 | `meses_vida_profesional` × `meses_desempleado` | Pares numéricos con ambas duraciones válidas y sus resúmenes. Añade resúmenes de cada duración por estado laboral/sector con su n propio; no se inventa correlación ni prueba de asociación. |
+| B09 | `nivel_cursado` × `institucion_cursada` (T04/T05) | Familia individual M=1 si se selecciona. Añadido por CP-C3-21; exploratorio, solo envíos con ambos valores. |
 
-La selección de cualquier B06 obliga a registrar los diez criterios como familia completa. Los no ejecutables permanecen en M, con p y decisión `null`. B07/B08 no se añaden a una familia de p valores. Las familias individuales B01–B05 y la familia B06 no ofrecen control conjunto del error de todas las pruebas de la aplicación: la salida declara `global_familywise_control=false`. La lista y el carácter exploratorio del plan quedan congelados; el alcance confirmatorio institucional sigue pendiente D23.
+La selección de cualquier B06 obliga a registrar los diez criterios como familia completa. Los no ejecutables permanecen en M, con p y decisión `null`. B07/B08 no se añaden a una familia de p valores. Las familias individuales B01–B05 y B09 y la familia B06 no ofrecen control conjunto del error de todas las pruebas de la aplicación: la salida declara `global_familywise_control=false`. La lista y el carácter exploratorio del plan quedan congelados; el alcance confirmatorio institucional sigue pendiente D23.
 
 Una tabla categórica conserva conteos enteros, totales, porcentajes por fila, columna y total, N de pares y exclusiones. Cada envío elegible aporta a una celda del cruce, no una fila independiente por selección. No se ingresan pesos o porcentajes como conteos de Pearson.
 

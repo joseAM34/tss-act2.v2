@@ -11,7 +11,7 @@ public record AnalysisPlan(List<String> contrasts, String independenceUnit, Stri
     static {
         var ids = new ArrayList<>(List.of("B01", "B02", "B03", "B04", "B05"));
         for (int i = 1; i <= 10; i++) ids.add("B06_%02d".formatted(i));
-        ids.addAll(List.of("B07", "B08"));
+        ids.addAll(List.of("B07", "B08", "B09"));
         CONTRASTS = List.copyOf(ids);
     }
     public AnalysisPlan {

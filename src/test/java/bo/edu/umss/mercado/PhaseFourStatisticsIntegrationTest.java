@@ -374,6 +374,19 @@ class PhaseFourStatisticsIntegrationTest {
     }
 
     @Test
+    void levelByInstitutionCrossUsesCompletedProgramPairs() {
+        save(catalog.get("titulados"), Map.of("formacion_complementaria", List.of("SI"), "nivel_cursado", List.of("MAESTRIA"),
+                "institucion_cursada", List.of("EUPG")));
+        save(catalog.get("titulados"), Map.of("formacion_complementaria", List.of("SI"), "nivel_cursado", List.of("DIPLOMADO"),
+                "institucion_cursada", List.of("POSGRADO_FCYT")));
+        Map<String, Object> bundle = analyses.detail(analyses.create(prepare(), new AnalysisPlan(List.of("B09"), "", "", false, .05), "reviewer"));
+        Map<String, Object> cross = contrast(bundle, "B09");
+        assertThat(strings(cross.get("variables"))).containsExactly("nivel_cursado", "institucion_cursada");
+        assertCount(cross, "n_pairs", 2);
+        assertThat(strings(cross.get("columns"))).contains("EUPG", "POSGRADO_FCYT");
+    }
+
+    @Test
     void employerCriteriaKeepNoSabeOutsideInferentialPairsAndRetainAllTenPlannedTests() {
         save("empleadores");
         save(catalog.get("empleadores"), Map.of("tipo_organizacion", List.of("PRIVADO"), "criterio_01", List.of("NO_SABE")));

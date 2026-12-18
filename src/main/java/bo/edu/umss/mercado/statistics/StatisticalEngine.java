@@ -22,7 +22,9 @@ public class StatisticalEngine {
             "B02", List.of("financiamiento_cursado", "nivel_cursado"),
             "B03", List.of("estado_laboral", "interes_posgrado"),
             "B04", List.of("tipo_organizacion", "probabilidad_contratacion"),
-            "B05", List.of("tamano_organizacion", "probabilidad_contratacion"));
+            "B05", List.of("tamano_organizacion", "probabilidad_contratacion"),
+            // CP-C3-21: nivel de formación complementaria según institución donde se cursó.
+            "B09", List.of("nivel_cursado", "institucion_cursada"));
 
     public Map<String, Object> analyze(Map<String, Object> sourceBundle, AnalysisPlan plan) {
         if (sourceBundle == null || plan == null) throw new IllegalArgumentException("Se requiere un conjunto y un plan.");
@@ -319,7 +321,7 @@ public class StatisticalEngine {
 
     private boolean relevant(String id, String slug) {
         return slug.equals("empleadores") ? id.equals("B04") || id.equals("B05") || id.startsWith("B06_")
-                : id.equals("B01") || id.equals("B02") || id.equals("B03") || id.equals("B07") || id.equals("B08");
+                : id.equals("B01") || id.equals("B02") || id.equals("B03") || id.equals("B07") || id.equals("B08") || id.equals("B09");
     }
 
     private Map<String, Object> contrast(String id, Stratum group, Map<String, Map<String, Object>> definitions, AnalysisPlan plan) {
