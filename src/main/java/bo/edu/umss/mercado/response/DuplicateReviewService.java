@@ -93,8 +93,13 @@ public class DuplicateReviewService {
                 WHERE d.status = 'PENDIENTE' ORDER BY d.created_at DESC, d.id LIMIT 200
                 """, (rs, i) -> new Pending(rs.getString("id"), rs.getString("response_id"), rs.getString("matched_response_id"),
                 Objects.toString(rs.getString("title"), "Encuesta"), Objects.toString(rs.getString("version_code"), ""),
-                rs.getObject("submitted_at", OffsetDateTime.class), rs.getObject("matched_at", OffsetDateTime.class),
+                local(rs.getObject("submitted_at", OffsetDateTime.class)), local(rs.getObject("matched_at", OffsetDateTime.class)),
                 Arrays.stream(CanonicalJson.read(rs.getString("signals_json"), Signal[].class)).toList()));
+    }
+
+    /** Hora de recepción en Bolivia, como el resto de filtros y reportes. */
+    private static OffsetDateTime local(OffsetDateTime value) {
+        return value == null ? null : value.atZoneSameInstant(java.time.ZoneId.of("America/La_Paz")).toOffsetDateTime();
     }
 
     @Transactional

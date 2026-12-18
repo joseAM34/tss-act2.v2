@@ -16,7 +16,7 @@ class OfficialSurveyTemplatesTest {
         var employers = templates.get("empleadores-oficial");
         assertThat(templates.all()).hasSize(2);
         assertThat(graduates.questions()).hasSize(49);
-        assertThat(employers.questions()).hasSize(32);
+        assertThat(employers.questions()).hasSize(30);
         assertThat(graduates.questions()).extracting(Question::id)
                 .doesNotContain("anio_egreso", "meses_vida_profesional", "meses_desempleado", "competencia_tecnica_01");
         assertThat(employers.questions()).extracting(Question::id)
@@ -61,7 +61,7 @@ class OfficialSurveyTemplatesTest {
     void reconstructedDefinitionsAreEditableAndDoNotPretendToKnowOriginalRequiredFieldsOrSkips() {
         for (var template : templates.all()) {
             assertThat(template.version()).isEqualTo(template.key().equals("empleadores-oficial")
-                    ? "2026-10-fuente-oficial-4" : "2026-10-fuente-oficial-2");
+                    ? "2026-10-fuente-oficial-3" : "2026-10-fuente-oficial-2");
             assertThat(template.reviewNotes()).hasSize(template.questions().size());
             assertThat(template.questions()).extracting(Question::id).doesNotHaveDuplicates();
             for (var question : template.questions()) {
@@ -120,16 +120,22 @@ class OfficialSurveyTemplatesTest {
     }
 
     @Test
-    void employersRecordInformantRoleWithoutPersonalNameCpC107() {
+    void collectionVersionAsksInformantRoleButBaseTemplateKeepsTheExcelColumnsCpC107() {
         var employers = templates.get("empleadores-oficial");
-        var role = question(employers, "cargo_informante");
-        assertThat(role.type()).isEqualTo("select");
+        assertThat(employers.questions()).extracting(Question::id).doesNotContain("cargo_informante", "otro_cargo_informante");
+        var collection = OfficialSurveyTemplates.collectionQuestions("empleadores-oficial", employers.questions());
+        var ids = collection.stream().map(Question::id).toList();
+        assertThat(ids.subList(ids.indexOf("sector") + 1, ids.indexOf("sector") + 3)).containsExactly("cargo_informante", "otro_cargo_informante");
+        var role = collection.get(ids.indexOf("cargo_informante"));
+        assertThat(role.section()).isEqualTo(question(employers, "sector").section());
         assertThat(role.options()).extracting(Question.Option::value).contains("RECURSOS_HUMANOS", "OTRO");
         assertThat(role.hint()).contains("no escriba su nombre");
-        var other = OfficialSurveyTemplates.collectionDefault("empleadores-oficial",
-                question(employers, "otro_cargo_informante"), employers.questions());
+        var other = collection.get(ids.indexOf("otro_cargo_informante"));
         assertThat(other.dependsOn()).isEqualTo("cargo_informante");
         assertThat(other.dependsValue()).isEqualTo("OTRO");
+        // Idempotente: preparar dos veces no duplica las preguntas.
+        assertThat(OfficialSurveyTemplates.collectionQuestions("empleadores-oficial", collection)).extracting(Question::id).doesNotHaveDuplicates();
+        assertThat(OfficialSurveyTemplates.collectionQuestions("titulados-oficial", templates.get("titulados-oficial").questions())).hasSize(49);
     }
 
     private static Question question(OfficialSurveyTemplates.Template template, String id) {

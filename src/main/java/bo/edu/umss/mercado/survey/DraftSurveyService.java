@@ -253,8 +253,22 @@ public class DraftSurveyService {
         if(!OfficialSurveyTemplates.hasCollectionDefaults(draft.sourceSlug()))
             throw new IllegalArgumentException("Este borrador no procede de una de las dos plantillas predefinidas.");
         var questions = draft.definition().questions();
-        var items=draft.items().stream().map(item->new Item(item.sectionId(),
-                OfficialSurveyTemplates.collectionDefault(draft.sourceSlug(),item.question(),questions))).toList();
+        var items=new ArrayList<Item>(draft.items().stream().map(item->new Item(item.sectionId(),
+                OfficialSurveyTemplates.collectionDefault(draft.sourceSlug(),item.question(),questions))).toList());
+        // CP-C1-07: preguntas solo de recolección, después de su ancla (o al final de la primera sección).
+        var additions=OfficialSurveyTemplates.collectionAdditions(draft.sourceSlug(),questions);
+        if(!additions.isEmpty()){
+            String anchor=OfficialSurveyTemplates.collectionAnchor(draft.sourceSlug());
+            int position=-1;
+            for(int i=0;i<items.size();i++)if(items.get(i).question().id().equals(anchor))position=i;
+            String sectionId=position>=0?items.get(position).sectionId():draft.sections().getFirst().id();
+            if(position<0)for(int i=0;i<items.size();i++)if(items.get(i).sectionId().equals(sectionId))position=i;
+            String sectionName=position>=0?items.get(position).question().section():additions.getFirst().section();
+            var placed=new ArrayList<Item>();
+            for(var q:additions)placed.add(new Item(sectionId,new Question(q.id(),sectionName,q.label(),q.type(),q.required(),q.options(),
+                    q.dependsOn(),q.dependsValue(),q.minSelections(),q.maxSelections(),q.hint(),q.min(),q.max())));
+            items.addAll(position+1,placed);
+        }
         save(withStructure(draft,draft.sections(),items),revision,actor,"OBLIGATORIEDAD_PREDEFINIDA");
     }
 

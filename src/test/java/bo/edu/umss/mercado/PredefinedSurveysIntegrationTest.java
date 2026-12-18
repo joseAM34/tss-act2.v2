@@ -41,7 +41,7 @@ class PredefinedSurveysIntegrationTest {
     @Test void emptyInstallationIsOptionalAndOrdinaryDraftsAreReusableEditableAndRecoverable(){
         assertThat(spaces.all()).isEmpty();assertThat(drafts.recent()).isEmpty();assertThat(publications.activeDefinitions()).isEmpty();
         var first=service.install(keys,"preset-admin");assertThat(first).allMatch(PredefinedSurveyService.Installed::created);
-        assertThat(first.stream().map(i->drafts.get(i.versionId()).items().size()).toList()).containsExactly(49,32);
+        assertThat(first.stream().map(i->drafts.get(i.versionId()).items().size()).toList()).containsExactly(49,30);
         assertThat(spaces.all()).hasSize(2).allMatch(c->!c.legacy());
         assertThat(service.install(keys,"preset-admin")).extracting(PredefinedSurveyService.Installed::versionId).containsExactlyElementsOf(first.stream().map(PredefinedSurveyService.Installed::versionId).toList());
         var edited=drafts.get(first.getFirst().versionId());
@@ -62,7 +62,7 @@ class PredefinedSurveysIntegrationTest {
         publications.publish(id,draft.revision(),"preset-admin");
         var version=publications.get(id);
         mvc.perform(get("/admin/espacio/"+draft.slug()+"/importar").param("version",version.content().definition().version())).andExpect(status().isOk());
-        String successor=publications.successor(id,"preset-admin");assertThat(drafts.get(successor).items()).hasSize(32);
+        String successor=publications.successor(id,"preset-admin");assertThat(drafts.get(successor).items()).hasSize(30);
         drafts.updateHeader(successor,0,"Edición oficial revisada",draft.description(),"preset-admin");
         var restored=service.install(List.of("empleadores-oficial"),"preset-admin").getFirst();
         assertThat(restored.created()).isTrue();assertThat(publications.get(id).content().definition().title()).isEqualTo(draft.title());
@@ -101,6 +101,12 @@ class PredefinedSurveysIntegrationTest {
             if(item.key().equals("titulados-oficial")){
                 assertThat(questions.get(3).applicable(Map.of("formacion_complementaria",List.of("NO")))).isFalse();
                 assertThat(questions.get(4).applicable(Map.of("formacion_complementaria",List.of("SI")))).isTrue();
+            }else{
+                // CP-C1-07: solo la versión de recolección pregunta el cargo del informante.
+                var ids=questions.stream().map(Question::id).toList();
+                assertThat(ids.get(ids.indexOf("sector")+1)).isEqualTo("cargo_informante");
+                assertThat(questions.get(ids.indexOf("otro_cargo_informante")).applicable(Map.of("cargo_informante",List.of("OTRO")))).isTrue();
+                assertThat(questions.get(ids.indexOf("otro_cargo_informante")).applicable(Map.of("cargo_informante",List.of("GERENCIA")))).isFalse();
             }
         }
         String original=service.install(List.of("titulados-oficial"),"preset-admin").getFirst().versionId();
@@ -110,6 +116,12 @@ class PredefinedSurveysIntegrationTest {
         String successor=publications.successorForCollection(original,"preset-admin");
         assertThat(publications.get(original).content().definition().questions()).noneMatch(Question::required);
         assertThat(drafts.get(successor).definition().questions().stream().filter(Question::required)).hasSize(5);
+        // Ruta de Render: una encuesta de empleadores ya publicada (base, importable desde el Excel) recibe el cargo en su siguiente versión.
+        String employers=service.install(List.of("empleadores-oficial"),"preset-admin").getFirst().versionId();
+        assertThat(drafts.get(employers).definition().questions()).extracting(Question::id).doesNotContain("cargo_informante");
+        publications.publish(employers,0,"preset-admin");
+        String next=publications.successorForCollection(employers,"preset-admin");
+        assertThat(drafts.get(next).definition().questions()).extracting(Question::id).containsSubsequence("sector","cargo_informante","otro_cargo_informante");
     }
     @Test void regeneratedEmployerPresetImportsObservedTeachingAndQualityCargosWithoutChangingTheEarlierPublication() {
         var template=service.templates().stream().filter(t->t.key().equals("empleadores-oficial")).findFirst().orElseThrow();
@@ -125,7 +137,7 @@ class PredefinedSurveysIntegrationTest {
         var installed=service.install(List.of(template.key()),"preset-admin").getFirst();
         assertThat(installed.created()).isTrue();assertThat(installed.versionId()).isNotEqualTo(previous);
         var draft=drafts.get(installed.versionId());
-        assertThat(draft.sourceVersion()).isEqualTo("2026-10-fuente-oficial-4");
+        assertThat(draft.sourceVersion()).isEqualTo("2026-10-fuente-oficial-3");
         var cargo=draft.definition().questions().stream().filter(q->q.id().equals("cargos_desempenados")).findFirst().orElseThrow();
         assertThat(cargo.options()).contains(new Question.Option("DOCENTES","Docentes"));
         assertThat(cargo.maxSelections()).isEqualTo(cargo.options().size());

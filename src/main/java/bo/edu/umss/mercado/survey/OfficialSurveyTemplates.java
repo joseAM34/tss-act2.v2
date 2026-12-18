@@ -65,16 +65,59 @@ public class OfficialSurveyTemplates {
         };
     }
 
+    /**
+     * CP-C1-07: preguntas que se añaden solo al preparar una versión para recolección. No forman parte de la
+     * plantilla base, que reproduce el Excel oficial: así el histórico se sigue importando sin columnas inventadas.
+     */
+    static List<Question> collectionAdditions(String key, List<Question> questions) {
+        if (!"empleadores-oficial".equals(key) || questions.stream().anyMatch(q -> q.id().equals("cargo_informante"))) return List.of();
+        String section = questions.stream().filter(q -> q.id().equals("sector")).map(Question::section).findFirst()
+                .orElse(questions.isEmpty() ? "Datos de la organización" : questions.getFirst().section());
+        return List.of(
+                new Question("cargo_informante", section, "Cargo o área de quien responde la encuesta", "select", false,
+                        List.of(new Question.Option("GERENCIA", "Gerencia o dirección general"),
+                                new Question.Option("RECURSOS_HUMANOS", "Recursos humanos"),
+                                new Question.Option("JEFATURA_TI", "Jefatura o coordinación de sistemas/TI"),
+                                new Question.Option("JEFATURA_OTRA_AREA", "Jefatura de otra área"),
+                                new Question.Option("TECNICO_TI", "Personal técnico de sistemas/TI"),
+                                new Question.Option("OTRO", "Otro")),
+                        null, null, 0, 1, "Indique solo el cargo o área; no escriba su nombre.", null, null),
+                new Question("otro_cargo_informante", section, "Si eligió Otro, indique el cargo o área", "text", false,
+                        List.of(), "cargo_informante", "OTRO", 0, 1, "", null, null));
+    }
+
+    /** Id de la pregunta tras la cual se insertan las adiciones; null si se añaden al final de su sección. */
+    static String collectionAnchor(String key) {
+        return "empleadores-oficial".equals(key) ? "sector" : null;
+    }
+
+    /** Definición completa para recolección: obligatoriedad, condiciones y preguntas añadidas. */
+    public static List<Question> collectionQuestions(String key, List<Question> questions) {
+        var result = new java.util.ArrayList<Question>();
+        var additions = collectionAdditions(key, questions);
+        String anchor = collectionAnchor(key);
+        boolean placed = additions.isEmpty();
+        for (var question : questions) {
+            result.add(collectionDefault(key, question, questions));
+            if (!placed && question.id().equals(anchor)) { result.addAll(additions); placed = true; }
+        }
+        if (!placed) {
+            String section = additions.getFirst().section();
+            int last = -1;
+            for (int i = 0; i < result.size(); i++) if (result.get(i).section().equals(section)) last = i;
+            result.addAll(last + 1, additions);
+        }
+        return List.copyOf(result);
+    }
+
     static Question collectionDefault(String key, Question question, List<Question> questions) {
         List<String> required=switch(key==null?"":key){
             case "titulados-oficial" -> List.of("edad","genero","formacion_complementaria","nivel_cursado","institucion_cursada");
             case "empleadores-oficial" -> List.of("nombre_organizacion","tipo_organizacion","tamano_organizacion","sector","contratacion_reciente");
             default -> List.of();
         };
-        Branch branch = question.dependsOn() != null ? null
-                : "titulados-oficial".equals(key) ? graduateBranch(question.id())
-                : "empleadores-oficial".equals(key) && "otro_cargo_informante".equals(question.id())
-                        ? new Branch("cargo_informante", "OTRO") : null;
+        Branch branch = "titulados-oficial".equals(key) && question.dependsOn() == null
+                ? graduateBranch(question.id()) : null;
         // Un borrador editado puede haber movido o eliminado el control o cambiado sus opciones.
         boolean attach = branch != null && questions.stream().takeWhile(q -> !q.id().equals(question.id()))
                 .anyMatch(q -> q.id().equals(branch.parent())

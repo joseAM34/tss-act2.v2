@@ -15,9 +15,9 @@
     <p>Campos coincidentes:</p>
     <ul><li th:each="s : ${d.signals}"><strong th:text="${s.field}"></strong>: <mark th:text="${s.value}"></mark></li></ul>
     <p>
-      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.responseId})}" th:text="${'Envío nuevo · ' + #temporals.format(d.submittedAt, 'yyyy-MM-dd HH:mm')}"></a>
+      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.responseId})}" th:text="${'Envío nuevo · ' + #temporals.format(d.submittedAt, 'yyyy-MM-dd HH:mm') + ' (hora de Bolivia)'}"></a>
       ·
-      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.matchedResponseId})}" th:text="${'Envío anterior · ' + #temporals.format(d.matchedSubmittedAt, 'yyyy-MM-dd HH:mm')}"></a>
+      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.matchedResponseId})}" th:text="${'Envío anterior · ' + #temporals.format(d.matchedSubmittedAt, 'yyyy-MM-dd HH:mm') + ' (hora de Bolivia)'}"></a>
     </p>
     <form method="post" th:action="@{/admin/duplicados/{id}(id=${d.id})}">
       <button class="button button-outline" type="submit" name="decision" value="DUPLICADO">Es duplicado</button>

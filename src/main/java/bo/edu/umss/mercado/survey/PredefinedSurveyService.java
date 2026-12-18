@@ -32,8 +32,8 @@ public class PredefinedSurveyService {
         for(String key:keys){
             var template=templates.get(key);
             var grouped=new LinkedHashMap<String,List<Question>>();
-            template.questions().forEach(q->grouped.computeIfAbsent(q.section(),ignored->new ArrayList<>())
-                    .add(forCollection?OfficialSurveyTemplates.collectionDefault(key,q,template.questions()):q));
+            (forCollection?OfficialSurveyTemplates.collectionQuestions(key,template.questions()):template.questions())
+                    .forEach(q->grouped.computeIfAbsent(q.section(),ignored->new ArrayList<>()).add(q));
             var source=new SurveyDefinition(template.key(),template.title(),template.description(),template.version(),grouped.values().stream().flatMap(List::stream).toList());
             String existing=null;
             for(var row:jdbc.queryForList("SELECT v.id,v.status FROM survey_version v JOIN survey s ON s.id=v.survey_id WHERE v.source_slug=? AND v.source_version=? AND s.archived=FALSE AND v.id=COALESCE(s.draft_version_id,s.active_version_id,(SELECT last_version.id FROM survey_version last_version WHERE last_version.survey_id=s.id ORDER BY last_version.created_at DESC,last_version.id DESC LIMIT 1)) ORDER BY v.created_at DESC,v.id",key,template.version())){
