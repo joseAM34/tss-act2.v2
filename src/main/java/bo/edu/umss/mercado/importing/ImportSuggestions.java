@@ -27,11 +27,33 @@ public final class ImportSuggestions {
                 && matchingSourceOptions(q.options(), AX_LABEL, "AUTO").equals(List.of("EMPLEADO"));
     }
 
+    /** Zone assumed for spreadsheet timestamps without offset, such as the Forms «Marca temporal» in Excel. */
+    public static final java.time.ZoneId SOURCE_ZONE=java.time.ZoneId.of("America/La_Paz");
+    /**
+     * Interprets an external date: ISO 8601 with offset, or, only in an Excel sheet, a date serial number
+     * (days since 1899-12-30) read as local time in America/La_Paz. Returns the ISO 8601 text.
+     */
+    public static String externalDate(String raw,boolean excel) {
+        String value=raw.strip();
+        try { OffsetDateTime.parse(value); return value; } catch(java.time.format.DateTimeParseException ignored) { }
+        if(excel && value.matches("\\d{1,7}(\\.\\d+)?")) {
+            double serial=Double.parseDouble(value);
+            if(serial>=1 && serial<2958466) {
+                long seconds=Math.round(serial*86400d);
+                var local=java.time.LocalDateTime.of(1899,12,30,0,0).plusSeconds(seconds);
+                return local.atZone(SOURCE_ZONE).toOffsetDateTime().toString();
+            }
+        }
+        throw new IllegalArgumentException("La fecha externa requiere ISO 8601 con zona, o una fecha de Excel; si no, deja esa columna sin interpretar.");
+    }
     public static Proposal propose(SurveyDefinition definition,List<List<String>> table) {
+        return propose(definition,table,false);
+    }
+    public static Proposal propose(SurveyDefinition definition,List<List<String>> table,boolean excel) {
         var headers=table.getFirst(); var candidates=new ArrayList<List<Integer>>();
         for(var q:definition.questions()) candidates.add(matches(headers,List.of(q.id(),q.label()),true));
         candidates.add(matches(headers,List.of("consentimiento","consent","consentimiento académico","aceptación de uso académico")));
-        candidates.add(matches(headers,List.of("fecha_externa","fecha externa")));
+        candidates.add(matches(headers,List.of("fecha_externa","fecha externa","marca temporal","timestamp")));
         candidates.add(matches(headers,List.of("id_externo","identificador externo")));
         var uses=new HashMap<Integer,Integer>();
         candidates.stream().filter(c->c.size()==1).forEach(c->uses.merge(c.getFirst(),1,Integer::sum));
@@ -52,8 +74,8 @@ public final class ImportSuggestions {
         } else notices.add("Selecciona la columna que recoge el consentimiento académico en la fuente.");
         if(date>=0) {
             int d=date;
-            boolean valid=table.subList(1,table.size()).stream().allMatch(r->{try {if(!r.get(d).isBlank())OffsetDateTime.parse(r.get(d).strip());return true;}catch(java.time.format.DateTimeParseException ex){return false;}});
-            if(!valid){date=-1;notices.add("La fecha externa tiene un formato ambiguo. Se conserva sin interpretar; puedes asignarla si contiene fechas ISO 8601 con zona.");}
+            boolean valid=table.subList(1,table.size()).stream().allMatch(r->{try {if(!r.get(d).isBlank())externalDate(r.get(d),excel);return true;}catch(IllegalArgumentException ex){return false;}});
+            if(!valid){date=-1;notices.add("La fecha externa tiene un formato ambiguo. Se conserva sin interpretar; puedes asignarla si contiene fechas ISO 8601 con zona o fechas de Excel.");}
         }
         for (int i = 0; i < n; i++) {
             int col = selected.get(i);

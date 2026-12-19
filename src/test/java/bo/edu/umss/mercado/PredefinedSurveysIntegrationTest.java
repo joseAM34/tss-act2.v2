@@ -41,7 +41,7 @@ class PredefinedSurveysIntegrationTest {
     @Test void emptyInstallationIsOptionalAndOrdinaryDraftsAreReusableEditableAndRecoverable(){
         assertThat(spaces.all()).isEmpty();assertThat(drafts.recent()).isEmpty();assertThat(publications.activeDefinitions()).isEmpty();
         var first=service.install(keys,"preset-admin");assertThat(first).allMatch(PredefinedSurveyService.Installed::created);
-        assertThat(first.stream().map(i->drafts.get(i.versionId()).items().size()).toList()).containsExactly(49,30);
+        assertThat(first.stream().map(i->drafts.get(i.versionId()).items().size()).toList()).containsExactly(49,31);
         assertThat(spaces.all()).hasSize(2).allMatch(c->!c.legacy());
         assertThat(service.install(keys,"preset-admin")).extracting(PredefinedSurveyService.Installed::versionId).containsExactlyElementsOf(first.stream().map(PredefinedSurveyService.Installed::versionId).toList());
         var edited=drafts.get(first.getFirst().versionId());
@@ -62,7 +62,7 @@ class PredefinedSurveysIntegrationTest {
         publications.publish(id,draft.revision(),"preset-admin");
         var version=publications.get(id);
         mvc.perform(get("/admin/espacio/"+draft.slug()+"/importar").param("version",version.content().definition().version())).andExpect(status().isOk());
-        String successor=publications.successor(id,"preset-admin");assertThat(drafts.get(successor).items()).hasSize(30);
+        String successor=publications.successor(id,"preset-admin");assertThat(drafts.get(successor).items()).hasSize(31);
         drafts.updateHeader(successor,0,"Edición oficial revisada",draft.description(),"preset-admin");
         var restored=service.install(List.of("empleadores-oficial"),"preset-admin").getFirst();
         assertThat(restored.created()).isTrue();assertThat(publications.get(id).content().definition().title()).isEqualTo(draft.title());
@@ -137,7 +137,7 @@ class PredefinedSurveysIntegrationTest {
         var installed=service.install(List.of(template.key()),"preset-admin").getFirst();
         assertThat(installed.created()).isTrue();assertThat(installed.versionId()).isNotEqualTo(previous);
         var draft=drafts.get(installed.versionId());
-        assertThat(draft.sourceVersion()).isEqualTo("2026-10-fuente-oficial-3");
+        assertThat(draft.sourceVersion()).isEqualTo("2026-10-fuente-oficial-5");
         var cargo=draft.definition().questions().stream().filter(q->q.id().equals("cargos_desempenados")).findFirst().orElseThrow();
         assertThat(cargo.options()).contains(new Question.Option("DOCENTES","Docentes"));
         assertThat(cargo.maxSelections()).isEqualTo(cargo.options().size());

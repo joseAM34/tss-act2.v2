@@ -70,7 +70,7 @@ public class CsvImportController {
     String batch(@PathVariable String id,Model model,HttpServletResponse response) {
         response.setHeader("Cache-Control","no-store"); var batch=service.batch(id); var version=publications.get(batch.versionId()); var revisions=service.revisions(id);
         model.addAttribute("batch",batch); model.addAttribute("version",version); model.addAttribute("revisions",revisions); model.addAttribute("expectedRevision",revisions.isEmpty()?0:revisions.getFirst().revision());
-        var proposal=ImportSuggestions.propose(version.content().definition(),batch.table());
+        var proposal=ImportSuggestions.propose(version.content().definition(),batch.table(),CsvImportService.sheet(batch.delimiter())>0);
         model.addAttribute("proposal",proposal);
         model.addAttribute("supportsHistoricalAx",version.content().definition().questions().stream()
                 .anyMatch(ImportSuggestions::supportsHistoricalAx));
@@ -140,7 +140,7 @@ public class CsvImportController {
             if(!confirmed) throw new IllegalArgumentException("Confirma que revisaste las columnas y los tipos antes de crear las preguntas.");
             if(column==null || column.isEmpty() || new HashSet<>(column).size()!=column.size()) throw new IllegalArgumentException("Selecciona al menos una columna para crear su pregunta.");
             var batch=service.batch(id); var version=publications.get(batch.versionId()); var revisions=service.revisions(id);
-            var shown=revisions.isEmpty()?ImportSuggestions.propose(version.content().definition(),batch.table()).mapping():revisions.getFirst().mapping();
+            var shown=revisions.isEmpty()?ImportSuggestions.propose(version.content().definition(),batch.table(),CsvImportService.sheet(batch.delimiter())>0).mapping():revisions.getFirst().mapping();
             var types=new LinkedHashMap<Integer,String>();
             for(int c:column) types.put(c,one(values,"type."+c));
             return "redirect:/admin/importaciones/"+adaptation.withExtraColumns(id,types,usedColumns(shown),actor.getName()).batchId();

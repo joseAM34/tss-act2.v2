@@ -158,7 +158,11 @@ public class CsvImportService {
             var validation=historical?validator.validateHistorical(version.content().definition(),fields):validator.validate(version.content().definition(),fields); validation.errors().forEach(errors::putIfAbsent);
             for(int q=0;q<questions.size();q++) if(validation.states().get(questions.get(q).id())==AnswerState.NO_APLICA && !cell(cells,m.columns().get(q).index()).isBlank()) errors.put(questions.get(q).id(),"La fuente trae un valor aunque la condición declarada indica No aplica; no se descarta automáticamente.");
             String date=cell(cells,m.dateColumn());
-            if(!date.isBlank()) try { OffsetDateTime.parse(date.strip()); } catch(java.time.format.DateTimeParseException ex) { errors.put("_fecha","La fecha externa requiere ISO 8601 con zona, o deja esa columna sin interpretar."); }
+            // ISO values keep their original text; only Excel serial dates are rewritten as ISO in America/La_Paz.
+            if(!date.isBlank()) try { OffsetDateTime.parse(date.strip()); } catch(java.time.format.DateTimeParseException ex) {
+                try { date=ImportSuggestions.externalDate(date,sheet(b.delimiter())>0); }
+                catch(IllegalArgumentException invalid) { errors.put("_fecha",invalid.getMessage()); }
+            }
             String externalId=cell(cells,m.externalIdColumn()).strip();
             if(externalId.length()>200) errors.put("_id","Identificador externo demasiado largo.");
             if(!externalId.isBlank() && !seenIds.add(externalId)) errors.put("_id","Identificador externo repetido en el lote; resuelve la ambigüedad antes de importar.");
