@@ -77,6 +77,8 @@ public class CsvImportController {
         if(!model.containsAttribute("mapping"))model.addAttribute("mapping",revisions.isEmpty()?proposal.mapping():revisions.getFirst().mapping());
         var shown=(CsvImportService.Mapping)model.getAttribute("mapping");
         model.addAttribute("mappingPending",shown.columns().stream().filter(c->c.index()<0).count());
+        model.addAttribute("extraColumns",ImportAdaptationService.extraColumns(batch.table(),usedColumns(shown)));
+        model.addAttribute("extraTypes",ImportAdaptationService.EXTRA_TYPES);
         var unmapped=new HashSet<String>();shown.columns().forEach(c->{if(c.index()<0)unmapped.add(c.questionId());});
         model.addAttribute("pendingQuestions",version.content().definition().questions().stream().filter(q->unmapped.contains(q.id())).toList());
         model.addAttribute("consentReference",reference(shown.consentEvidence(),CONSENT_ACK));
@@ -130,6 +132,24 @@ public class CsvImportController {
             var result=adaptation.withoutMissingQuestions(id,missing==null?Set.of():new LinkedHashSet<>(missing),actor.getName());
             return "redirect:/admin/importaciones/"+result.batchId();
         } catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return batch(id,model,response); }
+    }
+    @PostMapping("/{id}/ampliar")
+    String extend(@PathVariable String id,@RequestParam(required=false) List<Integer> column,@RequestParam MultiValueMap<String,String> values,
+                  @RequestParam(defaultValue="false") boolean confirmed,Principal actor,Model model,HttpServletResponse response) {
+        try {
+            if(!confirmed) throw new IllegalArgumentException("Confirma que revisaste las columnas y los tipos antes de crear las preguntas.");
+            if(column==null || column.isEmpty() || new HashSet<>(column).size()!=column.size()) throw new IllegalArgumentException("Selecciona al menos una columna para crear su pregunta.");
+            var batch=service.batch(id); var version=publications.get(batch.versionId()); var revisions=service.revisions(id);
+            var shown=revisions.isEmpty()?ImportSuggestions.propose(version.content().definition(),batch.table()).mapping():revisions.getFirst().mapping();
+            var types=new LinkedHashMap<Integer,String>();
+            for(int c:column) types.put(c,one(values,"type."+c));
+            return "redirect:/admin/importaciones/"+adaptation.withExtraColumns(id,types,usedColumns(shown),actor.getName()).batchId();
+        } catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return batch(id,model,response); }
+    }
+    private static Set<Integer> usedColumns(CsvImportService.Mapping m) {
+        var used=new HashSet<Integer>(); m.columns().forEach(c->{if(c.index()>=0)used.add(c.index());});
+        for(int i:new int[]{m.consentColumn(),m.dateColumn(),m.externalIdColumn()}) if(i>=0) used.add(i);
+        return used;
     }
     @GetMapping("/{id}/vista-previa")
     String preview(@PathVariable String id,@RequestParam String revisionId,Model model,HttpServletResponse response) {

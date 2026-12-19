@@ -13,8 +13,17 @@ import org.springframework.web.server.ResponseStatusException;
 /** Receives observed labels into a draft without rewriting the source publication or file. */
 @Service
 public class ImportCatalogService {
-    public record Proposal(String questionId, String question, List<String> labels) {
+    /** convertToMultiple: a single-choice question received cells with several recognized options. */
+    public record Proposal(String questionId, String question, List<String> labels, boolean convertToMultiple) {
         public Proposal { labels = List.copyOf(labels); }
+        public Proposal(String questionId, String question, List<String> labels) { this(questionId, question, labels, false); }
+    }
+
+    private static boolean single(Question q) { return q.type().equals("radio") || q.type().equals("select"); }
+
+    private static Question asMultiple(Question q, List<Question.Option> options) {
+        return new Question(q.id(), q.section(), q.label(), "checkbox", q.required(), options, q.dependsOn(), q.dependsValue(),
+                q.required() ? 1 : 0, options.size(), q.hint(), q.min(), q.max());
     }
 
     private final CsvImportService imports;
@@ -35,18 +44,32 @@ public class ImportCatalogService {
         var definition = publications.get(batch.versionId()).content().definition();
         var proposals = new ArrayList<Proposal>();
         for (var question : definition.questions()) {
-            if (!question.type().equals("checkbox")) continue;
+            boolean singleChoice = single(question);
+            if (!question.type().equals("checkbox") && !singleChoice) continue;
             var column = mapping.columns().stream().filter(c -> c.questionId().equals(question.id())).findFirst();
             if (column.isEmpty() || column.get().index() < 0) continue;
+            // A single-choice question is read with the multiple-choice rules only to detect several selections.
+            var probe = singleChoice ? asMultiple(question, question.options()) : question;
             var labels = new LinkedHashSet<String>();
+            boolean multiple = false;
             for (var row : preview.rows()) {
                 if (!row.errors().containsKey(question.id())) continue;
-                labels.addAll(ImportSuggestions.unrecognizedOptions(question, row.cells().get(column.get().index()),
-                        mapping.optionMode(), mapping.multipleSeparator()));
+                String raw = row.cells().get(column.get().index());
+                if (singleChoice) {
+                    try {
+                        if (ImportSuggestions.options(probe, raw, mapping.optionMode(), mapping.multipleSeparator()).size() > 1) { multiple = true; continue; }
+                    } catch (IllegalArgumentException ignored) { }
+                }
+                var unknown = ImportSuggestions.unrecognizedOptions(probe, raw, mapping.optionMode(), mapping.multipleSeparator());
+                if (singleChoice && !unknown.isEmpty()) multiple = true;
+                if (singleChoice && unknown.isEmpty() && mapping.multipleSeparator().equals("MIXTO_V1") && !mapping.optionMode().equals("CODIGOS")
+                        && raw != null && !raw.isBlank() && ImportSuggestions.matchingSourceOptions(question.options(), raw, mapping.optionMode()).isEmpty())
+                    unknown = List.of(raw.replace(' ', ' ').replace(' ', ' ').strip());
+                labels.addAll(unknown);
                 if (labels.size() >= 100) break;
             }
             var bounded = labels.stream().filter(s -> s != null && !s.isBlank() && s.length() <= 1000).limit(100).toList();
-            if (!bounded.isEmpty()) proposals.add(new Proposal(question.id(), question.label(), bounded));
+            if (!bounded.isEmpty() || multiple) proposals.add(new Proposal(question.id(), question.label(), bounded, multiple));
         }
         return List.copyOf(proposals);
     }
@@ -54,17 +77,26 @@ public class ImportCatalogService {
     @Transactional
     public String prepare(String batchId, String revisionId, String expectedHash, String questionId,
                           List<String> labels, String actor) {
+        return prepare(batchId, revisionId, expectedHash, questionId, labels, false, actor);
+    }
+
+    @Transactional
+    public String prepare(String batchId, String revisionId, String expectedHash, String questionId,
+                          List<String> labels, boolean convertToMultiple, String actor) {
         actor(actor);
         var preview = imports.preview(batchId, revisionId);
         if (!Objects.equals(preview.hash(), expectedHash))
             throw conflict("La vista previa cambió. Revisa las discrepancias antes de preparar la adaptación.");
         var optionMode = imports.revision(batchId, revisionId).mapping().optionMode();
-        if (labels == null || labels.isEmpty() || labels.size() > 100 || new HashSet<>(labels).size() != labels.size())
+        if (labels == null) labels = List.of();
+        if ((labels.isEmpty() && !convertToMultiple) || labels.size() > 100 || new HashSet<>(labels).size() != labels.size())
             throw new IllegalArgumentException("Selecciona los valores observados que deseas conservar en el borrador.");
         var proposal = proposals(batchId, revisionId).stream().filter(p -> p.questionId().equals(questionId)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("No hay valores nuevos reconocibles para esta pregunta."));
         if (!proposal.labels().containsAll(labels))
             throw new IllegalArgumentException("La selección no coincide con los valores observados en esta vista previa.");
+        if (convertToMultiple && !proposal.convertToMultiple())
+            throw new IllegalArgumentException("Esta vista previa no muestra varias selecciones en esta pregunta; no se cambia su tipo.");
 
         var batch = imports.batch(batchId);
         var source = publications.get(batch.versionId());
@@ -90,11 +122,15 @@ public class ImportCatalogService {
             options.add(new Question.Option(code, label));
         }
         if (options.size() > 100) throw new IllegalArgumentException("La adaptación superaría las 100 opciones por pregunta.");
-        if (options.equals(question.options())) return draftId;
-        int maximum = question.maxSelections() == question.options().size() ? options.size() : question.maxSelections();
-        var updated = new Question(question.id(), question.section(), question.label(), question.type(), question.required(),
-                options, question.dependsOn(), question.dependsValue(), question.minSelections(), maximum,
-                question.hint(), question.min(), question.max());
+        if (options.equals(question.options()) && (!convertToMultiple || question.type().equals("checkbox"))) return draftId;
+        Question updated;
+        if (convertToMultiple) updated = asMultiple(question, options);
+        else {
+            int maximum = question.maxSelections() == question.options().size() ? options.size() : question.maxSelections();
+            updated = new Question(question.id(), question.section(), question.label(), question.type(), question.required(),
+                    options, question.dependsOn(), question.dependsValue(), question.minSelections(), maximum,
+                    question.hint(), question.min(), question.max());
+        }
         drafts.question(draftId, draft.revision(), item.sectionId(), updated, false, actor);
         return draftId;
     }

@@ -303,6 +303,21 @@ public class DraftSurveyService {
         return Collections.unmodifiableSet(removed);
     }
 
+    /** Appends questions for source columns the survey did not have, in a new section at the end. */
+    @Transactional
+    public void extendForImport(String id, long revision, String sectionTitle, List<Question> added, String note, String actor) {
+        Draft d = get(id);
+        if (added == null || added.isEmpty()) throw new IllegalArgumentException("Selecciona al menos una columna para crear su pregunta.");
+        var section = new Section(uuid(), sectionTitle);
+        var sections = new ArrayList<>(d.sections()); sections.add(section);
+        var items = new ArrayList<>(d.items());
+        for (Question q : added) items.add(new Item(section.id(), q));
+        String description = d.description() == null || d.description().isBlank() ? note : d.description() + "\n\n" + note;
+        Draft extended = new Draft(d.id(), d.surveyId(), d.slug(), d.title(), description, d.revision(), d.sourceSlug(),
+                d.sourceVersion(), d.sections(), d.items(), d.versionCode());
+        save(withStructure(extended, sections, items), revision, actor, "AMPLIAR_IMPORTACION");
+    }
+
     private void save(Draft d, long expected, String actor, String operation) {
         var state=jdbc.queryForMap("SELECT * FROM survey WHERE id=? FOR UPDATE",d.surveyId());
         if(Boolean.TRUE.equals(state.get("archived")))throw new ResponseStatusException(HttpStatus.CONFLICT,"Restaura la encuesta archivada antes de editarla.");

@@ -17,10 +17,10 @@ public class ImportCatalogController {
     public ImportCatalogController(ImportCatalogService catalog){this.catalog=catalog;}
     @PostMapping("/ampliar-catalogo")
     String prepare(@PathVariable String id,@RequestParam String revisionId,@RequestParam String previewHash,
-                   @RequestParam String questionId,@RequestParam MultiValueMap<String,String> values,
+                   @RequestParam String questionId,@RequestParam(defaultValue="false") boolean convertToMultiple,@RequestParam MultiValueMap<String,String> values,
                    Principal actor,HttpServletResponse response){
         response.setHeader("Cache-Control","no-store");
-        return "redirect:/admin/encuestas/"+catalog.prepare(id,revisionId,previewHash,questionId,values.getOrDefault("labels",List.of()),actor.getName());
+        return "redirect:/admin/encuestas/"+catalog.prepare(id,revisionId,previewHash,questionId,values.getOrDefault("labels",List.of()),convertToMultiple,actor.getName());
     }
     @PostMapping("/reutilizar")
     String reuse(@PathVariable String id,@RequestParam String versionId,Principal actor,HttpServletResponse response){
