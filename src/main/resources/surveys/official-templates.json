@@ -1510,23 +1510,8 @@
     "key": "empleadores-oficial",
     "title": "Encuesta oficial a empleadores de Ingeniería en Sistemas",
     "description": "Encuesta para conocer las necesidades de contratación, las competencias profesionales y la vinculación de los empleadores con Ingeniería de Sistemas.",
-    "version": "2026-10-fuente-oficial-5",
+    "version": "2026-10-fuente-oficial-3",
     "questions": [
-      {
-        "id": "email_contacto",
-        "section": "Datos de la organización",
-        "label": "Dirección de correo electrónico",
-        "type": "text",
-        "required": false,
-        "options": [],
-        "dependsOn": null,
-        "dependsValue": null,
-        "minSelections": 0,
-        "maxSelections": 1,
-        "hint": "Opcional. Escriba su dato de contacto solo si desea compartirlo.",
-        "min": null,
-        "max": null
-      },
       {
         "id": "nombre_organizacion",
         "section": "Datos de la organización",
@@ -2489,7 +2474,6 @@
       }
     ],
     "reviewNotes": {
-      "email_contacto": "Fuente: columna B del Excel oficial, recopilada automáticamente por el formulario. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Dato de contacto sensible: se excluye de matrices, estadística y reportes ordinarios. Se conserva texto de fuente, incluidos valores que no cumplen formato de email; no se inventan ni eliminan contactos.",
       "nombre_organizacion": "Fuente: columna C del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable.",
       "tipo_organizacion": "Fuente: columna D del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",
       "tamano_organizacion": "Fuente: columna E del Excel oficial. Revise obligatoriedad y saltos con el formulario original; esta configuración es editable. Confirme también las opciones que no aparecen en las respuestas exportadas.",

@@ -9,6 +9,7 @@
   <p class="eyebrow">Respuesta registrada</p>
   <h1 th:text="${response.summary.surveyTitle}">Detalle de respuesta</h1>
   <section class="review-card" th:if="${importReference != null and !#maps.isEmpty(importReference)}"><h2>Procedencia CSV</h2><p th:text="${'Registro de origen: ' + importReference.row_number + ' · Plataforma declarada: ' + importReference.platform_declared}"></p><p th:text="${'Fecha externa: ' + importReference.external_date + ' · Precisión: ' + importReference.date_precision}"></p><a class="text-link" th:href="@{/admin/importaciones/{id}(id=${importReference.batch_id})}">Consultar lote y original</a></section>
+  <section class="review-card" th:if="${platformFields != null and !#lists.isEmpty(platformFields)}" data-platform-fields><h2>Registrado por la plataforma de origen</h2><p>Dato de contacto que el formulario externo recopiló automáticamente. No es una pregunta de esta encuesta ni una respuesta, no forma parte de los conjuntos de análisis y solo se muestra a administradores. Se conserva en la fila original del archivo.</p><dl><th:block th:each="f : ${platformFields}"><dt th:text="${f.header}"></dt><dd class="import-value" th:text="${f.value == '' ? '(vacío)' : f.value}"></dd></th:block></dl></section>
   <div class="response-meta">
     <span>Referencia <strong th:text="${response.summary.id}"></strong></span>
     <span>Enviada el <strong th:text="${response.summary.submittedAt}"></strong></span>

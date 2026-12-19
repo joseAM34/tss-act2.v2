@@ -17,8 +17,10 @@ public class AdminController {
     private final SurveyCatalog catalog;
     private final WranglingService wrangling;
     private final bo.edu.umss.mercado.survey.SurveyWorkspaceService workspaces;
+    private final bo.edu.umss.mercado.importing.CsvImportService imports;
 
-    public AdminController(SurveyResponseRepository repository, SurveyCatalog catalog, WranglingService wrangling, bo.edu.umss.mercado.survey.SurveyWorkspaceService workspaces) {
+    public AdminController(SurveyResponseRepository repository, SurveyCatalog catalog, WranglingService wrangling, bo.edu.umss.mercado.survey.SurveyWorkspaceService workspaces, bo.edu.umss.mercado.importing.CsvImportService imports) {
+        this.imports = imports;
         this.repository = repository;
         this.catalog = catalog;
         this.wrangling = wrangling;
@@ -45,6 +47,7 @@ public class AdminController {
         model.addAttribute("response", repository.detail(id));
         model.addAttribute("origin", wrangling.origin(id));
         model.addAttribute("importReference", repository.importReference(id));
+        model.addAttribute("platformFields", imports.platformFields(id));
         return "response";
     }
 

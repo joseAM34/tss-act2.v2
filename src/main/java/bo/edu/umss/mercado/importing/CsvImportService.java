@@ -233,6 +233,29 @@ public class CsvImportService {
         jdbc.update("INSERT INTO csv_import_confirmation (batch_id, mapping_id, preview_hash, overlap_reviewed, actor, created_at) VALUES (?, ?, ?, ?, ?, ?)",batchId,revisionId,previewHash,overlapReviewed,actor,OffsetDateTime.now(ZoneOffset.UTC));
         var ids=imported(batchId); ids.forEach(captures::input); return ids;
     }
+    /** Contact field a form platform recorded automatically (not a survey question), kept in the stored original row. */
+    public record PlatformField(String header,String value) {}
+    public static boolean platformEmailHeader(String header){return header!=null && PLATFORM_EMAIL_HEADERS.contains(ImportSuggestions.normalize(header));}
+    private static final Set<String> PLATFORM_EMAIL_HEADERS=Set.of("direccion de correo electronico","correo electronico","email address","email","correo");
+    /**
+     * Reads, from the verified original row of an imported response, the platform e-mail column that no question
+     * uses. It is shown to administrators only; it is not an answer, a question or part of an analysis set.
+     */
+    public List<PlatformField> platformFields(String responseId) {
+        var rows=jdbc.queryForList("SELECT r.batch_id, r.raw_row_json, m.mapping_json FROM csv_import_row r JOIN csv_import_mapping m ON m.id = r.mapping_id AND m.batch_id = r.batch_id WHERE r.response_id = ?",responseId);
+        if(rows.isEmpty()) return List.of();
+        var row=rows.getFirst();
+        List<?> cells=CanonicalJson.read((String)row.get("raw_row_json"),List.class);
+        Mapping mapping=CanonicalJson.read((String)row.get("mapping_json"),Mapping.class);
+        var used=new HashSet<Integer>(); mapping.columns().forEach(c->used.add(c.index()));
+        used.add(mapping.consentColumn()); used.add(mapping.dateColumn()); used.add(mapping.externalIdColumn());
+        var headers=batch((String)row.get("batch_id")).table().getFirst();
+        var result=new ArrayList<PlatformField>();
+        for(int i=0;i<headers.size() && i<cells.size();i++)
+            if(!used.contains(i) && PLATFORM_EMAIL_HEADERS.contains(ImportSuggestions.normalize(headers.get(i))))
+                result.add(new PlatformField(headers.get(i).strip(),String.valueOf(cells.get(i)).strip()));
+        return List.copyOf(result);
+    }
     public List<String> imported(String batchId) { return jdbc.queryForList("SELECT response_id FROM csv_import_row WHERE batch_id = ? ORDER BY row_number",String.class,batchId); }
     public List<Summary> recent() { return jdbc.query("SELECT id, file_name, version_id, created_at FROM csv_import_batch ORDER BY created_at DESC, id DESC LIMIT 100",(rs,n)->new Summary(rs.getString(1),rs.getString(2),rs.getString(3),rs.getObject(4,OffsetDateTime.class).toInstant().toString())); }
     public List<Summary> recentForVersion(String versionId) { return jdbc.query("SELECT id, file_name, version_id, created_at FROM csv_import_batch WHERE version_id = ? ORDER BY created_at DESC, id DESC LIMIT 100",(rs,n)->new Summary(rs.getString(1),rs.getString(2),rs.getString(3),rs.getObject(4,OffsetDateTime.class).toInstant().toString()),versionId); }

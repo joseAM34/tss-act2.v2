@@ -36,7 +36,7 @@ public class ImportAdaptationService {
         if (table.isEmpty()) return result;
         var headers = table.getFirst();
         for (int c = 0; c < headers.size(); c++) {
-            if (used.contains(c) || headers.get(c) == null || headers.get(c).isBlank()) continue;
+            if (used.contains(c) || headers.get(c) == null || headers.get(c).isBlank() || CsvImportService.platformEmailHeader(headers.get(c))) continue;
             var values = values(table, c);
             result.add(new ExtraColumn(c, headers.get(c).strip(), infer(values), values.stream().distinct().limit(3).toList(), values.size()));
         }
