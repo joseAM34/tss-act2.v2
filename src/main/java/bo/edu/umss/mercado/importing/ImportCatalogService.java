@@ -135,6 +135,57 @@ public class ImportCatalogService {
         return draftId;
     }
 
+    /** A number, email, phone or URL question whose source values do not fit its format. */
+    public record TextConversion(String questionId, String question, String type, List<String> examples, String target) {
+        public TextConversion { examples = List.copyOf(examples); }
+    }
+    private static final Set<String> FORMATTED = Set.of("number", "email", "tel", "url");
+
+    @Transactional(readOnly = true)
+    public List<TextConversion> textConversions(String batchId, String revisionId) {
+        var preview = imports.preview(batchId, revisionId);
+        var mapping = imports.revision(batchId, revisionId).mapping();
+        var definition = publications.get(imports.batch(batchId).versionId()).content().definition();
+        var result = new ArrayList<TextConversion>();
+        for (var question : definition.questions()) {
+            if (!FORMATTED.contains(question.type())) continue;
+            var column = mapping.columns().stream().filter(c -> c.questionId().equals(question.id())).findFirst();
+            if (column.isEmpty() || column.get().index() < 0) continue;
+            var examples = new LinkedHashSet<String>();
+            boolean anyLong = false;
+            for (var row : preview.rows()) {
+                String raw = row.cells().get(column.get().index());
+                if (raw == null || raw.isBlank()) continue;
+                if (raw.length() > 1000 || raw.contains("\n")) anyLong = true;
+                if (row.errors().containsKey(question.id()) && examples.size() < 5) examples.add(raw.strip());
+            }
+            if (!examples.isEmpty()) result.add(new TextConversion(question.id(), question.label(), question.type(), List.copyOf(examples), anyLong ? "textarea" : "text"));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Converts a formatted question to free text in a successor draft; the source values are kept as written. */
+    @Transactional
+    public String convertToText(String batchId, String revisionId, String expectedHash, String questionId, String actor) {
+        actor(actor);
+        if (!Objects.equals(imports.preview(batchId, revisionId).hash(), expectedHash))
+            throw conflict("La vista previa cambió. Revisa las discrepancias antes de preparar la adaptación.");
+        var conversion = textConversions(batchId, revisionId).stream().filter(c -> c.questionId().equals(questionId)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Esta vista previa no muestra valores con otro formato en esta pregunta; no se cambia su tipo."));
+        var source = publications.get(imports.batch(batchId).versionId());
+        String draftId = publications.successor(source.id(), actor);
+        var draft = drafts.get(draftId);
+        var item = draft.items().stream().filter(i -> i.question().id().equals(questionId)).findFirst()
+                .orElseThrow(() -> conflict("La pregunta ya no existe en el borrador. Revisa sus cambios antes de adaptar la importación."));
+        var q = item.question();
+        if (!q.type().equals(conversion.type()))
+            throw conflict("El borrador cambió el tipo de esta pregunta. Revísalo antes de adaptar la importación.");
+        var updated = new Question(q.id(), q.section(), q.label(), conversion.target(), q.required(), List.of(), q.dependsOn(), q.dependsValue(),
+                0, 1, q.hint(), null, null);
+        drafts.question(draftId, draft.revision(), item.sectionId(), updated, false, actor);
+        return draftId;
+    }
+
     @Transactional
     public String reuse(String batchId, String targetVersion, String actor) {
         actor(actor);

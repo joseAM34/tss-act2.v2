@@ -95,4 +95,42 @@ class ImportTypeConversionIntegrationTest {
                 .andExpect(content().string(containsString("Convertir a selección múltiple")))
                 .andExpect(content().string(containsString("Cooperativa")));
     }
+
+    @Test void numberWithFreeTextValuesConvertsToTextKeepingValuesAsWritten() throws Exception {
+        String other=drafts.create("Número ficticio","Fixture sintético",ACTOR);
+        drafts.section(other,0,null,"Datos",ACTOR);
+        drafts.question(other,1,drafts.get(other).sections().getFirst().id(),new Question("empleados","Datos","Número de empleados","number",false,
+                List.of(),null,null,0,1,"",0,100000),true,ACTOR);
+        publications.publish(other,2,ACTOR);
+        String b=imports.upload(other,"numeros.csv","Número de empleados\n120\nunos 50\n".getBytes(StandardCharsets.UTF_8),"PUNTO_COMA","GENERICO",ACTOR);
+        var m=new CsvImportService.Mapping(List.of(new CsvImportService.Column("empleados",0)),-2,CsvImportService.HISTORICAL_VALUE,-1,-1,
+                "AUTO","MIXTO_V1",true,"Revisión ficticia",CsvImportService.HISTORICAL_ACK);
+        String r=imports.mapColumns(b,0,m,ACTOR);
+        assertThat(catalog.textConversions(b,r)).singleElement().satisfies(c->{
+            assertThat(c.type()).isEqualTo("number");assertThat(c.examples()).containsExactly("unos 50");assertThat(c.target()).isEqualTo("text");});
+        mvc.perform(get("/admin/importaciones/"+b+"/vista-previa").param("revisionId",r)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Convertir a texto en un borrador")));
+
+        String draft=catalog.convertToText(b,r,imports.preview(b,r).hash(),"empleados",ACTOR);
+        var q=drafts.get(draft).items().getFirst().question();
+        assertThat(q.type()).isEqualTo("text");assertThat(q.min()).isNull();assertThat(q.max()).isNull();
+        assertThat(publications.get(other).content().definition().questions().getFirst().type()).isEqualTo("number");
+        publications.publish(draft,drafts.get(draft).revision(),ACTOR);
+        String reused=catalog.reuse(b,draft,ACTOR);
+        var preview=imports.preview(reused,imports.mapColumns(reused,0,m,ACTOR));
+        assertThat(preview.rows()).allMatch(row->row.errors().isEmpty());
+    }
+
+    @Test void textConversionIsRefusedWhenValuesFitTheFormat() {
+        String other=drafts.create("Número válido","Fixture sintético",ACTOR);
+        drafts.section(other,0,null,"Datos",ACTOR);
+        drafts.question(other,1,drafts.get(other).sections().getFirst().id(),new Question("empleados","Datos","Número de empleados","number",false,
+                List.of(),null,null,0,1,"",null,null),true,ACTOR);
+        publications.publish(other,2,ACTOR);
+        String b=imports.upload(other,"validos.csv","Número de empleados\n120\n".getBytes(StandardCharsets.UTF_8),"PUNTO_COMA","GENERICO",ACTOR);
+        String r=imports.mapColumns(b,0,new CsvImportService.Mapping(List.of(new CsvImportService.Column("empleados",0)),-2,CsvImportService.HISTORICAL_VALUE,-1,-1,
+                "AUTO","MIXTO_V1",true,"Revisión ficticia",CsvImportService.HISTORICAL_ACK),ACTOR);
+        assertThat(catalog.textConversions(b,r)).isEmpty();
+        assertThatThrownBy(()->catalog.convertToText(b,r,imports.preview(b,r).hash(),"empleados",ACTOR)).isInstanceOf(IllegalArgumentException.class);
+    }
 }

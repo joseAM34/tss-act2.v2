@@ -168,6 +168,7 @@ public class CsvImportController {
             problems.add(new Problem(row.number(),labels.getOrDefault(error.getKey(),error.getKey()),index<0?"Sin columna":row.cells().get(index),error.getValue()));
         }
         model.addAttribute("catalogProposals",problems.isEmpty() || !mapping.multipleSeparator().equals("MIXTO_V1")?List.of():catalog.proposals(id,revisionId));
+        model.addAttribute("textConversions",problems.isEmpty()?List.of():catalog.textConversions(id,revisionId));
         model.addAttribute("problems",problems);return "csv-import-preview";
     }
     @GetMapping("/{id}/vista-previa.json")

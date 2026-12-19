@@ -22,6 +22,12 @@ public class ImportCatalogController {
         response.setHeader("Cache-Control","no-store");
         return "redirect:/admin/encuestas/"+catalog.prepare(id,revisionId,previewHash,questionId,values.getOrDefault("labels",List.of()),convertToMultiple,actor.getName());
     }
+    @PostMapping("/convertir-texto")
+    String toText(@PathVariable String id,@RequestParam String revisionId,@RequestParam String previewHash,@RequestParam String questionId,
+                  Principal actor,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        return "redirect:/admin/encuestas/"+catalog.convertToText(id,revisionId,previewHash,questionId,actor.getName());
+    }
     @PostMapping("/reutilizar")
     String reuse(@PathVariable String id,@RequestParam String versionId,Principal actor,HttpServletResponse response){
         response.setHeader("Cache-Control","no-store");
