@@ -39,6 +39,17 @@
     <p class="field-hint">La nueva revisión se registra con tu cuenta, fecha y correspondencias. Las casillas no se marcan automáticamente. Puedes guardar un lote pendiente sin completarlas o consultar una revisión anterior guardada.</p>
     <button class="button button-primary" type="submit">Validar y continuar →</button>
   </form>
+  <details class="review-card" th:if="${!#lists.isEmpty(pendingQuestions) and #lists.isEmpty(imported)}" data-import-adapt><summary>¿El archivo no recoge estas preguntas? Adaptar la encuesta al archivo</summary>
+    <p>Crea y publica una nueva versión de esta encuesta sin las preguntas marcadas, y registra el mismo archivo original para esa versión. La versión actual, su enlace público y sus respuestas no cambian, y la nueva versión no se activa.</p>
+    <p>Las preguntas que dependen de una pregunta quitada también se quitan. No se asigna ninguna respuesta a las preguntas quitadas. Las versiones distintas no se fusionan en un mismo conjunto.</p>
+    <form th:action="@{/admin/importaciones/{id}/adaptar(id=${batch.id})}" method="post" class="data-form">
+      <fieldset><legend>Preguntas que el archivo no recoge</legend>
+        <label class="draft-checkbox" th:each="q : ${pendingQuestions}"><input type="checkbox" name="missing" th:value="${q.id}" checked><span th:text="${q.label}"></span> <small th:text="${q.id}"></small></label>
+      </fieldset>
+      <label class="draft-checkbox"><input type="checkbox" name="confirmed" value="true" required>Revisé el archivo original: estas preguntas no tienen una columna correspondiente.</label>
+      <button type="submit" class="button button-outline">Crear versión adaptada y continuar →</button>
+    </form>
+  </details>
   <details class="review-card" th:if="${!#lists.isEmpty(reusableVersions)}"><summary>Usar este archivo en otra versión</summary><p>Conserva el original y crea un lote para la versión elegida de esta misma encuesta. Revisa sus correspondencias y su recepción antes de confirmar.</p><form th:action="@{/admin/importaciones/{id}/reutilizar(id=${batch.id})}" method="post" class="data-form"><label for="reuseVersion">Versión de destino</label><select id="reuseVersion" name="versionId"><option th:each="v : ${reusableVersions}" th:value="${v.id}" th:text="${v.title + ' · ' + v.code}"></option></select><button type="submit" class="button button-outline">Reutilizar archivo original</button></form></details>
   <details class="review-card" th:unless="${#lists.isEmpty(revisions)}"><summary>Revisiones conservadas</summary><ul><li th:each="r : ${revisions}"><a class="text-link" th:href="@{/admin/importaciones/{id}/vista-previa(id=${batch.id},revisionId=${r.id})}" th:text="${'Revisión ' + r.revision}"></a></li></ul></details>
 </main><footer th:replace="~{fragments/layout :: footer}"></footer></body></html>

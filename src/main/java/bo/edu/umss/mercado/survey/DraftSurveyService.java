@@ -5,8 +5,10 @@ import bo.edu.umss.mercado.data.InstrumentRegistry;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -270,6 +272,35 @@ public class DraftSurveyService {
             items.addAll(position+1,placed);
         }
         save(withStructure(draft,draft.sections(),items),revision,actor,"OBLIGATORIEDAD_PREDEFINIDA");
+    }
+
+    /**
+     * Removes questions a source file never collected, together with questions that depend on them, and any
+     * section left empty. Records the adaptation in the description so the frozen publication states its origin.
+     */
+    @Transactional
+    public Set<String> adaptForImport(String id, long revision, Set<String> missing, String note, String actor) {
+        Draft d = get(id);
+        var known = d.items().stream().map(i -> i.question().id()).collect(java.util.stream.Collectors.toSet());
+        if (missing == null || missing.isEmpty() || !known.containsAll(missing))
+            throw new IllegalArgumentException("Selecciona preguntas existentes que el archivo no recoge.");
+        var removed = new LinkedHashSet<String>(missing);
+        boolean grew = true;
+        while (grew) {
+            grew = false;
+            for (Item item : d.items()) {
+                Question q = item.question();
+                if (q.dependsOn() != null && removed.contains(q.dependsOn()) && removed.add(q.id())) grew = true;
+            }
+        }
+        var items = d.items().stream().filter(i -> !removed.contains(i.question().id())).toList();
+        if (items.isEmpty()) throw new IllegalArgumentException("No se pueden quitar todas las preguntas de la encuesta.");
+        var sections = d.sections().stream().filter(s -> items.stream().anyMatch(i -> i.sectionId().equals(s.id()))).toList();
+        String description = d.description() == null || d.description().isBlank() ? note : d.description() + "\n\n" + note;
+        Draft adapted = new Draft(d.id(), d.surveyId(), d.slug(), d.title(), description, d.revision(), d.sourceSlug(),
+                d.sourceVersion(), d.sections(), d.items(), d.versionCode());
+        save(withStructure(adapted, sections, items), revision, actor, "ADAPTAR_IMPORTACION");
+        return Collections.unmodifiableSet(removed);
     }
 
     private void save(Draft d, long expected, String actor, String operation) {

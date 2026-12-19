@@ -5,6 +5,7 @@ import bo.edu.umss.mercado.importing.CsvImportService;
 import bo.edu.umss.mercado.importing.XlsxImportService;
 import bo.edu.umss.mercado.importing.ImportSuggestions;
 import bo.edu.umss.mercado.importing.ImportCatalogService;
+import bo.edu.umss.mercado.importing.ImportAdaptationService;
 import bo.edu.umss.mercado.survey.SurveyPublicationService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -23,7 +24,8 @@ public class CsvImportController {
     private final SurveyPublicationService publications;
     private final XlsxImportService excel;
     private final ImportCatalogService catalog;
-    public CsvImportController(CsvImportService service,SurveyPublicationService publications,XlsxImportService excel,ImportCatalogService catalog) { this.service=service; this.publications=publications; this.excel=excel;this.catalog=catalog; }
+    private final ImportAdaptationService adaptation;
+    public CsvImportController(CsvImportService service,SurveyPublicationService publications,XlsxImportService excel,ImportCatalogService catalog,ImportAdaptationService adaptation) { this.service=service; this.publications=publications; this.excel=excel;this.catalog=catalog;this.adaptation=adaptation; }
     @GetMapping
     String scopedIndex(@RequestParam(defaultValue="") String versionId,Model model,HttpServletResponse response) {
         if(!versionId.isEmpty()) {
@@ -75,6 +77,8 @@ public class CsvImportController {
         if(!model.containsAttribute("mapping"))model.addAttribute("mapping",revisions.isEmpty()?proposal.mapping():revisions.getFirst().mapping());
         var shown=(CsvImportService.Mapping)model.getAttribute("mapping");
         model.addAttribute("mappingPending",shown.columns().stream().filter(c->c.index()<0).count());
+        var unmapped=new HashSet<String>();shown.columns().forEach(c->{if(c.index()<0)unmapped.add(c.questionId());});
+        model.addAttribute("pendingQuestions",version.content().definition().questions().stream().filter(q->unmapped.contains(q.id())).toList());
         model.addAttribute("consentReference",reference(shown.consentEvidence(),CONSENT_ACK));
         boolean historical=CsvImportService.historical(shown);
         model.addAttribute("historicalReceipt",historical || Boolean.TRUE.equals(model.getAttribute("suggestHistoricalReceipt")));
@@ -116,6 +120,15 @@ public class CsvImportController {
                     one(values,"optionMode"),one(values,"multipleSeparator"),flag(values,"compatible"),compatibility,consent);
             model.addAttribute("mapping",mapping);
             String revision=service.mapColumns(id,Integer.parseInt(one(values,"expectedRevision")),mapping,actor.getName()); return "redirect:/admin/importaciones/"+id+"/vista-previa?revisionId="+revision;
+        } catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return batch(id,model,response); }
+    }
+    @PostMapping("/{id}/adaptar")
+    String adapt(@PathVariable String id,@RequestParam(required=false) List<String> missing,@RequestParam(defaultValue="false") boolean confirmed,
+                 Principal actor,Model model,HttpServletResponse response) {
+        try {
+            if(!confirmed) throw new IllegalArgumentException("Confirma que revisaste el archivo original antes de adaptar la encuesta.");
+            var result=adaptation.withoutMissingQuestions(id,missing==null?Set.of():new LinkedHashSet<>(missing),actor.getName());
+            return "redirect:/admin/importaciones/"+result.batchId();
         } catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return batch(id,model,response); }
     }
     @GetMapping("/{id}/vista-previa")
