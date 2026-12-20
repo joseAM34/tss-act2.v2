@@ -77,10 +77,17 @@ public class CsvImportController {
         if(!model.containsAttribute("mapping"))model.addAttribute("mapping",revisions.isEmpty()?proposal.mapping():revisions.getFirst().mapping());
         var shown=(CsvImportService.Mapping)model.getAttribute("mapping");
         model.addAttribute("mappingPending",shown.columns().stream().filter(c->c.index()<0).count());
-        model.addAttribute("extraColumns",ImportAdaptationService.extraColumns(batch.table(),usedColumns(shown)));
+        model.addAttribute("extraColumns",ImportAdaptationService.extraColumns(batch.table(),ImportAdaptationService.usedColumns(shown)));
         model.addAttribute("extraTypes",ImportAdaptationService.EXTRA_TYPES);
         var unmapped=new HashSet<String>();shown.columns().forEach(c->{if(c.index()<0)unmapped.add(c.questionId());});
         model.addAttribute("pendingQuestions",version.content().definition().questions().stream().filter(q->unmapped.contains(q.id())).toList());
+        ImportCatalogService.Precheck precheck;
+        try { precheck=catalog.precheck(id,shown); } catch(RuntimeException unreadable) { precheck=new ImportCatalogService.Precheck(List.of(),List.of()); }
+        model.addAttribute("precheck",precheck);
+        var headers=batch.table().getFirst(); var used=ImportAdaptationService.usedColumns(shown); var automatic=new ArrayList<String>();
+        for(int c=0;c<headers.size();c++) if(!used.contains(c) && CsvImportService.platformEmailHeader(headers.get(c))) automatic.add(headers.get(c).strip()+": correo registrado por la plataforma");
+        if(shown.dateColumn()>=0 && shown.dateColumn()<headers.size()) automatic.add(headers.get(shown.dateColumn()).strip()+": fecha externa de cada envío");
+        model.addAttribute("automaticFields",automatic);
         model.addAttribute("consentReference",reference(shown.consentEvidence(),CONSENT_ACK));
         boolean historical=CsvImportService.historical(shown);
         model.addAttribute("historicalReceipt",historical || Boolean.TRUE.equals(model.getAttribute("suggestHistoricalReceipt")));
@@ -143,13 +150,34 @@ public class CsvImportController {
             var shown=revisions.isEmpty()?ImportSuggestions.propose(version.content().definition(),batch.table(),CsvImportService.sheet(batch.delimiter())>0).mapping():revisions.getFirst().mapping();
             var types=new LinkedHashMap<Integer,String>();
             for(int c:column) types.put(c,one(values,"type."+c));
-            return "redirect:/admin/importaciones/"+adaptation.withExtraColumns(id,types,usedColumns(shown),actor.getName()).batchId();
+            return "redirect:/admin/importaciones/"+adaptation.withExtraColumns(id,types,ImportAdaptationService.usedColumns(shown),actor.getName()).batchId();
         } catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return batch(id,model,response); }
     }
-    private static Set<Integer> usedColumns(CsvImportService.Mapping m) {
-        var used=new HashSet<Integer>(); m.columns().forEach(c->{if(c.index()>=0)used.add(c.index());});
-        for(int i:new int[]{m.consentColumn(),m.dateColumn(),m.externalIdColumn()}) if(i>=0) used.add(i);
-        return used;
+    /** One action for the three cases: only the elements of the marked chips are applied, in one new version. */
+    @PostMapping("/{id}/aplicar-adaptacion")
+    String applyAdaptation(@PathVariable String id,@RequestParam MultiValueMap<String,String> values,Principal actor,Model model,HttpServletResponse response) {
+        try {
+            if(!flag(values,"confirmed")) throw new IllegalArgumentException("Revisa el resumen y confirma antes de aplicar los cambios.");
+            var chips=new HashSet<>(values.getOrDefault("chip",List.of()));
+            if(!Set.of("FALTAN","SOBRAN","FORMATO").containsAll(chips)) throw new IllegalArgumentException("Caso no admitido.");
+            var batch=service.batch(id); var version=publications.get(batch.versionId()); var revisions=service.revisions(id);
+            var shown=revisions.isEmpty()?ImportSuggestions.propose(version.content().definition(),batch.table(),CsvImportService.sheet(batch.delimiter())>0).mapping():revisions.getFirst().mapping();
+            var remove=new LinkedHashSet<String>(); var add=new LinkedHashMap<Integer,String>(); var adjust=new LinkedHashMap<String,ImportAdaptationService.Adjust>();
+            if(chips.contains("FALTAN")) remove.addAll(values.getOrDefault("missing",List.of()));
+            if(chips.contains("SOBRAN")) for(String c:values.getOrDefault("column",List.of())) {
+                int index; try { index=Integer.parseInt(c); } catch(NumberFormatException ex) { throw new IllegalArgumentException("Columna no válida."); }
+                if(add.put(index,one(values,"type."+index))!=null) throw new IllegalArgumentException("Columna repetida.");
+            }
+            if(chips.contains("FORMATO")) for(String q:values.getOrDefault("adjust",List.of())) {
+                String kind=one(values,"kind."+q);
+                if(!Set.of("TEXTO","CATALOGO").contains(kind)) throw new IllegalArgumentException("Ajuste no admitido.");
+                if(adjust.containsKey(q)) throw new IllegalArgumentException("Pregunta repetida.");
+                adjust.put(q,kind.equals("TEXTO")?new ImportAdaptationService.Adjust(List.of(),false,true)
+                        :new ImportAdaptationService.Adjust(values.getOrDefault("labels."+q,List.of()),flag(values,"multiple."+q),false));
+            }
+            var result=adaptation.apply(id,new ImportAdaptationService.Plan(remove,add,adjust),shown,catalog,actor.getName());
+            return "redirect:/admin/importaciones/"+result.batchId();
+        } catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return batch(id,model,response); }
     }
     @GetMapping("/{id}/vista-previa")
     String preview(@PathVariable String id,@RequestParam String revisionId,Model model,HttpServletResponse response) {

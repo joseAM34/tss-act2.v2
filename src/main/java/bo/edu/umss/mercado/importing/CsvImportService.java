@@ -120,17 +120,12 @@ public class CsvImportService {
         require(Set.of("CODIGOS","ETIQUETAS","AUTO",ImportSuggestions.HISTORICAL_AX),m.optionMode(),"Representación de opciones no admitida.");
         if(m.multipleSeparator()==null || !Set.of("","|",";",",","AUTO","JSON","MIXTO_V1").contains(m.multipleSeparator())) throw invalid("Separador de selección múltiple no admitido.");
     }
-    public Preview preview(String batchId,String revisionId) {
-        var b=batch(batchId); var revision=revision(batchId,revisionId); var m=revision.mapping(); var version=publications.get(b.versionId()); validate(m,b,version);
-        var issues=new ArrayList<String>();
-        if(!m.compatible() || m.compatibilityEvidence().isBlank()) issues.add("Falta revisión documentada de preguntas, opciones, unidades, obligatoriedad y condiciones del instrumento externo.");
-        boolean historical=historical(m);
-        if(!historical && (m.consentColumn()<0 || m.consentEvidence().isBlank())) issues.add("Falta columna y evidencia de consentimiento académico en la fuente. El lote solo puede conservarse para revisión.");
-        if(m.columns().stream().anyMatch(c -> c.index()<0)) issues.add("Todas las preguntas, incluidas las opcionales, requieren columna de origen; no se infieren estados de campos no recolectados.");
-        var rows=new ArrayList<Row>(); var seenIds=new HashSet<String>(); var rowHashes=new HashSet<String>();
-        var questions=version.content().definition().questions();
+    /** Rows read with a mapping, saved or not; used by the preview and by the pre-review of adaptations. */
+    List<Row> rows(Batch b,Mapping m,SurveyPublicationService.Version version) {
+        boolean historical=historical(m); var questions=version.content().definition().questions();
+        var rows=new ArrayList<Row>(); var seenIds=new HashSet<String>();
         for(int i=1;i<b.table().size();i++) {
-            var cells=b.table().get(i); rowHashes.add(CanonicalJson.hash(cells)); var fields=new LinkedMultiValueMap<String,String>(); var errors=new LinkedHashMap<String,String>();
+            var cells=b.table().get(i); var fields=new LinkedMultiValueMap<String,String>(); var errors=new LinkedHashMap<String,String>();
             String consent=cell(cells,m.consentColumn()).strip();
             if(!historical) fields.set("consent",consent.equals(m.consentValue())?"SI":"");
             for(int q=0;q<questions.size();q++) {
@@ -168,6 +163,17 @@ public class CsvImportService {
             if(!externalId.isBlank() && !seenIds.add(externalId)) errors.put("_id","Identificador externo repetido en el lote; resuelve la ambigüedad antes de importar.");
             rows.add(new Row(i+1,cells,validation,Map.copyOf(errors),date,externalId));
         }
+        return rows;
+    }
+    public Preview preview(String batchId,String revisionId) {
+        var b=batch(batchId); var revision=revision(batchId,revisionId); var m=revision.mapping(); var version=publications.get(b.versionId()); validate(m,b,version);
+        var issues=new ArrayList<String>();
+        if(!m.compatible() || m.compatibilityEvidence().isBlank()) issues.add("Falta revisión documentada de preguntas, opciones, unidades, obligatoriedad y condiciones del instrumento externo.");
+        boolean historical=historical(m);
+        if(!historical && (m.consentColumn()<0 || m.consentEvidence().isBlank())) issues.add("Falta columna y evidencia de consentimiento académico en la fuente. El lote solo puede conservarse para revisión.");
+        if(m.columns().stream().anyMatch(c -> c.index()<0)) issues.add("Todas las preguntas, incluidas las opcionales, requieren columna de origen; no se infieren estados de campos no recolectados.");
+        var questions=version.content().definition().questions();
+        var rows=rows(b,m,version); var rowHashes=new HashSet<String>(); rows.forEach(r->rowHashes.add(CanonicalJson.hash(r.cells())));
         var matching=new HashMap<String,Integer>();
         for(var row:jdbc.queryForList("SELECT batch_id, raw_row_hash FROM csv_import_row WHERE batch_id <> ?",batchId)) if(rowHashes.contains(row.get("raw_row_hash"))) matching.merge((String)row.get("batch_id"),1,Integer::sum);
         var candidates=new ArrayList<Candidate>();

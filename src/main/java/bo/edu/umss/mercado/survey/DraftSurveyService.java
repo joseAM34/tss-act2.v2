@@ -296,11 +296,16 @@ public class DraftSurveyService {
         var items = d.items().stream().filter(i -> !removed.contains(i.question().id())).toList();
         if (items.isEmpty()) throw new IllegalArgumentException("No se pueden quitar todas las preguntas de la encuesta.");
         var sections = d.sections().stream().filter(s -> items.stream().anyMatch(i -> i.sectionId().equals(s.id()))).toList();
-        String description = d.description() == null || d.description().isBlank() ? note : d.description() + "\n\n" + note;
+        String description = withNote(d.description(), note);
         Draft adapted = new Draft(d.id(), d.surveyId(), d.slug(), d.title(), description, d.revision(), d.sourceSlug(),
                 d.sourceVersion(), d.sections(), d.items(), d.versionCode());
         save(withStructure(adapted, sections, items), revision, actor, "ADAPTAR_IMPORTACION");
         return Collections.unmodifiableSet(removed);
+    }
+
+    public static String withNote(String description, String note) {
+        if (note == null || note.isBlank()) return description;
+        return description == null || description.isBlank() ? note : description + "\n\n" + note;
     }
 
     /** Appends questions for source columns the survey did not have, in a new section at the end. */
@@ -312,7 +317,7 @@ public class DraftSurveyService {
         var sections = new ArrayList<>(d.sections()); sections.add(section);
         var items = new ArrayList<>(d.items());
         for (Question q : added) items.add(new Item(section.id(), q));
-        String description = d.description() == null || d.description().isBlank() ? note : d.description() + "\n\n" + note;
+        String description = withNote(d.description(), note);
         Draft extended = new Draft(d.id(), d.surveyId(), d.slug(), d.title(), description, d.revision(), d.sourceSlug(),
                 d.sourceVersion(), d.sections(), d.items(), d.versionCode());
         save(withStructure(extended, sections, items), revision, actor, "AMPLIAR_IMPORTACION");

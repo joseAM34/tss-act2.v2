@@ -84,6 +84,19 @@ public class ImportAdaptationService {
         var batch = imports.batch(batchId);
         var version = publications.get(batch.versionId());
         if (!version.status().equals("PUBLICADA")) throw new ResponseStatusException(HttpStatus.GONE, "La versión está cerrada.");
+        var added = newQuestions(batch, version, types, used);
+        requireNoDraft(version.surveyId());
+        String successor = publications.successor(batch.versionId(), actor);
+        String note = "Versión ampliada con columnas del archivo «" + batch.fileName() + "» a partir de " + version.code()
+                + ": las preguntas nuevas toman el enunciado del encabezado y, si son de selección, los valores observados como opciones.";
+        drafts.extendForImport(successor, drafts.get(successor).revision(), "Columnas adicionales del archivo", added, note, actor);
+        publications.publish(successor, drafts.get(successor).revision(), actor);
+        String newBatch = imports.upload(successor, batch.fileName(), imports.original(batchId), batch.delimiter(), batch.platform(), actor);
+        var ids = new LinkedHashSet<String>(); added.forEach(q -> ids.add(q.id()));
+        return new Adaptation(successor, newBatch, ids);
+    }
+
+    private static List<bo.edu.umss.mercado.survey.Question> newQuestions(CsvImportService.Batch batch, SurveyPublicationService.Version version, Map<Integer, String> types, Set<Integer> used) {
         var available = new HashMap<Integer, ExtraColumn>();
         extraColumns(batch.table(), used).forEach(c -> available.put(c.index(), c));
         var taken = new HashSet<String>();
@@ -105,15 +118,98 @@ public class ImportAdaptationService {
             added.add(new bo.edu.umss.mercado.survey.Question(questionId(column.header(), taken), "Columnas adicionales del archivo", column.header().length() > 2000 ? column.header().substring(0, 2000) : column.header(), type,
                     false, options, null, null, 0, 1, "", null, null));
         }
+        return added;
+    }
+
+    /** Requested adjustment of one question with format differences (case 3). */
+    public record Adjust(List<String> labels, boolean multiple, boolean text) {
+        public Adjust { labels = labels == null ? List.of() : List.copyOf(labels); }
+    }
+    /** Everything the administrator selected in the three cases; applied together in one successor version. */
+    public record Plan(Set<String> remove, Map<Integer, String> add, Map<String, Adjust> adjust) {
+        public Plan {
+            remove = remove == null ? Set.of() : Set.copyOf(remove);
+            add = add == null ? Map.of() : Map.copyOf(add);
+            adjust = adjust == null ? Map.of() : Map.copyOf(adjust);
+        }
+        public boolean isEmpty() { return remove.isEmpty() && add.isEmpty() && adjust.isEmpty(); }
+    }
+
+    /** Columns already in use by a mapping: questions, consent, external date and external identifier. */
+    public static Set<Integer> usedColumns(CsvImportService.Mapping m) {
+        var used = new HashSet<Integer>();
+        m.columns().forEach(c -> { if (c.index() >= 0) used.add(c.index()); });
+        for (int i : new int[]{m.consentColumn(), m.dateColumn(), m.externalIdColumn()}) if (i >= 0) used.add(i);
+        return used;
+    }
+
+    /**
+     * Applies the selected cases in one successor version: removes questions without column (and their
+     * dependents), adjusts questions with format differences and appends questions for extra columns. The version
+     * is published without activating it and the same original is registered as a new batch. Every selection is
+     * checked again against the file and the mapping shown, so nothing is applied that the file does not support.
+     */
+    @Transactional
+    public Adaptation apply(String batchId, Plan plan, CsvImportService.Mapping shown, ImportCatalogService catalog, String actor) {
+        if (plan == null || plan.isEmpty()) throw new IllegalArgumentException("Marca al menos un caso y un elemento antes de aplicar los cambios.");
+        var batch = imports.batch(batchId);
+        var version = publications.get(batch.versionId());
+        if (!version.status().equals("PUBLICADA")) throw new ResponseStatusException(HttpStatus.GONE, "La versión está cerrada.");
+        var pending = new HashSet<String>();
+        shown.columns().forEach(c -> { if (c.index() < 0) pending.add(c.questionId()); });
+        if (!pending.containsAll(plan.remove()))
+            throw new IllegalArgumentException("Solo se pueden quitar preguntas que no tienen columna en el archivo.");
+        var precheck = plan.adjust().isEmpty() ? null : catalog.precheck(batchId, shown);
+        for (var entry : plan.adjust().entrySet()) {
+            String id = entry.getKey(); var adjust = entry.getValue();
+            if (plan.remove().contains(id)) throw new IllegalArgumentException("Una pregunta marcada para quitar no se puede ajustar a la vez.");
+            if (adjust.text()) {
+                if (adjust.multiple() || !adjust.labels().isEmpty())
+                    throw new IllegalArgumentException("Elige un solo ajuste por pregunta: convertir a texto, o agregar opciones y convertir a selección múltiple.");
+                if (precheck.text().stream().noneMatch(t -> t.questionId().equals(id)))
+                    throw new IllegalArgumentException("El archivo no muestra valores con otro formato en esa pregunta; no se cambia su tipo.");
+            } else {
+                var proposal = precheck.catalog().stream().filter(p -> p.questionId().equals(id)).findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException("El archivo no muestra diferencias de opciones en esa pregunta."));
+                if (!proposal.labels().containsAll(adjust.labels()) || new HashSet<>(adjust.labels()).size() != adjust.labels().size())
+                    throw new IllegalArgumentException("Las opciones elegidas no coinciden con los valores observados en el archivo.");
+                if (adjust.multiple() && !proposal.convertToMultiple())
+                    throw new IllegalArgumentException("El archivo no muestra varias selecciones en esa pregunta; no se cambia su tipo.");
+                if (adjust.labels().isEmpty() && !adjust.multiple()) throw new IllegalArgumentException("Elige qué ajustar en cada pregunta marcada.");
+            }
+        }
+        var added = plan.add().isEmpty() ? List.<bo.edu.umss.mercado.survey.Question>of() : newQuestions(batch, version, plan.add(), usedColumns(shown));
         requireNoDraft(version.surveyId());
+
         String successor = publications.successor(batch.versionId(), actor);
-        String note = "Versión ampliada con columnas del archivo «" + batch.fileName() + "» a partir de " + version.code()
-                + ": las preguntas nuevas toman el enunciado del encabezado y, si son de selección, los valores observados como opciones.";
-        drafts.extendForImport(successor, drafts.get(successor).revision(), "Columnas adicionales del archivo", added, note, actor);
+        var affected = new LinkedHashSet<String>();
+        if (!plan.remove().isEmpty()) affected.addAll(drafts.adaptForImport(successor, drafts.get(successor).revision(), plan.remove(), "", actor));
+        String optionMode = shown.optionMode();
+        for (var entry : new TreeMap<>(plan.adjust()).entrySet()) {
+            var draft = drafts.get(successor);
+            var item = draft.items().stream().filter(i -> i.question().id().equals(entry.getKey())).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("La pregunta a ajustar depende de una pregunta quitada; desmárcala o no quites su pregunta de control."));
+            var adjust = entry.getValue();
+            var updated = adjust.text()
+                    ? ImportCatalogService.asText(item.question(), precheck.text().stream().filter(t -> t.questionId().equals(entry.getKey())).findFirst().orElseThrow().target())
+                    : ImportCatalogService.adjusted(item.question(), adjust.labels(), adjust.multiple(), optionMode);
+            if (!updated.equals(item.question())) drafts.question(successor, draft.revision(), item.sectionId(), updated, false, actor);
+            affected.add(entry.getKey());
+        }
+        if (!added.isEmpty()) {
+            drafts.extendForImport(successor, drafts.get(successor).revision(), "Columnas adicionales del archivo", added, "", actor);
+            added.forEach(q -> affected.add(q.id()));
+        }
+        var parts = new ArrayList<String>();
+        if (!plan.remove().isEmpty()) parts.add("se quitaron preguntas que la fuente no recogió, sin asignarles respuestas");
+        if (!plan.adjust().isEmpty()) parts.add("se ajustaron preguntas con valores de otro formato (opciones observadas con código OBS_, selección múltiple o texto)");
+        if (!added.isEmpty()) parts.add("se crearon preguntas a partir de columnas del archivo, con el encabezado como enunciado");
+        var draft = drafts.get(successor);
+        String note = "Versión adaptada al archivo «" + batch.fileName() + "» a partir de " + version.code() + ": " + String.join("; ", parts) + ".";
+        drafts.updateHeader(successor, draft.revision(), draft.title(), DraftSurveyService.withNote(draft.description(), note), actor);
         publications.publish(successor, drafts.get(successor).revision(), actor);
         String newBatch = imports.upload(successor, batch.fileName(), imports.original(batchId), batch.delimiter(), batch.platform(), actor);
-        var ids = new LinkedHashSet<String>(); added.forEach(q -> ids.add(q.id()));
-        return new Adaptation(successor, newBatch, ids);
+        return new Adaptation(successor, newBatch, affected);
     }
 
     private void requireNoDraft(String surveyId) {

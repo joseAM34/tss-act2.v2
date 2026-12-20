@@ -41,7 +41,29 @@ public class ImportCatalogService {
         var preview = imports.preview(batchId, revisionId);
         var batch = imports.batch(batchId);
         var mapping = imports.revision(batchId, revisionId).mapping();
-        var definition = publications.get(batch.versionId()).content().definition();
+        return proposals(publications.get(batch.versionId()).content().definition(), mapping, preview.rows());
+    }
+
+    /** Format differences found with a mapping that need not be saved yet: the pre-review of the batch page. */
+    public record Precheck(List<Proposal> catalog, List<TextConversion> text) {
+        public Precheck { catalog = List.copyOf(catalog); text = List.copyOf(text); }
+        public boolean isEmpty() { return catalog.isEmpty() && text.isEmpty(); }
+    }
+
+    @Transactional(readOnly = true)
+    public Precheck precheck(String batchId, CsvImportService.Mapping shown) {
+        var batch = imports.batch(batchId);
+        var version = publications.get(batch.versionId());
+        // The pre-review reads choices with the lenient mixed rules and without consent, so only format differences remain.
+        var mapping = new CsvImportService.Mapping(shown.columns(), -2, CsvImportService.HISTORICAL_VALUE, shown.dateColumn(), shown.externalIdColumn(),
+                shown.optionMode(), Set.of("AUTO", "JSON").contains(shown.multipleSeparator()) ? "MIXTO_V1" : shown.multipleSeparator(),
+                false, "", CsvImportService.HISTORICAL_ACK);
+        var rows = imports.rows(batch, mapping, version);
+        var definition = version.content().definition();
+        return new Precheck(proposals(definition, mapping, rows), textConversions(definition, mapping, rows));
+    }
+
+    static List<Proposal> proposals(bo.edu.umss.mercado.survey.SurveyDefinition definition, CsvImportService.Mapping mapping, List<CsvImportService.Row> rows) {
         var proposals = new ArrayList<Proposal>();
         for (var question : definition.questions()) {
             boolean singleChoice = single(question);
@@ -52,7 +74,7 @@ public class ImportCatalogService {
             var probe = singleChoice ? asMultiple(question, question.options()) : question;
             var labels = new LinkedHashSet<String>();
             boolean multiple = false;
-            for (var row : preview.rows()) {
+            for (var row : rows) {
                 if (!row.errors().containsKey(question.id())) continue;
                 String raw = row.cells().get(column.get().index());
                 if (singleChoice) {
@@ -110,6 +132,14 @@ public class ImportCatalogService {
         if (!draft.surveyId().equals(source.surveyId()) || !question.type().equals(sourceQuestion.type())
                 || !question.options().containsAll(sourceQuestion.options()))
             throw conflict("El borrador cambió las opciones originales de esta pregunta. Revisa sus cambios antes de adaptar la importación.");
+        Question updated = adjusted(question, labels, convertToMultiple, optionMode);
+        if (updated.equals(question)) return draftId;
+        drafts.question(draftId, draft.revision(), item.sectionId(), updated, false, actor);
+        return draftId;
+    }
+
+    /** Adds observed labels with OBS_ codes and, if asked, turns a single-choice question into multiple choice. */
+    static Question adjusted(Question question, List<String> labels, boolean convertToMultiple, String optionMode) {
         var options = new ArrayList<>(question.options());
         for (String label : labels) {
             var existing = ImportSuggestions.matchingSourceOptions(options, label, optionMode);
@@ -122,7 +152,7 @@ public class ImportCatalogService {
             options.add(new Question.Option(code, label));
         }
         if (options.size() > 100) throw new IllegalArgumentException("La adaptación superaría las 100 opciones por pregunta.");
-        if (options.equals(question.options()) && (!convertToMultiple || question.type().equals("checkbox"))) return draftId;
+        if (options.equals(question.options()) && (!convertToMultiple || question.type().equals("checkbox"))) return question;
         Question updated;
         if (convertToMultiple) updated = asMultiple(question, options);
         else {
@@ -131,8 +161,11 @@ public class ImportCatalogService {
                     options, question.dependsOn(), question.dependsValue(), question.minSelections(), maximum,
                     question.hint(), question.min(), question.max());
         }
-        drafts.question(draftId, draft.revision(), item.sectionId(), updated, false, actor);
-        return draftId;
+        return updated;
+    }
+
+    static Question asText(Question q, String target) {
+        return new Question(q.id(), q.section(), q.label(), target, q.required(), List.of(), q.dependsOn(), q.dependsValue(), 0, 1, q.hint(), null, null);
     }
 
     /** A number, email, phone or URL question whose source values do not fit its format. */
@@ -146,6 +179,10 @@ public class ImportCatalogService {
         var preview = imports.preview(batchId, revisionId);
         var mapping = imports.revision(batchId, revisionId).mapping();
         var definition = publications.get(imports.batch(batchId).versionId()).content().definition();
+        return textConversions(definition, mapping, preview.rows());
+    }
+
+    static List<TextConversion> textConversions(bo.edu.umss.mercado.survey.SurveyDefinition definition, CsvImportService.Mapping mapping, List<CsvImportService.Row> rows) {
         var result = new ArrayList<TextConversion>();
         for (var question : definition.questions()) {
             if (!FORMATTED.contains(question.type())) continue;
@@ -153,7 +190,7 @@ public class ImportCatalogService {
             if (column.isEmpty() || column.get().index() < 0) continue;
             var examples = new LinkedHashSet<String>();
             boolean anyLong = false;
-            for (var row : preview.rows()) {
+            for (var row : rows) {
                 String raw = row.cells().get(column.get().index());
                 if (raw == null || raw.isBlank()) continue;
                 if (raw.length() > 1000 || raw.contains("\n")) anyLong = true;
@@ -180,8 +217,7 @@ public class ImportCatalogService {
         var q = item.question();
         if (!q.type().equals(conversion.type()))
             throw conflict("El borrador cambió el tipo de esta pregunta. Revísalo antes de adaptar la importación.");
-        var updated = new Question(q.id(), q.section(), q.label(), conversion.target(), q.required(), List.of(), q.dependsOn(), q.dependsValue(),
-                0, 1, q.hint(), null, null);
+        var updated = asText(q, conversion.target());
         drafts.question(draftId, draft.revision(), item.sectionId(), updated, false, actor);
         return draftId;
     }
