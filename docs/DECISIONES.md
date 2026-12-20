@@ -513,3 +513,12 @@ Por indicación del usuario (sin aprobación institucional):
 - Las columnas que la plataforma agrega sola (Id, Hora de inicio, Hora de finalización, Marca temporal, Correo, Nombre) se guardan y nunca se proponen como preguntas. «Id» se propone como identificador externo, y «Hora de finalización» o «Marca temporal» como fecha externa. El resto se muestra en el detalle de la respuesta como dato de la plataforma. El correo y el nombre son datos sensibles, visibles solo para ADMIN.
 - Las columnas sin uso que están vacías, y las de puntaje del modo cuestionario de Microsoft Forms («Puntos: …», «Total de puntos») que solo contienen 0, se ignoran con un aviso que las lista. Quedan en el archivo original. Si una contiene otro valor, vuelve a ofrecerse como columna sobrante (caso 1). Un 0 en una columna que no es de puntaje no se ignora.
 - Cuando aparece la errata «trabajando un una organización», la propuesta selecciona la lectura histórica de titulados (HIST_AX_V1), que exige recepción histórica.
+
+## 2026-12-19 — «Primer empleo» también aplica a emprendimiento en la recolección de titulados
+
+Por indicación del usuario (sin aprobación institucional): en la plantilla oficial de titulados preparada para recolección, `primer_empleo_actual` («¿El trabajo que ejerce actualmente es su primer empleo?») aplica cuando `estado_laboral` es `EMPLEADO` o `EMPRENDIMIENTO`. Sigue sin aplicar a `DESEMPLEADO`.
+
+- Motivo: quien dedica su tiempo completo a un emprendimiento propio también tiene un trabajo actual. En el Excel histórico de titulados, todas las filas que respondieron esta pregunta fuera de la condición anterior eran de emprendimiento; el conteo se hizo sin datos personales.
+- Las versiones ya publicadas no cambian. Para usar la condición corregida se crea una versión nueva y se edita su condición, o se establece la plantilla de nuevo.
+- La plantilla histórica (sin preparación para recolección) sigue sin condiciones.
+- D09 sigue pendiente para el catálogo de fase 2 (autoempleo y emprendimiento paralelo).

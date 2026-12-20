@@ -56,7 +56,9 @@ public class OfficialSurveyTemplates {
             case "nombre_organizacion", "rubro_organizacion", "otro_rubro", "sector_organizacion",
                     "departamento_trabajo", "area_organizacion", "otra_area", "cargo_actual", "otro_cargo",
                     "pertinencia_formacion_trabajo", "antiguedad_trabajo", "medio_acceso_empleo",
-                    "remuneracion_mensual", "primer_empleo_actual" -> new Branch("estado_laboral", "EMPLEADO");
+                    "remuneracion_mensual" -> new Branch("estado_laboral", "EMPLEADO");
+            // Quien dedica su tiempo a un emprendimiento propio también tiene un trabajo actual (decisión 2026-12-19).
+            case "primer_empleo_actual" -> new Branch("estado_laboral", "EMPLEADO|EMPRENDIMIENTO");
             case "origen_emprendimiento", "entregable_emprendimiento", "financiamiento_emprendimiento",
                     "satisfaccion_emprendimiento", "importancia_formacion_negocio" ->
                     new Branch("estado_laboral", "EMPRENDIMIENTO");
@@ -121,7 +123,7 @@ public class OfficialSurveyTemplates {
         // Un borrador editado puede haber movido o eliminado el control o cambiado sus opciones.
         boolean attach = branch != null && questions.stream().takeWhile(q -> !q.id().equals(question.id()))
                 .anyMatch(q -> q.id().equals(branch.parent())
-                        && q.options().stream().anyMatch(o -> o.value().equals(branch.value())));
+                        && java.util.Arrays.stream(branch.value().split("\\|")).allMatch(v -> q.options().stream().anyMatch(o -> o.value().equals(v))));
         if (!attach && !required.contains(question.id())) return question;
         return new Question(question.id(),question.section(),question.label(),question.type(),
                 question.required() || required.contains(question.id()),question.options(),

@@ -87,6 +87,25 @@ class SurveyValidatorTest {
                 .containsEntry("area_interes", AnswerState.SIN_RESPUESTA);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"EMPLEADO", "EMPRENDIMIENTO", "DESEMPLEADO"})
+    void firstJobAppliesToEmployeesAndEntrepreneursOnly(String profile) {
+        var source = new OfficialSurveyTemplates().get("titulados-oficial");
+        var questions = source.questions().stream()
+                .map(q -> OfficialSurveyTemplates.collectionDefault(source.key(), q, source.questions())).toList();
+        var firstJob = questions.stream().filter(q -> q.id().equals("primer_empleo_actual")).findFirst().orElseThrow();
+        assertThat(firstJob.dependsOn()).isEqualTo("estado_laboral");
+        assertThat(firstJob.dependsValue()).isEqualTo("EMPLEADO|EMPRENDIMIENTO");
+        var survey = new SurveyDefinition("demo", "Demo", "", "1", questions);
+        for (var q : questions.subList(0, 2)) fields.set(q.id(), q.options().isEmpty() ? "30" : q.options().getFirst().value());
+        fields.set("formacion_complementaria", "NO");
+        fields.set("estado_laboral", profile);
+        fields.set("primer_empleo_actual", "NO");
+        var result = validator.validatePublic(survey, fields);
+        assertThat(result.states().get("primer_empleo_actual"))
+                .isEqualTo(profile.equals("DESEMPLEADO") ? AnswerState.NO_APLICA : AnswerState.CON_VALOR);
+    }
+
     // CP-C4-36
     @ParameterizedTest
     @ValueSource(strings = {"text", "textarea"})
