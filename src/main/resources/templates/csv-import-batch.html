@@ -9,12 +9,26 @@
   <div class="alert alert-error" th:if="${error != null}" th:text="${error}" role="alert"></div>
   <section class="review-card import-adapt" data-import-adapt th:if="${#lists.isEmpty(imported) and (!#lists.isEmpty(pendingQuestions) or !#lists.isEmpty(extraColumns) or !precheck.isEmpty())}">
     <h2>El archivo y la encuesta no coinciden del todo</h2>
-    <p>Marca los casos que quieres resolver y, en el panel, los elementos afectados. Al aplicar se crea y publica una sola versión nueva, sin activarla, y se registra el mismo archivo original para ella. La versión actual, su enlace público y sus respuestas no cambian. No se inventan respuestas.</p>
+    <p>A la izquierda, cambia de caso con su nombre y márcalo con la casilla para aplicarlo; a la derecha, elige los elementos afectados. Al aplicar se crea y publica una sola versión nueva, sin activarla, y se registra el mismo archivo original para ella. La versión actual, su enlace público y sus respuestas no cambian. No se inventan respuestas.</p>
     <form class="import-adapt-grid" th:action="@{/admin/importaciones/{id}/aplicar-adaptacion(id=${batch.id})}" method="post">
       <div class="import-adapt-chips" aria-label="Casos encontrados">
-        <label class="import-chip" th:if="${!#lists.isEmpty(pendingQuestions)}" data-chip="faltan"><input type="checkbox" name="chip" value="FALTAN"><span>Faltan columnas</span><strong th:text="${pendingQuestions.size()}"></strong><small>La encuesta tiene preguntas que el archivo no trae</small></label>
-        <label class="import-chip" th:if="${!#lists.isEmpty(extraColumns)}" data-chip="sobran"><input type="checkbox" name="chip" value="SOBRAN"><span>Sobran columnas</span><strong th:text="${extraColumns.size()}"></strong><small>El archivo trae columnas sin pregunta</small></label>
-        <label class="import-chip" th:if="${!precheck.isEmpty()}" data-chip="formato"><input type="checkbox" name="chip" value="FORMATO"><span>Formato distinto</span><strong th:text="${precheck.catalog.size() + precheck.text.size()}"></strong><small>Valores fuera de las opciones o del tipo de la pregunta</small></label>
+        <div class="import-chip" data-chip="faltan" th:classappend="${#lists.isEmpty(pendingQuestions)} ? 'is-empty'">
+          <button type="button" class="import-chip-view" data-chip-view th:disabled="${#lists.isEmpty(pendingQuestions)}"><span>Faltan columnas</span><strong th:text="${pendingQuestions.size()}"></strong><small th:text="${#lists.isEmpty(pendingQuestions) ? 'No se presenta' : 'La encuesta tiene preguntas que el archivo no trae'}"></small></button>
+          <label class="import-chip-mark" th:unless="${#lists.isEmpty(pendingQuestions)}"><input type="checkbox" name="chip" value="FALTAN" aria-label="Aplicar: faltan columnas"></label>
+        </div>
+        <div class="import-chip" data-chip="sobran" th:classappend="${#lists.isEmpty(extraColumns)} ? 'is-empty'">
+          <button type="button" class="import-chip-view" data-chip-view th:disabled="${#lists.isEmpty(extraColumns)}"><span>Sobran columnas</span><strong th:text="${extraColumns.size()}"></strong><small th:text="${#lists.isEmpty(extraColumns) ? 'No se presenta' : 'El archivo trae columnas sin pregunta'}"></small></button>
+          <label class="import-chip-mark" th:unless="${#lists.isEmpty(extraColumns)}"><input type="checkbox" name="chip" value="SOBRAN" aria-label="Aplicar: sobran columnas"></label>
+        </div>
+        <div class="import-chip" data-chip="formato" th:classappend="${precheck.isEmpty()} ? 'is-empty'">
+          <button type="button" class="import-chip-view" data-chip-view th:disabled="${precheck.isEmpty()}"><span>Formato distinto</span><strong th:text="${precheck.catalog.size() + precheck.text.size()}"></strong><small th:text="${precheck.isEmpty() ? 'No se presenta' : 'Valores fuera de las opciones o del tipo de la pregunta'}"></small></button>
+          <label class="import-chip-mark" th:unless="${precheck.isEmpty()}"><input type="checkbox" name="chip" value="FORMATO" aria-label="Aplicar: formato distinto"></label>
+        </div>
+        <div class="import-adapt-apply">
+          <p role="status" aria-live="polite" data-adapt-summary>Marca un caso para ver qué se aplicará.</p>
+          <label class="draft-checkbox"><input type="checkbox" name="confirmed" value="true" required>Revisé el archivo y los elementos marcados.</label>
+          <button type="submit" class="button button-primary">Aplicar cambios seleccionados →</button>
+        </div>
       </div>
       <div class="import-adapt-panels">
         <fieldset class="import-adapt-panel" th:if="${!#lists.isEmpty(pendingQuestions)}" data-chip-panel="faltan"><legend>Adaptar la encuesta al archivo: preguntas que se quitarán</legend>
@@ -44,12 +58,7 @@
             <p class="field-hint" th:text="${'Convertir a texto. Valores como: ' + #strings.listJoin(t.examples,' · ')}"></p>
           </div>
         </fieldset>
-      </div>
-      <div class="import-adapt-apply">
         <p class="field-hint" th:unless="${#lists.isEmpty(automaticFields)}" th:text="${'Se registra automáticamente, sin crear preguntas: ' + #strings.listJoin(automaticFields,' · ') + '.'}"></p>
-        <p role="status" aria-live="polite" data-adapt-summary>Marca un caso para ver qué se aplicará.</p>
-        <label class="draft-checkbox"><input type="checkbox" name="confirmed" value="true" required>Revisé el archivo original y los elementos marcados.</label>
-        <button type="submit" class="button button-primary">Aplicar cambios seleccionados →</button>
       </div>
     </form>
   </section>

@@ -27,23 +27,27 @@
 .survey-management .checkbox-label{display:flex;align-items:flex-start;gap:10px;margin-block:18px;font-size:.86rem;cursor:pointer}
 .survey-management .data-form input[type=checkbox]{width:18px;height:18px;flex-shrink:0;margin-top:4px;padding:0;accent-color:var(--teal)}
 .survey-management button:disabled{opacity:.5;cursor:wait}
-/* Adaptación del archivo: chips de casos a la izquierda, elementos afectados a la derecha. */
+/* Adaptación del archivo: casos a la izquierda (vista + casilla) y elementos afectados a la derecha. */
 .import-adapt{border-color:#c9dcd3}
-.import-adapt-grid{display:grid;grid-template-columns:minmax(190px,240px) minmax(0,1fr);grid-template-areas:"chips panels" "apply apply";gap:18px 24px;margin-top:18px}
-.import-adapt-chips{grid-area:chips;display:flex;flex-direction:column;gap:10px}
-.import-chip{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 10px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:#fafcfb;cursor:pointer;font-size:.85rem}
-.import-chip input{width:17px;height:17px;accent-color:var(--teal)}
-.import-chip strong{font-family:Georgia,serif;font-size:1.15rem;font-weight:400;color:var(--teal)}
-.import-chip small{grid-column:1/-1;color:var(--muted);font-size:.72rem;line-height:1.4}
+.import-adapt-grid{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:18px 24px;margin-top:18px;align-items:start}
+.import-adapt-chips{display:flex;flex-direction:column;gap:10px}
+.import-chip{display:grid;grid-template-columns:1fr auto;border:1px solid var(--line);border-radius:8px;background:#fafcfb;overflow:hidden}
+.import-chip-view{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;text-align:left;padding:11px 13px;border:0;background:none;color:var(--ink);font-size:.85rem;font-weight:600}
+.import-chip-view strong{font-family:Georgia,serif;font-size:1.15rem;font-weight:400;color:var(--teal)}
+.import-chip-view small{grid-column:1/-1;color:var(--muted);font-size:.72rem;font-weight:400;line-height:1.4}
+.import-chip-mark{display:grid;place-items:center;padding-inline:14px;border-left:2px solid var(--line);cursor:pointer}
+.import-chip-mark input{width:19px;height:19px;accent-color:var(--teal)}
 .import-chip.is-active{border-color:var(--teal);box-shadow:inset 3px 0 0 var(--teal)}
 .import-chip.is-marked{background:var(--teal-light)}
-.import-adapt-panels{grid-area:panels;min-width:0}
-.import-adapt-panel{border:1px solid #f0c8a8;border-radius:8px;padding:14px 18px;margin:0}
+.import-chip.is-empty{background:#f1f3f2;border-style:dashed}.import-chip.is-empty .import-chip-view{color:#8a9893;cursor:default}.import-chip.is-empty strong{color:#8a9893}
+.import-adapt-apply{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin-top:6px}
+.import-adapt-apply p{font-size:.78rem;margin:0}
+.import-adapt-apply .draft-checkbox{display:flex;gap:9px;align-items:center;font-size:.8rem}
+.import-adapt-apply input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal)}
+.import-adapt-panels{min-width:0}
+.import-adapt-panel{border:1px solid var(--line);border-radius:8px;padding:14px 18px;margin:0}
 .import-adapt-panel legend{font-weight:600;font-size:.9rem;padding-inline:6px}
 .import-adapt-panel .draft-checkbox{display:flex;align-items:flex-start;gap:9px;margin-block:8px;font-size:.85rem}
 .import-adapt-panel input[type=checkbox]{width:17px;height:17px;flex-shrink:0;accent-color:var(--teal)}
 .import-adjust{padding-block:8px;border-bottom:1px solid var(--line)}.import-adjust:last-child{border:0}.import-adjust .draft-checkbox+.draft-checkbox{margin-left:26px}
-.import-adapt-apply{grid-area:apply;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
-.import-adapt-apply .draft-checkbox{display:flex;gap:9px;align-items:center;font-size:.85rem}
-.import-adapt-apply input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal)}
-@media(max-width:800px){.import-adapt-grid{grid-template-columns:1fr;grid-template-areas:"chips" "panels" "apply"}}
+@media(max-width:800px){.import-adapt-grid{grid-template-columns:1fr}}

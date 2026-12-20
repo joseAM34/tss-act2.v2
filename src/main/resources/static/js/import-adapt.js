@@ -16,7 +16,7 @@ if (typeof module !== 'undefined') module.exports = {summarizeAdaptation};
 if (typeof document !== 'undefined') {
   const root = document.querySelector('[data-import-adapt]');
   if (root) {
-    const chips = [...root.querySelectorAll('[data-chip]')];
+    const chips = [...root.querySelectorAll('[data-chip]:not(.is-empty)')];
     const panels = [...root.querySelectorAll('[data-chip-panel]')];
     const summary = root.querySelector('[data-adapt-summary]');
     const show = name => {
@@ -27,7 +27,7 @@ if (typeof document !== 'undefined') {
       const counts = {};
       chips.forEach(chip => {
         const name = chip.dataset.chip;
-        const marked = chip.querySelector('input[name="chip"]').checked;
+        const marked = chip.querySelector('input[name="chip"]')?.checked === true;
         const panel = root.querySelector(`[data-chip-panel="${name}"]`);
         chip.classList.toggle('is-marked', marked);
         counts[name] = marked && panel ? panel.querySelectorAll('[data-adapt-item]:checked').length : 0;
@@ -35,8 +35,7 @@ if (typeof document !== 'undefined') {
       summary.textContent = summarizeAdaptation(counts);
     };
     chips.forEach(chip => {
-      chip.addEventListener('click', () => show(chip.dataset.chip));
-      chip.querySelector('input[name="chip"]').addEventListener('change', update);
+      chip.querySelector('[data-chip-view]').addEventListener('click', () => show(chip.dataset.chip));
     });
     root.addEventListener('change', update);
     if (chips.length) show(chips[0].dataset.chip);
