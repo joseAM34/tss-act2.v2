@@ -17,6 +17,42 @@ function mountResultsConsultation(root) {
   const view={open:false,nonzero:true,group:true};
   const representations=[...root.querySelectorAll('input[name="representation"]')];
   const chosenRepresentations=()=>representations.filter(input=>input.checked).map(input=>input.value);
+  const closedGroups=new Set();
+  const representationIcons={table:"▦",heat:"▩",grouped:"▥",stacked:"▤"};
+  const representationGroups={table:"Datos",heat:"Comparaciones",grouped:"Comparaciones",stacked:"Comparaciones"};
+  // Same tiles as the report editor; the hidden checkboxes remain the state that builds the query.
+  function renderRepresentationTiles(){
+    const host=$("representation-tiles");if(!host)return;
+    const focused=host.contains(document.activeElement)?document.activeElement.dataset.representation:undefined;
+    host.replaceChildren();
+    for(const group of ["Datos","Comparaciones"]){
+      const field=append(host,"fieldset");append(field,"legend",group);
+      const buttons=append(field,"div");buttons.className="representation-buttons";
+      for(const input of representations.filter(item=>representationGroups[item.value]===group)){
+        const label=input.getAttribute("aria-label"),button=append(buttons,"button");
+        button.type="button";button.dataset.representation=input.value;button.title=label;
+        button.setAttribute("aria-pressed",String(input.checked));
+        const icon=append(button,"span",representationIcons[input.value]);icon.className="representation-icon";icon.setAttribute("aria-hidden","true");
+        append(button,"span",label);
+        button.addEventListener("click",()=>{
+          input.checked=!input.checked;input.dispatchEvent(new Event("change",{bubbles:true}));
+          host.querySelector("[data-representation=\""+input.value+"\"]")?.focus();
+        });
+      }
+    }
+    const help=append(host,"p","Puedes activar varias representaciones. Resaltado: seleccionado; apagado: disponible.");help.className="representation-help";
+    if(focused)host.querySelector("[data-representation=\""+focused+"\"]")?.focus();
+  }
+  function syncIndependenceTile(){
+    const tile=$("independence-tile"),check=$("independent");if(!tile)return;
+    tile.replaceChildren();
+    const icon=append(tile,"span","χ²");icon.className="representation-icon";icon.setAttribute("aria-hidden","true");
+    append(tile,"span","Independencia");
+    tile.disabled=check.disabled;tile.setAttribute("aria-pressed",String(check.checked));
+    tile.title=check.disabled?"Este corte combina estratos: selecciona una versión y un origen para evaluar chi-cuadrado."
+      :"Asumir independencia de las observaciones: "+(check.checked?"activada":"desactivada");
+    tile.setAttribute("aria-label",tile.title);
+  }
   let applicability={key:'',choices:new Map()};
   const endpoint=(slug,action)=>'/admin/espacio/'+encodeURIComponent(slug)+'/resultados/consulta/'+action;
   async function request(slug,action,{params={},body}={}){
@@ -140,15 +176,25 @@ function mountResultsConsultation(root) {
     const base=question(selection[0]);
     checkApplicability(base);
     const groups=new Map();
-    for(const item of frame.questions.filter(item=>item.configurable&&(type!=='scatter'||item.numeric))){
+    const group=name=>{
+      if(!groups.has(name)){
+        const details=append(list,"details");details.open=!closedGroups.has(name);append(details,"summary",name);
+        details.addEventListener("toggle",()=>{if(details.open)closedGroups.delete(name);else closedGroups.add(name);});
+        groups.set(name,details);
+      }
+      return groups.get(name);
+    };
+    for(const item of frame.questions.filter(item=>type!=='scatter'||item.numeric)){
       const selected=selection.includes(item.id),cut=cuts[item.id];
       if(!selected&&search&&!item.label.toLocaleLowerCase('es-BO').includes(search))continue;
-      if(!groups.has(item.group)){
-        const section=append(list,'section');
-        append(section,'h3',item.group);
-        groups.set(item.group,section);
+      if(!item.configurable){
+        const excluded=append(group(item.group),"div"),label=append(excluded,"label"),box=append(label,"input");
+        excluded.className="cross-candidate unavailable";box.type="checkbox";box.disabled=true;
+        append(label,"span",item.label);append(excluded,"small","Campo excluido de los cruces.");
+        continue;
       }
-      const card=append(groups.get(item.group),'div'),label=append(card,'label'),check=append(label,'input');
+      group(item.group);
+      const card=append(group(item.group),'div'),label=append(card,'label'),check=append(label,'input');
       const overLimit=type==='cross'&&base&&!cuts[base.id]&&!cut&&base.options*item.options>2500;
       const extraMean=isMean(item.id)&&(selection.some(isMean)||selection.includes(mean));
       card.className='cross-candidate'+(selected?' chosen':'');
@@ -192,9 +238,14 @@ function mountResultsConsultation(root) {
         .find(button=>button.dataset.quickCutValue===focusedValue)?.focus({preventScroll:true});
     }
     $('preview-button').disabled=busy||!canPreview();
+    renderRepresentationTiles();syncIndependenceTile();
   }
   function comparison(holder,{result,html}){
     holder.innerHTML=html;
+    // As in the report editor: the comparison result goes right after the totals, before the long tables.
+    const summary=holder.querySelector(".chi-comparison"),intro=[...holder.querySelectorAll("section > p")].find(p=>p.textContent.startsWith("Conteo;"));
+    if(summary&&intro)intro.before(summary);
+    root.dataset.crossExploratory=String(!!result?.table?.exploratory);
     holder.prepend(MultivariableTabulation.comparisonView(result,view));
     dispose=window.ReportCharts(holder,{analysis:{result:{variables:[]}},crosses:[{result}]});
   }
@@ -427,6 +478,10 @@ function mountResultsConsultation(root) {
     return {...last,query:{...last.query,presentation:{...last.query.presentation,nonzero:view.nonzero,group:view.group}}};
   }
   $('preview-button').addEventListener('click',preview);
+  $('independence-tile').addEventListener('click',()=>{
+    const check=$('independent');if(check.disabled)return;
+    check.checked=!check.checked;check.dispatchEvent(new Event('change',{bubbles:true}));
+  });
   $('save').addEventListener('click',()=>{
     $('save-status').textContent='';$('name').value=saved.find(entry=>entry.id===editingRecipe)?.name||last.query.title;
     $('replace-label').hidden=!editingRecipe;$('replace').checked=false;$('save-dialog').showModal();

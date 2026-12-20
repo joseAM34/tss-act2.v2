@@ -288,3 +288,5 @@
   pointer-events: auto;
   cursor: ew-resize;
 }
+.cross-independence-control button[data-cross-independence]:disabled{opacity:.5;cursor:not-allowed}
+[data-consultation] #consultation-questions details>summary{font-size:.82rem;font-weight:650;cursor:pointer;margin-top:.4rem}

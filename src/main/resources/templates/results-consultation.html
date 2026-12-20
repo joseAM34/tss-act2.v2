@@ -48,23 +48,24 @@
           <textarea id="consultation-comment" maxlength="1000" rows="3"></textarea>
         </details>
         <div id="consultation-cross-options" hidden>
-          <fieldset class="custom-checks">
-            <legend>Representaciones</legend>
-            <label><input type="checkbox" name="representation" value="table" checked> Tabla</label>
-            <label><input type="checkbox" name="representation" value="heat" checked> Mapa de calor</label>
-            <label><input type="checkbox" name="representation" value="grouped"> Barras agrupadas</label>
-            <label><input type="checkbox" name="representation" value="stacked"> Barras apiladas</label>
-          </fieldset>
-          <details>
-            <summary>Supuestos de chi-cuadrado</summary>
-            <label><input type="checkbox" id="consultation-independent"> Asumir independencia para este ejercicio</label>
-            <label><input type="checkbox" id="consultation-exploratory" disabled> Permitir prueba exploratoria con esperadas menores de 5</label>
-            <p>El supuesto se registra en la consulta. La aplicabilidad sigue dependiendo de las condiciones del cruce.</p>
-            <p id="consultation-mixed-strata" hidden>Este corte combina estratos. Para evaluar chi-cuadrado selecciona una versión y un origen.</p>
-          </details>
+          <h3>Representaciones</h3>
+          <div id="consultation-representation-tiles" class="report-representations"></div>
+          <div class="cross-independence-control">
+            <button type="button" class="button button-outline" id="consultation-independence-tile" data-cross-independence aria-pressed="false">Independencia</button>
+            <p class="field-hint">Supuesto de independencia de las observaciones para este ejercicio. Se registra en la consulta; la aplicabilidad sigue dependiendo de las condiciones del cruce. Las esperadas menores de 5 se indican en naranja como comparación exploratoria.</p>
+            <label class="draft-checkbox"><input type="checkbox" id="consultation-exploratory" disabled> Permitir prueba exploratoria con esperadas menores de 5</label>
+            <p id="consultation-mixed-strata" class="field-hint" hidden>Este corte combina estratos. Para evaluar chi-cuadrado selecciona una versión y un origen.</p>
+          </div>
+          <div hidden data-consultation-state>
+            <input type="checkbox" name="representation" value="table" checked aria-label="Tabla">
+            <input type="checkbox" name="representation" value="heat" checked aria-label="Mapa de calor">
+            <input type="checkbox" name="representation" value="grouped" aria-label="Barras agrupadas">
+            <input type="checkbox" name="representation" value="stacked" aria-label="Barras apiladas">
+            <input type="checkbox" id="consultation-independent" aria-label="Asumir independencia para este ejercicio">
+          </div>
         </div>
         <div class="draft-actions">
-          <button type="button" class="button button-primary" id="consultation-preview-button">Calcular vista previa</button>
+          <button type="button" class="button button-outline" id="consultation-preview-button">Recalcular vista previa</button>
           <button type="button" class="button button-outline" id="consultation-save" disabled>Guardar configuración</button>
           <button type="button" class="button button-outline" id="consultation-report" disabled>Añadir al análisis</button>
         </div>
