@@ -11,10 +11,18 @@ public final class ChiSquareDetails {
     public static final String CONTRIBUTION="Aporteᵢⱼ = (Oᵢⱼ − Eᵢⱼ)² / Eᵢⱼ; χ² = suma de aportes sobre las filas y columnas activas.";
     public static final String RESIDUAL="Residuo de Pearsonᵢⱼ = (Oᵢⱼ − Eᵢⱼ) / √Eᵢⱼ. Su cuadrado coincide con el aporte de la celda.";
     public static final String NOTE="Estos residuos son de Pearson, no residuos ajustados ni pruebas por celda. Un signo positivo indica más observaciones que las esperadas y uno negativo indica menos. No prueban causalidad ni sustituyen las condiciones de aplicabilidad. Si E es cero o no hay base, el cociente no se calcula.";
+    /** Same wording as the report editor (report-offline.js) for why the test did not run. */
+    private static final Map<String,String> REASONS=Map.of(
+            "SIN_PARES_VALIDOS","No hay pares de respuestas con valor.",
+            "MENOS_DE_DOS_CATEGORIAS_ACTIVAS","Se necesitan al menos dos filas y dos columnas con respuestas. Las categorías vacías no aportan variación.",
+            "FALTA_UNIDAD_Y_EVIDENCIA_DE_INDEPENDENCIA","Falta documentar o asumir explícitamente la independencia para el ejercicio (botón χ² Independencia).",
+            "CEROS_ESTRUCTURALES_DECLARADOS","Se declararon ceros estructurales.",
+            "ALGUNA_ESPERADA_MENOR_5","Hay frecuencias esperadas menores de cinco y el modo exploratorio está desactivado.");
     public static Map<String,Object> comparison(Map<String,Object> table){
         var result=new LinkedHashMap<String,Object>();
         result.put("executed",table.get("p")!=null);
         if(table.get("p")==null){
+            result.put("reason",REASONS.getOrDefault(String.valueOf(table.get("reason")),"Revisa el diagnóstico técnico."));
             result.put("message","INDEPENDENCIA_NO_DOCUMENTADA".equals(table.get("status"))?"No se puede concluir si hay asociación: falta declarar la unidad de observación y justificar la independencia de las respuestas.":"No se puede concluir si hay asociación: la prueba no cumple las condiciones de aplicabilidad. Revisa el detalle técnico.");
             return result;
         }

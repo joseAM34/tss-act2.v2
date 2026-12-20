@@ -29,7 +29,7 @@
       <tr><th scope="row">V de Cramér</th><td th:text="${result.table.cramers_v == null ? 'No disponible' : #numbers.formatDecimal(result.table.cramers_v,1,'NONE',2,'POINT')}"></td></tr>
     </tbody></table></div>
     <p class="chi-comparison-values" th:if="${comparison.executed}" th:text="${comparison.comparison}"></p>
-    <p th:if="${!comparison.executed}">Comparación no disponible: la prueba no se ha ejecutado.</p><div class="chi-conclusion"><strong>Conclusión</strong><p th:text="${comparison.message}"></p></div>
+    <p th:if="${!comparison.executed}" th:text="${'Comparación no disponible: la prueba no se ha ejecutado. ' + comparison.reason}">Comparación no disponible: la prueba no se ha ejecutado.</p><div class="chi-conclusion"><strong>Conclusión</strong><p th:text="${comparison.message}"></p></div>
   </section>
 
 </section>
