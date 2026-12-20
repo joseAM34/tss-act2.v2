@@ -53,8 +53,8 @@ public final class ImportSuggestions {
         var headers=table.getFirst(); var candidates=new ArrayList<List<Integer>>();
         for(var q:definition.questions()) candidates.add(matches(headers,List.of(q.id(),q.label()),true));
         candidates.add(matches(headers,List.of("consentimiento","consent","consentimiento académico","aceptación de uso académico")));
-        candidates.add(matches(headers,List.of("fecha_externa","fecha externa","marca temporal","timestamp")));
-        candidates.add(matches(headers,List.of("id_externo","identificador externo")));
+        candidates.add(matches(headers,List.of("fecha_externa","fecha externa","marca temporal","timestamp","hora de finalizacion","completion time")));
+        candidates.add(matches(headers,List.of("id_externo","identificador externo","id")));
         var uses=new HashMap<Integer,Integer>();
         candidates.stream().filter(c->c.size()==1).forEach(c->uses.merge(c.getFirst(),1,Integer::sum));
         var selected=candidates.stream().map(c->c.size()==1 && uses.getOrDefault(c.getFirst(),0)==1?c.getFirst():-1).toList();
@@ -77,12 +77,13 @@ public final class ImportSuggestions {
             boolean valid=table.subList(1,table.size()).stream().allMatch(r->{try {if(!r.get(d).isBlank())externalDate(r.get(d),excel);return true;}catch(IllegalArgumentException ex){return false;}});
             if(!valid){date=-1;notices.add("La fecha externa tiene un formato ambiguo. Se conserva sin interpretar; puedes asignarla si contiene fechas ISO 8601 con zona o fechas de Excel.");}
         }
+        boolean historicalAx=false;
         for (int i = 0; i < n; i++) {
             int col = selected.get(i);
             if (col < 0 || !supportsHistoricalAx(definition.questions().get(i))) continue;
             long count = table.stream().skip(1).filter(row -> AX_SOURCE.equals(row.get(col).strip())).count();
-            if (count > 0) notices.add("Estado laboral presenta «trabajando un una organización» en " + count
-                    + " filas. Si corresponde a «trabajando en una organización», elige la opción histórica de titulados en Opciones en las celdas.");
+            if (count > 0) { historicalAx = true; notices.add("Estado laboral presenta «trabajando un una organización» en " + count
+                    + " filas. Se propone la lectura histórica de titulados, que la lee como «trabajando en una organización»; requiere recepción histórica."); }
         }
         boolean mixedMultiple=false;
         for(int i=0;i<definition.questions().size();i++) {
@@ -96,7 +97,7 @@ public final class ImportSuggestions {
             }
         }
         if(mixedMultiple) notices.add("Se propone la lectura mixta de selecciones múltiples: listas JSON, terminador de Forms y separadores inequívocos. Las comas dentro de paréntesis se conservan. Revisa la vista previa.");
-        return new Proposal(new CsvImportService.Mapping(columns,consent,consentValue,date,external,"AUTO",mixedMultiple?"MIXTO_V1":"AUTO",false,"",""),matched,n-matched,List.copyOf(notices));
+        return new Proposal(new CsvImportService.Mapping(columns,consent,consentValue,date,external,historicalAx?HISTORICAL_AX:"AUTO",mixedMultiple?"MIXTO_V1":"AUTO",false,"",""),matched,n-matched,List.copyOf(notices));
     }
     private static List<Integer> matches(List<String> headers,List<String> aliases) {
         return matches(headers,aliases,false);

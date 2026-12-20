@@ -85,8 +85,14 @@ public class CsvImportController {
         try { precheck=catalog.precheck(id,shown); } catch(RuntimeException unreadable) { precheck=new ImportCatalogService.Precheck(List.of(),List.of()); }
         model.addAttribute("precheck",precheck);
         var headers=batch.table().getFirst(); var used=ImportAdaptationService.usedColumns(shown); var automatic=new ArrayList<String>();
-        for(int c=0;c<headers.size();c++) if(!used.contains(c) && CsvImportService.platformEmailHeader(headers.get(c))) automatic.add(headers.get(c).strip()+": correo registrado por la plataforma");
+        if(shown.externalIdColumn()>=0 && shown.externalIdColumn()<headers.size()) automatic.add(headers.get(shown.externalIdColumn()).strip()+": identificador externo de cada envío");
         if(shown.dateColumn()>=0 && shown.dateColumn()<headers.size()) automatic.add(headers.get(shown.dateColumn()).strip()+": fecha externa de cada envío");
+        for(int c=0;c<headers.size();c++) {
+            if(used.contains(c) || !CsvImportService.platformHeader(headers.get(c))) continue;
+            int col=c; boolean filled=batch.table().stream().skip(1).anyMatch(r->col<r.size() && r.get(col)!=null && !r.get(col).isBlank());
+            if(filled) automatic.add(headers.get(c).strip()+(CsvImportService.platformEmailHeader(headers.get(c))||Set.of("nombre","name").contains(ImportSuggestions.normalize(headers.get(c)))?": dato sensible de la plataforma, solo administración":": dato de la plataforma"));
+        }
+        model.addAttribute("ignoredColumns",ImportAdaptationService.ignoredColumns(batch.table(),used));
         model.addAttribute("automaticFields",automatic);
         model.addAttribute("consentReference",reference(shown.consentEvidence(),CONSENT_ACK));
         boolean historical=CsvImportService.historical(shown);

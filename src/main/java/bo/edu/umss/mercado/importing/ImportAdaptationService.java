@@ -36,11 +36,34 @@ public class ImportAdaptationService {
         if (table.isEmpty()) return result;
         var headers = table.getFirst();
         for (int c = 0; c < headers.size(); c++) {
-            if (used.contains(c) || headers.get(c) == null || headers.get(c).isBlank() || CsvImportService.platformEmailHeader(headers.get(c))) continue;
+            if (used.contains(c) || headers.get(c) == null || headers.get(c).isBlank() || CsvImportService.platformHeader(headers.get(c))) continue;
             var values = values(table, c);
+            if (ignorable(headers.get(c), values)) continue;
             result.add(new ExtraColumn(c, headers.get(c).strip(), infer(values), values.stream().distinct().limit(3).toList(), values.size()));
         }
         return result;
+    }
+
+    /**
+     * Unused columns with no data: entirely empty, or quiz scores of Microsoft Forms holding only 0. They are not
+     * offered as questions and stay in the original file; any other value makes the column an extra column again.
+     */
+    public static List<String> ignoredColumns(List<List<String>> table, Set<Integer> used) {
+        var result = new ArrayList<String>();
+        if (table.isEmpty()) return result;
+        var headers = table.getFirst();
+        for (int c = 0; c < headers.size(); c++) {
+            if (used.contains(c) || headers.get(c) == null || headers.get(c).isBlank() || CsvImportService.platformHeader(headers.get(c))) continue;
+            if (ignorable(headers.get(c), values(table, c))) result.add(headers.get(c).strip());
+        }
+        return result;
+    }
+
+    private static boolean ignorable(String header, List<String> values) {
+        if (values.isEmpty()) return true;
+        String h = ImportSuggestions.normalize(header);
+        boolean score = h.startsWith("puntos") || h.startsWith("total de puntos") || h.startsWith("points") || h.startsWith("total points");
+        return score && values.stream().allMatch("0"::equals);
     }
 
     private static List<String> values(List<List<String>> table, int column) {

@@ -58,9 +58,15 @@
             <p class="field-hint" th:text="${'Convertir a texto. Valores como: ' + #strings.listJoin(t.examples,' · ')}"></p>
           </div>
         </fieldset>
-        <p class="field-hint" th:unless="${#lists.isEmpty(automaticFields)}" th:text="${'Se registra automáticamente, sin crear preguntas: ' + #strings.listJoin(automaticFields,' · ') + '.'}"></p>
       </div>
     </form>
+  </section>
+  <section class="workspace-notice" data-import-source-notes th:if="${#lists.isEmpty(imported) and (!#lists.isEmpty(automaticFields) or !#lists.isEmpty(ignoredColumns))}">
+    <p th:unless="${#lists.isEmpty(automaticFields)}"><strong>Datos de la plataforma de origen.</strong> <span th:text="${'Se guardan automáticamente, sin crear preguntas: ' + #strings.listJoin(automaticFields,' · ') + '.'}"></span></p>
+    <div th:unless="${#lists.isEmpty(ignoredColumns)}">
+      <p><strong th:text="${ignoredColumns.size() + ' columnas vacías se ignoran.'}"></strong> El archivo las trae, pero no tienen datos (o solo 0 en los puntos del cuestionario de Forms). No crean preguntas y quedan guardadas en el archivo original; si alguna tuviera datos, aparecería para revisarla.</p>
+      <details><summary>Ver columnas ignoradas</summary><ul><li th:each="h : ${ignoredColumns}" th:text="${h}"></li></ul></details>
+    </div>
   </section>
   <script defer th:src="@{/js/import-adapt.js}"></script>
   <section class="review-card" th:if="${!#lists.isEmpty(imported)}"><h2>Importación completada</h2><p th:text="${imported.size() + ' envíos incorporados. El original y la revisión se conservan.'}"></p><div th:if="${workspace != null}" class="download-links"><a class="button button-primary" th:href="${workspace.link('respuestas')}">Ver respuestas →</a><a class="text-link" th:href="${workspace.link('resultados')}">Ir a resultados →</a></div><details><summary>Ver referencias de los envíos</summary><ul><li th:each="id : ${imported}"><a class="text-link" th:href="@{/admin/respuestas/{id}(id=${id})}" th:text="${id}"></a></li></ul></details></section>

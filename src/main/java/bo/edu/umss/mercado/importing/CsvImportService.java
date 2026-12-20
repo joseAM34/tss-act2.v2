@@ -243,6 +243,9 @@ public class CsvImportService {
     public record PlatformField(String header,String value) {}
     public static boolean platformEmailHeader(String header){return header!=null && PLATFORM_EMAIL_HEADERS.contains(ImportSuggestions.normalize(header));}
     private static final Set<String> PLATFORM_EMAIL_HEADERS=Set.of("direccion de correo electronico","correo electronico","email address","email","correo");
+    /** Columns that Google or Microsoft Forms add by themselves: kept as platform data, never as questions. */
+    private static final Set<String> PLATFORM_OTHER_HEADERS=Set.of("nombre","name","id","hora de inicio","start time","hora de finalizacion","completion time","marca temporal","timestamp");
+    public static boolean platformHeader(String header){return platformEmailHeader(header) || header!=null && PLATFORM_OTHER_HEADERS.contains(ImportSuggestions.normalize(header));}
     /**
      * Reads, from the verified original row of an imported response, the platform e-mail column that no question
      * uses. It is shown to administrators only; it is not an answer, a question or part of an analysis set.
@@ -258,7 +261,7 @@ public class CsvImportService {
         var headers=batch((String)row.get("batch_id")).table().getFirst();
         var result=new ArrayList<PlatformField>();
         for(int i=0;i<headers.size() && i<cells.size();i++)
-            if(!used.contains(i) && PLATFORM_EMAIL_HEADERS.contains(ImportSuggestions.normalize(headers.get(i))))
+            if(!used.contains(i) && platformHeader(headers.get(i)) && !String.valueOf(cells.get(i)).isBlank())
                 result.add(new PlatformField(headers.get(i).strip(),String.valueOf(cells.get(i)).strip()));
         return List.copyOf(result);
     }
