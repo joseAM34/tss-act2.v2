@@ -522,3 +522,7 @@ Por indicación del usuario (sin aprobación institucional): en la plantilla ofi
 - Las versiones ya publicadas no cambian. Para usar la condición corregida se crea una versión nueva y se edita su condición, o se establece la plantilla de nuevo.
 - La plantilla histórica (sin preparación para recolección) sigue sin condiciones.
 - D09 sigue pendiente para el catálogo de fase 2 (autoempleo y emprendimiento paralelo).
+
+## 2026-12-20 — La pestaña Cruces usa los mismos supuestos por defecto que el reporte
+
+Por indicación del usuario: en Resultados → Cruces, el supuesto de independencia y el modo exploratorio (esperadas menores de 5) empiezan activados, igual que en el editor de reportes. El resultado sigue indicando «Independencia asumida para el ejercicio; no comprobada en campo», y el exploratorio sigue marcado en naranja. Si el corte combina versiones u orígenes, ambos quedan desactivados y bloqueados. Una consulta guardada conserva los supuestos con que se guardó. No es una aprobación metodológica ni institucional.

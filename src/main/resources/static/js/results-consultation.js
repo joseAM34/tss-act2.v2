@@ -18,6 +18,8 @@ function mountResultsConsultation(root) {
   const representations=[...root.querySelectorAll('input[name="representation"]')];
   const chosenRepresentations=()=>representations.filter(input=>input.checked).map(input=>input.value);
   const closedGroups=new Set();
+  // As in the report editor, independence and the exploratory mode start enabled until the administrator changes them.
+  let assumptionsTouched=false;
   const representationIcons={table:"▦",heat:"▩",grouped:"▥",stacked:"▤"};
   const representationGroups={table:"Datos",heat:"Comparaciones",grouped:"Comparaciones",stacked:"Comparaciones"};
   // Same tiles as the report editor; the hidden checkboxes remain the state that builds the query.
@@ -167,6 +169,10 @@ function mountResultsConsultation(root) {
     $('cross-options').hidden=type!=='cross';
     $('mixed-strata').hidden=frame.allowsIndependence;
     $('independent').disabled=!frame.allowsIndependence;
+    if(frame.allowsIndependence&&!assumptionsTouched){
+      $('independent').checked=true;
+      $('exploratory').disabled=false;$('exploratory').checked=true;
+    }
     if(!frame.allowsIndependence){
       $('independent').checked=false;
       $('exploratory').checked=false;$('exploratory').disabled=true;
@@ -445,6 +451,7 @@ function mountResultsConsultation(root) {
       cuts=Object.assign(Object.create(null),query.cuts);mean=query.mean;
       const style=query.presentation||{};
       $('comment').value=style.comment||'';
+      assumptionsTouched=true;
       $('independent').checked=!!style.assumeIndependent;
       $('exploratory').checked=!!style.exploratorySmallCounts;
       $('exploratory').disabled=!$('independent').checked;
@@ -465,7 +472,9 @@ function mountResultsConsultation(root) {
   }
   $('comment').addEventListener('input',schedulePreview);
   $('search').addEventListener('input',renderQuestions);
+  $('exploratory').addEventListener('change',()=>{assumptionsTouched=true;});
   $('independent').addEventListener('change',()=>{
+    assumptionsTouched=true;
     $('exploratory').disabled=!$('independent').checked;
     if($('exploratory').disabled)$('exploratory').checked=false;
   });
