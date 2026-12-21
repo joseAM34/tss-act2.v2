@@ -77,7 +77,7 @@ Estas reglas son propuestas editables para la recolección. No acreditan aprobac
 | Realizó formación complementaria | Nivel, institución, financiamiento y programa cursado |
 | Tiene interés en posgrado | Área e institución de interés. La opinión general sobre la FCyT sigue disponible para todos |
 | Trabaja en una organización | Datos del empleo actual, organización, rubro, área, cargo, remuneración y primer empleo actual |
-| Se dedica a un emprendimiento | Origen, entregable, financiamiento, satisfacción e importancia de la formación para el negocio |
+| Se dedica a un emprendimiento | Origen, entregable, financiamiento, satisfacción, importancia de la formación para el negocio y primer empleo actual |
 | Actualmente no trabaja | Motivo y experiencia laboral anterior |
 
 Para actualizar una encuesta existente, crea la siguiente versión y usa el botón de la plantilla que marca las primeras cinco preguntas y aplica condiciones. Revisa el borrador antes de publicar. El botón conserva las condiciones personalizadas y omite las nuevas dependencias si el control ya no aparece antes o falta el código requerido.

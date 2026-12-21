@@ -75,6 +75,7 @@ class SurveyWorkspaceIntegrationTest {
     @Test void responsesAreScopedBySurveyAndVersionAndLinksKeepSelection() throws Exception {
         mvc.perform(get("/admin/espacio/"+slug+"/respuestas").param("version","v1"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString(firstResponse)))
+                .andExpect(content().string(containsString("<h1>Envíos</h1>")))
                 .andExpect(content().string(not(containsString(secondResponse))))
                 .andExpect(content().string(containsString("/resultados?version=v1")));
         assertThat(spaces.counts(spaces.open(slug,"v1")).total()).isEqualTo(1);
