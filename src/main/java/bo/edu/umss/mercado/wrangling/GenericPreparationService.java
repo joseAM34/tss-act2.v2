@@ -3,6 +3,7 @@ package bo.edu.umss.mercado.wrangling;
 import bo.edu.umss.mercado.data.CanonicalJson;
 import bo.edu.umss.mercado.data.CaptureStore;
 import bo.edu.umss.mercado.data.CaptureTimeline;
+import bo.edu.umss.mercado.response.DuplicateReviewService;
 import bo.edu.umss.mercado.survey.Question;
 import bo.edu.umss.mercado.survey.SurveyPublicationService;
 import java.time.*;
@@ -25,8 +26,9 @@ public class GenericPreparationService {
     private final JdbcTemplate jdbc;
     private final SurveyPublicationService publications;
     private final CaptureStore captures;
-    public GenericPreparationService(JdbcTemplate jdbc, SurveyPublicationService publications, CaptureStore captures) {
-        this.jdbc = jdbc; this.publications = publications; this.captures = captures;
+    private final DuplicateReviewService duplicates;
+    public GenericPreparationService(JdbcTemplate jdbc, SurveyPublicationService publications, CaptureStore captures, DuplicateReviewService duplicates) {
+        this.jdbc = jdbc; this.publications = publications; this.captures = captures; this.duplicates = duplicates;
     }
     public record Field(String questionId, String treatment, String unit) {}
     public record Config(String versionId, String publicationHash, List<Field> fields) {}
@@ -145,6 +147,8 @@ public class GenericPreparationService {
         var quality = new LinkedHashMap<String, int[]>();
         selected.keySet().forEach(q -> quality.put(q, new int[4])); // total, con valor, sin respuesta, no aplica
         List<String> ids = jdbc.queryForList("SELECT id FROM survey_response WHERE publication_version_id = ? AND submitted_at <= ? ORDER BY id", String.class, versionId, now);
+        // CP-C4-38: un duplicado confirmado hasta el corte deja de contar; el envío se conserva como miembro excluido.
+        var confirmedDuplicates = duplicates.confirmedAt(version.surveyId(), now);
         for (String responseId : ids) {
             var input = captures.input(responseId);
             if (!input.hasSnapshot() || !input.definition().equals(version.content().definition()) || !input.studyId().equals(version.content().studyId())) throw corrupt();
@@ -157,11 +161,15 @@ public class GenericPreparationService {
                 var o = origins.getFirst(); actualOrigin = (String) o.get("origin");
                 revision = map("id", o.get("id"), "hash", CanonicalJson.hash(map("origin", actualOrigin, "reason", o.get("reason"), "actor", o.get("actor"))));
             }
-            boolean included = actualOrigin.equals(origin);
+            var duplicate = confirmedDuplicates.get(responseId);
+            boolean included = actualOrigin.equals(origin) && duplicate == null;
             if (included && mode.equals("OFICIAL") && !captures.approved(input)) throw invalid("El estudio y esta versión deben estar aprobados para modo oficial.");
-            members.add(map("response_id", responseId, "submitted_at", input.submittedAt(), "capture_hash", input.captureHash(), "capture_provenance", input.provenance(),
+            var member = map("response_id", responseId, "submitted_at", input.submittedAt(), "capture_hash", input.captureHash(), "capture_provenance", input.provenance(),
                     "import_reference", bo.edu.umss.mercado.importing.CsvImportEvidence.verify(jdbc,responseId,versionId,input.captureHash()),
-                    "origin", actualOrigin, "origin_revision", revision, "included", included, "exclusion_reason", included ? "" : "ORIGEN_DISTINTO"));
+                    "origin", actualOrigin, "origin_revision", revision, "included", included,
+                    "exclusion_reason", !actualOrigin.equals(origin) ? "ORIGEN_DISTINTO" : duplicate != null ? "DUPLICADO_CONFIRMADO" : "");
+            if (duplicate != null) member.put("duplicate_decision", duplicate); // solo aparece cuando excluye: los demás conjuntos no cambian
+            members.add(member);
             if (!included) continue;
             var values = new LinkedHashMap<String, Object>(); var states = new LinkedHashMap<String, String>();
             for (var q : questions) {

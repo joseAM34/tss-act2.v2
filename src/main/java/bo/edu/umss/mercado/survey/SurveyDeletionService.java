@@ -138,6 +138,7 @@ public class SurveyDeletionService {
         add(tables, "response_capture", "response_id IN (" + RESPONSES + ")", "response_id", id);
         // Ambos envíos de cada par pertenecen a la misma encuesta.
         add(tables, "response_duplicate_review", "response_id IN (" + RESPONSES + ")", "id", id);
+        add(tables, "response_duplicate_decision", "review_id IN (SELECT id FROM response_duplicate_review WHERE response_id IN (" + RESPONSES + "))", "revision_order, id", id);
         for (String table : List.of("wrangling_correction", "wrangling_origin_classification", "wrangling_text_coding"))
             add(tables, table, "response_id IN (" + RESPONSES + ")", "revision_order, id", id);
         add(tables, "csv_import_batch", "version_id IN (" + VERSIONS + ")", "id", id);
@@ -196,6 +197,7 @@ public class SurveyDeletionService {
             remove(table, "batch_id IN (" + BATCHES + ")", id);
         remove("csv_import_batch", "version_id IN (" + VERSIONS + ")", id);
         remove("xlsx_import_workbook", "version_id IN (" + VERSIONS + ")", id);
+        remove("response_duplicate_decision", "review_id IN (SELECT id FROM response_duplicate_review WHERE response_id IN (" + RESPONSES + "))", id);
         remove("response_duplicate_review", "response_id IN (" + RESPONSES + ")", id);
         for (String table : List.of("survey_answer", "survey_question_state", "response_capture", "wrangling_correction", "wrangling_origin_classification", "wrangling_text_coding"))
             remove(table, "response_id IN (" + RESPONSES + ")", id);

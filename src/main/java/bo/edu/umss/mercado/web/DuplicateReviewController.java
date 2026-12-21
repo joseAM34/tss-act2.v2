@@ -19,15 +19,20 @@ public class DuplicateReviewController {
     @GetMapping("/admin/duplicados")
     String list(Model model) {
         model.addAttribute("pending", duplicates.pending());
+        model.addAttribute("reviewed", duplicates.reviewed());
         return "duplicates";
     }
 
+    /** decision: DUPLICADO_NUEVO, DUPLICADO_ANTERIOR (DUPLICADO equivale a NUEVO) o DISTINTOS. */
     @PostMapping("/admin/duplicados/{id}")
     String decide(@PathVariable String id, @RequestParam String decision, Principal principal, RedirectAttributes redirect) {
-        duplicates.decide(id, decision, principal.getName());
-        redirect.addFlashAttribute("message", "DUPLICADO".equals(decision)
-                ? "Coincidencia registrada como duplicado. Las respuestas se conservan."
-                : "Coincidencia registrada como envíos distintos.");
+        boolean duplicate = decision.equals("DUPLICADO") || decision.startsWith("DUPLICADO_");
+        String excluded = decision.startsWith("DUPLICADO_") ? decision.substring("DUPLICADO_".length()) : null;
+        duplicates.decide(id, duplicate ? "DUPLICADO" : decision, excluded, principal.getName());
+        redirect.addFlashAttribute("message", duplicate
+                ? "Duplicado confirmado: el envío " + ("ANTERIOR".equals(excluded) ? "anterior" : "nuevo")
+                  + " deja de contar en los resultados y reportes que se calculen desde ahora. No se borró ninguna respuesta."
+                : "Registrado como envíos distintos: ambos cuentan en los resultados.");
         return "redirect:/admin/duplicados";
     }
 }

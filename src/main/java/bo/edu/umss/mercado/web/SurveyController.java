@@ -88,7 +88,7 @@ public class SurveyController {
         String reference;
         try {
             try {
-                reference = repository.save(definition, expected, validation);
+                reference = repository.savePublicLegacy(definition, expected, validation);
             } catch (DuplicateKeyException ex) {
                 var existing = repository.responseIdForToken(expected);
                 if (existing.isEmpty()) throw ex;

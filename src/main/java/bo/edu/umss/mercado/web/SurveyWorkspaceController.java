@@ -24,8 +24,9 @@ public class SurveyWorkspaceController {
     private final bo.edu.umss.mercado.statistics.LiveResultsService live;
     private final bo.edu.umss.mercado.statistics.WorkspaceResultsService results;
     private final GenericCrossService crosses;
-    public SurveyWorkspaceController(SurveyWorkspaceService workspaces, SurveyResponseRepository responses, DraftSurveyService drafts, SurveyPublicationService publications,bo.edu.umss.mercado.statistics.LiveResultsService live,bo.edu.umss.mercado.statistics.WorkspaceResultsService results,GenericCrossService crosses) {
-        this.workspaces=workspaces;this.responses=responses;this.drafts=drafts;this.publications=publications;
+    private final bo.edu.umss.mercado.response.DuplicateReviewService duplicates;
+    public SurveyWorkspaceController(SurveyWorkspaceService workspaces, SurveyResponseRepository responses, DraftSurveyService drafts, SurveyPublicationService publications,bo.edu.umss.mercado.statistics.LiveResultsService live,bo.edu.umss.mercado.statistics.WorkspaceResultsService results,GenericCrossService crosses,bo.edu.umss.mercado.response.DuplicateReviewService duplicates) {
+        this.workspaces=workspaces;this.responses=responses;this.drafts=drafts;this.publications=publications;this.duplicates=duplicates;
         this.live=live;
         this.results=results;
         this.crosses=crosses;
@@ -50,6 +51,7 @@ public class SurveyWorkspaceController {
         response.setHeader("Cache-Control","no-store");model.addAttribute("workspace",w);model.addAttribute("workspaceSection",section);
         model.addAttribute("counts",workspaces.counts(w));
         if(!w.legacy() && !w.selected().draft()) model.addAttribute("publication",publications.get(w.selected().id()));
+        if(!w.legacy() && !w.selected().draft()) model.addAttribute("confirmedDuplicates",duplicates.confirmedCount(w.selected().id())); // CP-C4-38
         if(section.equals("resumen")&&!w.legacy()&&!w.selected().draft()){
             var snapshot=results.load(slug,List.of(w.selected().id()),"","",actor.getName());
             model.addAttribute("completeness",completeness(snapshot.result()));

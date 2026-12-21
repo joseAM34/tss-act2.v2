@@ -63,7 +63,7 @@ public class DynamicSurveyController {
         }
         String reference;
         try {
-            try { reference = responses.savePublished(version.id(), supplied, validation); }
+            try { reference = responses.savePublic(version.id(), supplied, validation); }
             catch (DuplicateKeyException ex) {
                 var existing = responses.responseIdForToken(supplied);
                 if (existing.isEmpty()) throw ex;

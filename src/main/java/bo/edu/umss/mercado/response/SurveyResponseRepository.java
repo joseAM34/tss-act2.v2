@@ -38,12 +38,15 @@ public class SurveyResponseRepository {
     private final SurveyCatalog catalog;
     private final CaptureStore captures;
     private final SurveyPublicationService publications;
+    private final DuplicateReviewService duplicates;
 
-    public SurveyResponseRepository(JdbcTemplate jdbc, SurveyCatalog catalog, CaptureStore captures, SurveyPublicationService publications) {
+    public SurveyResponseRepository(JdbcTemplate jdbc, SurveyCatalog catalog, CaptureStore captures, SurveyPublicationService publications,
+                                    DuplicateReviewService duplicates) {
         this.jdbc = jdbc;
         this.catalog = catalog;
         this.captures = captures;
         this.publications = publications;
+        this.duplicates = duplicates;
     }
 
     public boolean submitted(String token) {
@@ -68,6 +71,34 @@ public class SurveyResponseRepository {
         if (existing.isPresent()) return captures.verifyRetry(existing.get(), version.content().definition(), validation);
         if (!"PUBLICADA".equals(version.status())) throw new ResponseStatusException(HttpStatus.GONE, "Esta versión está cerrada y no admite nuevos envíos.");
         return store(version.content().definition(), token, validation, version);
+    }
+
+    /**
+     * Envío desde el formulario público de una versión publicada (CP-C4-38). Un reintento con el mismo código de
+     * formulario devuelve el envío ya guardado; un envío nuevo idéntico a otro de la misma encuesta se rechaza y la
+     * transacción se revierte, así que no queda nada guardado. Las importaciones usan {@link #savePublished}.
+     */
+    @Transactional
+    public String savePublic(String versionId, String token, ValidationResult validation) {
+        if (!validation.valid()) throw new IllegalArgumentException("No se puede guardar un formulario con errores.");
+        var version = publications.lockForCapture(versionId); // también ordena los envíos simultáneos de la encuesta
+        var existing = responseIdForToken(token);
+        if (existing.isPresent()) return captures.verifyRetry(existing.get(), version.content().definition(), validation);
+        if (!"PUBLICADA".equals(version.status())) throw new ResponseStatusException(HttpStatus.GONE, "Esta versión está cerrada y no admite nuevos envíos.");
+        return rejectIdentical(store(version.content().definition(), token, validation, version));
+    }
+
+    /** Envío desde el formulario público del catálogo inicial, con el mismo rechazo de envíos idénticos. */
+    @Transactional
+    public String savePublicLegacy(SurveyDefinition survey, String token, ValidationResult validation) {
+        var existing = responseIdForToken(token);
+        if (existing.isPresent()) return captures.verifyRetry(existing.get(), survey, validation);
+        return rejectIdentical(store(survey, token, validation, null));
+    }
+
+    private String rejectIdentical(String id) {
+        if (duplicates.identicalTo(id).isPresent()) throw new ResponseStatusException(HttpStatus.CONFLICT, DuplicateReviewService.IDENTICAL_REJECTED);
+        return id;
     }
 
     /** Solo para recepción administrativa documentada; la evidencia debe insertarse en la misma transacción. */

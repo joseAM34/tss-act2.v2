@@ -27,6 +27,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc @ActiveProfiles("test") @WithMockUser(username = "preparation-admin", roles = "ADMIN")
 class GenericPreparationIntegrationTest {
     @Autowired GenericPreparationService service;
+    @Autowired bo.edu.umss.mercado.response.DuplicateReviewService duplicates;
+    @Autowired bo.edu.umss.mercado.statistics.WorkspaceResultsService workspaceResults;
     @Autowired bo.edu.umss.mercado.statistics.GenericAnalysisService analyses;
     @Autowired bo.edu.umss.mercado.statistics.GenericCrossService crosses;
     @Autowired bo.edu.umss.mercado.reporting.ReportService reports;
@@ -83,6 +85,40 @@ class GenericPreparationIntegrationTest {
     String run(String config, String origin) { return service.prepare(version, config, origin, "BORRADOR", null, null, "test-admin"); }
     @SuppressWarnings("unchecked") Map<String, Object> logical(String run) { return (Map<String, Object>) service.bundle(run).get("logical"); }
     @SuppressWarnings("unchecked") List<Map<String, Object>> rows(Map<String, Object> data, String key) { return (List<Map<String, Object>>) data.get(key); }
+
+    // CP-C4-38: un duplicado confirmado deja de contar en lo que se calcule después; lo ya guardado no cambia y nada se borra.
+    @Test @SuppressWarnings("unchecked") void confirmedDuplicateIsExcludedOnlyFromLaterResultsCpC438() throws Exception {
+        String config = config();
+        String first = response("SI", "12", "A"); String copy = response("SI", "12", "A"); response("NO", "5");
+        String before = run(config, "NO_DECLARADO");
+        assertThat(rows(logical(before), "matrix")).hasSize(3);
+        assertThat(duplicates.detect(copy)).isPositive();
+        String review = jdbc.queryForObject("SELECT id FROM response_duplicate_review WHERE response_id = ? AND matched_response_id = ?", String.class, copy, first);
+        duplicates.decide(review, "DUPLICADO", "NUEVO", "test-admin");
+
+        var after = logical(run(config, "NO_DECLARADO"));
+        assertThat(rows(after, "matrix")).extracting(row -> row.get("response_id")).hasSize(2).contains(first).doesNotContain(copy);
+        assertThat(rows(after, "members")).hasSize(3).filteredOn(member -> copy.equals(member.get("response_id"))).singleElement().satisfies(member -> {
+            assertThat(member).containsEntry("included", false).containsEntry("exclusion_reason", "DUPLICADO_CONFIRMADO");
+            assertThat((Map<String, Object>) member.get("duplicate_decision")).containsEntry("review_id", review).containsKeys("id", "hash");
+        });
+        assertThat(rows(after, "members")).filteredOn(member -> !copy.equals(member.get("response_id"))).noneMatch(member -> member.containsKey("duplicate_decision"));
+        var totals = workspaceResults.load(publications.get(version).slug(), List.of(version), "", "", "test-admin", false).logical();
+        assertThat(rows(totals, "matrix")).extracting(row -> row.get("response_id")).hasSize(2).doesNotContain(copy);
+        assertThat(rows(totals, "excluded_duplicates")).singleElement().satisfies(row -> assertThat(row).containsEntry("response_id", copy));
+        assertThat(rows(logical(before), "matrix")).hasSize(3);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_response WHERE publication_version_id = ?", Long.class, version)).isEqualTo(3);
+        String space = "/admin/espacio/" + publications.get(version).slug();
+        for (String section : List.of("/resultados", ""))
+            mvc.perform(get(space + section)).andExpect(status().isOk())
+                    .andExpect(content().string(org.hamcrest.Matchers.containsString("1 envío confirmado como duplicado no cuenta en los resultados")));
+
+        duplicates.decide(review, "DISTINTOS", null, "test-admin");
+        mvc.perform(get(space + "/resultados")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("confirmado como duplicado"))));
+        assertThat(rows(logical(run(config, "NO_DECLARADO")), "matrix")).hasSize(3);
+        assertThat(workspaceResults.load(publications.get(version).slug(), List.of(version), "", "", "test-admin", false).logical()).doesNotContainKey("excluded_duplicates");
+    }
 
     @Test void defaultsExcludeEveryQuestionAndCannotPrepareBeforeSaving() {
         var initial = service.configuration(version); assertThat(initial.revision()).isZero();

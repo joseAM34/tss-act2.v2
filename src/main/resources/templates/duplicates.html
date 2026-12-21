@@ -3,9 +3,12 @@
 <body><header th:replace="~{fragments/layout :: header('admin')}"></header><div th:replace="~{fragments/layout :: adminBar}"></div>
 <main class="container page-main draft-editor" id="contenido"><a class="back-link" th:href="@{/admin}">← Panel de gestión</a>
 <h1>Envíos duplicados</h1>
-<p class="page-intro">Envíos de una misma encuesta que coinciden en un dato de contacto o en todas sus respuestas.
-  Una coincidencia no demuestra que sea la misma persona o empresa: revisa ambos envíos y registra tu decisión.
-  Ninguna decisión borra respuestas.</p>
+<p class="page-intro">Un envío público con exactamente las mismas respuestas que otro de la misma encuesta se rechaza
+  automáticamente y no se guarda. Aquí aparecen los envíos que coinciden en un dato de contacto o en casi todas sus
+  respuestas: una coincidencia no demuestra que sea la misma persona o empresa, así que revisa ambos envíos y decide.</p>
+<p class="page-intro">Si confirmas un duplicado, el envío que elijas deja de contar en los resultados y reportes que se
+  calculen desde ese momento. Ninguna decisión borra respuestas, los reportes ya generados no cambian y puedes
+  cambiar de decisión más adelante.</p>
 <div class="alert alert-success" th:if="${message != null}" role="status" th:text="${message}"></div>
 <section class="review-card">
   <h2 th:text="${pending.size() + ' coincidencias pendientes'}"></h2>
@@ -20,8 +23,32 @@
       <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.matchedResponseId})}" th:text="${'Envío anterior · ' + #temporals.format(d.matchedSubmittedAt, 'yyyy-MM-dd HH:mm') + ' (hora de Bolivia)'}"></a>
     </p>
     <form method="post" th:action="@{/admin/duplicados/{id}(id=${d.id})}">
-      <button class="button button-outline" type="submit" name="decision" value="DUPLICADO">Es duplicado</button>
+      <button class="button button-outline" type="submit" name="decision" value="DUPLICADO_NUEVO">Duplicado: no contar el envío nuevo</button>
+      <button class="button button-outline" type="submit" name="decision" value="DUPLICADO_ANTERIOR">Duplicado: no contar el envío anterior</button>
       <button class="button button-outline" type="submit" name="decision" value="DISTINTOS">Son envíos distintos</button>
+    </form>
+  </article>
+</section>
+<section class="review-card" th:unless="${#lists.isEmpty(reviewed)}" data-duplicate-reviewed>
+  <h2 th:text="${reviewed.size() + ' coincidencias revisadas'}"></h2>
+  <p>Cambiar una decisión la registra como nueva revisión, con tu usuario y la hora; la anterior se conserva.</p>
+  <article class="import-coincidence-row" th:each="d : ${reviewed}">
+    <h3 th:text="${d.surveyTitle + (d.version.isEmpty() ? '' : ' · ' + d.version)}"></h3>
+    <p><strong th:text="${d.status == 'DUPLICADO' ? (d.previousExcluded() ? 'Duplicado: no cuenta el envío anterior' : 'Duplicado: no cuenta el envío nuevo') : 'Envíos distintos: ambos cuentan'}"></strong>
+      <small th:text="${' · ' + d.reviewedBy + ' · ' + #temporals.format(d.reviewedAt, 'yyyy-MM-dd HH:mm') + ' (hora de Bolivia)'}"></small></p>
+    <ul><li th:each="s : ${d.signals}"><strong th:text="${s.field}"></strong>: <mark th:text="${s.value}"></mark></li></ul>
+    <p>
+      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.responseId})}" th:text="${'Envío nuevo · ' + #temporals.format(d.submittedAt, 'yyyy-MM-dd HH:mm')}"></a>
+      ·
+      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.matchedResponseId})}" th:text="${'Envío anterior · ' + #temporals.format(d.matchedSubmittedAt, 'yyyy-MM-dd HH:mm')}"></a>
+    </p>
+    <form method="post" th:action="@{/admin/duplicados/{id}(id=${d.id})}">
+      <button class="button button-outline" type="submit" name="decision" value="DUPLICADO_NUEVO"
+              th:unless="${d.status == 'DUPLICADO' and !d.previousExcluded()}">No contar el envío nuevo</button>
+      <button class="button button-outline" type="submit" name="decision" value="DUPLICADO_ANTERIOR"
+              th:unless="${d.status == 'DUPLICADO' and d.previousExcluded()}">No contar el envío anterior</button>
+      <button class="button button-outline" type="submit" name="decision" value="DISTINTOS"
+              th:unless="${d.status == 'DISTINTOS'}">Son envíos distintos</button>
     </form>
   </article>
 </section>

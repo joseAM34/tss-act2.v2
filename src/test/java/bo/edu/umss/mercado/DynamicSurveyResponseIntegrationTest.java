@@ -34,6 +34,7 @@ class DynamicSurveyResponseIntegrationTest {
     @Autowired CaptureStore captures;
     @Autowired SurveyValidator validator;
     @Autowired WranglingService wrangling;
+    @Autowired bo.edu.umss.mercado.response.DuplicateReviewService duplicates;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
     String id;
@@ -304,33 +305,72 @@ class DynamicSurveyResponseIntegrationTest {
         Files.writeString(directory.resolve("review.html"), mvc.perform(get("/admin/respuestas/" + reference + "/revision")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
 
-    // CP-C4-38: un reenvío con las mismas respuestas se marca para revisión del admin, sin borrar nada.
-    @Test void repeatedSubmissionIsFlaggedForAdminReviewWithoutDeletingResponsesCpC438() throws Exception {
+    // CP-C4-38: un envío público idéntico a otro se rechaza sin guardarse; un reintento del mismo formulario no duplica.
+    @Test void identicalPublicSubmissionIsRejectedWithoutSavingCpC438() throws Exception {
         var version = publications.get(id).id();
         var first = open(version, null); var answers = values(first); answers.add("opciones", "A"); answers.set("edad", "30");
         String original = submit(first, answers);
+        // Doble clic o recarga: el mismo código de formulario devuelve el envío ya guardado.
+        mvc.perform(post(first.version().publicPath()).with(anonymous()).with(csrf()).session(first.session()).params(answers))
+                .andExpect(redirectedUrl("/gracias"));
+        assertThat(first.session().getAttribute("lastSubmissionReference")).isEqualTo(original);
+        // Otro formulario con exactamente las mismas respuestas: se rechaza con un aviso y no se guarda.
         var second = open(version, null); var repeated = values(second); repeated.add("opciones", "A"); repeated.set("edad", "30");
-        String again = submit(second, repeated);
-        var third = open(version, null); var other = values(third); other.add("opciones", "B"); other.set("edad", "41");
-        submit(third, other);
+        mvc.perform(post(second.version().publicPath()).with(anonymous()).with(csrf()).session(second.session()).params(repeated))
+                .andExpect(status().isConflict()).andExpect(view().name("survey"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("exactamente las mismas respuestas")));
+        assertThat(count()).isEqualTo(1);
+        // Un texto que solo cambia mayúsculas o espacios sigue siendo el mismo envío.
+        var third = open(version, null); var withText = values(third); withText.set("control", "SI"); withText.set("detalle", "Trabajo en redes"); withText.set("edad", "30");
+        submit(third, withText);
+        var fourth = open(version, null); var sameText = values(fourth); sameText.set("control", "SI"); sameText.set("detalle", "  trabajo   EN redes "); sameText.set("edad", "30");
+        mvc.perform(post(fourth.version().publicPath()).with(anonymous()).with(csrf()).session(fourth.session()).params(sameText))
+                .andExpect(status().isConflict());
+        // Basta una respuesta distinta para que sea otro envío.
+        var fifth = open(version, null); var other = values(fifth); other.add("opciones", "A"); other.set("edad", "31");
+        submit(fifth, other);
         assertThat(count()).isEqualTo(3);
-        assertThat(jdbc.queryForList("SELECT response_id, matched_response_id FROM response_duplicate_review WHERE status = 'PENDIENTE'"))
-                .singleElement().satisfies(row -> {
-                    assertThat(row.get("response_id")).isEqualTo(again);
-                    assertThat(row.get("matched_response_id")).isEqualTo(original);
-                });
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM response_duplicate_review", Long.class)).isZero();
+    }
+
+    // CP-C4-38: una coincidencia confirmada deja de contar desde la decisión; las decisiones se acumulan y nada se borra.
+    @Test void confirmedDuplicateDecisionsAreRevisionsAndNeverDeleteResponsesCpC438() throws Exception {
+        var version = publications.get(id);
+        var first = open(version.id(), null); var answers = values(first); answers.add("opciones", "A"); answers.set("edad", "30");
+        String original = submit(first, answers);
+        // Una importación no pasa por el rechazo público: el par idéntico queda para revisión.
+        String copy = responses.savePublished(version.id(), java.util.UUID.randomUUID().toString(), validator.validatePublic(version.content().definition(), answers));
+        assertThat(duplicates.detect(copy)).isEqualTo(1);
+        assertThat(jdbc.queryForMap("SELECT response_id, matched_response_id FROM response_duplicate_review WHERE status = 'PENDIENTE'"))
+                .containsEntry("RESPONSE_ID", copy).containsEntry("MATCHED_RESPONSE_ID", original);
         mvc.perform(get("/admin")).andExpect(content().string(org.hamcrest.Matchers.containsString("Envíos duplicados (1)")));
         mvc.perform(get("/admin/duplicados").with(anonymous())).andExpect(status().is3xxRedirection());
         mvc.perform(get("/admin/duplicados")).andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Todas las respuestas")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Todas las respuestas")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Duplicado: no contar el envío anterior")));
         String review = jdbc.queryForObject("SELECT id FROM response_duplicate_review", String.class);
         mvc.perform(post("/admin/duplicados/" + review).param("decision", "DUPLICADO")).andExpect(status().isForbidden());
         mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "BORRAR")).andExpect(status().isBadRequest());
-        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "DUPLICADO"))
-                .andExpect(redirectedUrl("/admin/duplicados"));
-        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "DISTINTOS")).andExpect(status().isConflict());
+        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "DUPLICADO_OTRO")).andExpect(status().isBadRequest());
+        assertThat(duplicates.confirmedAt(version.surveyId(), bo.edu.umss.mercado.data.CaptureTimeline.now())).isEmpty();
+        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "DUPLICADO_NUEVO"))
+                .andExpect(redirectedUrl("/admin/duplicados")).andExpect(flash().attribute("message", org.hamcrest.Matchers.containsString("el envío nuevo deja de contar")));
+        var afterFirst = bo.edu.umss.mercado.data.CaptureTimeline.now();
+        assertThat(duplicates.confirmedAt(version.surveyId(), afterFirst)).containsOnlyKeys(copy);
+        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "DUPLICADO")).andExpect(status().isConflict());
+        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "DUPLICADO_ANTERIOR")).andExpect(redirectedUrl("/admin/duplicados"));
+        assertThat(duplicates.confirmedAt(version.surveyId(), bo.edu.umss.mercado.data.CaptureTimeline.now())).containsOnlyKeys(original);
+        mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "DISTINTOS")).andExpect(redirectedUrl("/admin/duplicados"));
+        assertThat(duplicates.confirmedAt(version.surveyId(), bo.edu.umss.mercado.data.CaptureTimeline.now())).isEmpty();
+        // Un corte anterior se reproduce con la decisión vigente en ese momento.
+        assertThat(duplicates.confirmedAt(version.surveyId(), afterFirst)).containsOnlyKeys(copy);
+        assertThat(jdbc.queryForList("SELECT decision, actor FROM response_duplicate_decision WHERE review_id = ? ORDER BY revision_order", review))
+                .extracting(row -> row.get("DECISION") + "/" + row.get("ACTOR"))
+                .containsExactly("DUPLICADO/dynamic-admin", "DUPLICADO/dynamic-admin", "DISTINTOS/dynamic-admin");
         assertThat(jdbc.queryForMap("SELECT status, reviewed_by FROM response_duplicate_review WHERE id = ?", review))
-                .containsEntry("STATUS", "DUPLICADO").containsEntry("REVIEWED_BY", "dynamic-admin");
-        assertThat(count()).isEqualTo(3);
+                .containsEntry("STATUS", "DISTINTOS").containsEntry("REVIEWED_BY", "dynamic-admin");
+        mvc.perform(get("/admin/duplicados")).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Envíos distintos: ambos cuentan")));
+        assertThat(count()).isEqualTo(2);
     }
 }

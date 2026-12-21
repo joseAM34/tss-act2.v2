@@ -24,7 +24,8 @@ public class WorkspaceResultsService {
     private final GenericAnalysisService analyses;
     private final CaptureStore captures;
     private final TextDictionaryService dictionaries;
-    public WorkspaceResultsService(JdbcTemplate jdbc,SurveyPublicationService publications,GenericPreparationService preparation,GenericAnalysisService analyses,CaptureStore captures,TextDictionaryService dictionaries){this.jdbc=jdbc;this.publications=publications;this.preparation=preparation;this.analyses=analyses;this.captures=captures;this.dictionaries=dictionaries;}
+    private final bo.edu.umss.mercado.response.DuplicateReviewService duplicates;
+    public WorkspaceResultsService(JdbcTemplate jdbc,SurveyPublicationService publications,GenericPreparationService preparation,GenericAnalysisService analyses,CaptureStore captures,TextDictionaryService dictionaries,bo.edu.umss.mercado.response.DuplicateReviewService duplicates){this.jdbc=jdbc;this.publications=publications;this.preparation=preparation;this.analyses=analyses;this.captures=captures;this.dictionaries=dictionaries;this.duplicates=duplicates;}
     private static Map<String,Object> map(Object... pairs){var m=new LinkedHashMap<String,Object>();for(int i=0;i<pairs.length;i+=2)m.put((String)pairs[i],pairs[i+1]);return m;}
     private static final List<Question.Option> COVERAGE=List.of(new Question.Option("CON_VALOR","Con respuesta"),new Question.Option("SIN_RESPUESTA","Sin respuesta"),new Question.Option("NO_APLICA","No aplica"));
     private static final ZoneId ZONE=ZoneId.of("America/La_Paz");
@@ -112,6 +113,8 @@ public class WorkspaceResultsService {
             if(groups.values().stream().filter(g->original.equals(g.get("original_id"))).count()>1)group.put("question_id",original.substring(0,Math.min(40,original.length()))+"_"+entry.getKey().substring(0,16));
         }
         var matrix=new ArrayList<Map<String,Object>>();var members=new ArrayList<Map<String,Object>>();
+        // CP-C4-38: los duplicados confirmados hasta el corte no cuentan; se listan aparte con su decisión.
+        var confirmedDuplicates=duplicates.confirmedAt(anchor.surveyId(),cutoff);var excludedDuplicates=new ArrayList<Map<String,Object>>();
         for(var version:versions){
             var origins=new HashMap<String,Map<String,Object>>();jdbc.queryForList("SELECT o.* FROM wrangling_origin_classification o JOIN survey_response r ON r.id=o.response_id WHERE r.publication_version_id=? AND o.created_at<=? ORDER BY o.revision_order DESC",version.id(),cutoff).forEach(row->origins.putIfAbsent((String)row.get("response_id"),row));
             for(var verified:captures.verifiedVersionInputs(version.id(),cutoff,start,end)){
@@ -119,6 +122,7 @@ public class WorkspaceResultsService {
                 if(!input.hasSnapshot()||!input.definition().equals(version.content().definition())||!input.studyId().equals(version.content().studyId()))throw corrupt();
                 LocalDate received=Instant.parse(input.submittedAt()).atZone(ZONE).toLocalDate();
                 if(start!=null&&received.isBefore(start)||end!=null&&received.isAfter(end))continue;
+                if(confirmedDuplicates.containsKey(responseId)){excludedDuplicates.add(map("response_id",responseId,"version_id",version.id(),"duplicate_decision",confirmedDuplicates.get(responseId)));continue;}
                 var classified=origins.containsKey(responseId)?List.of(origins.get(responseId)):List.<Map<String,Object>>of();
                 String origin=classified.isEmpty()?"NO_DECLARADO":(String)classified.getFirst().get("origin");
                 var values=new LinkedHashMap<String,Object>();var states=new LinkedHashMap<String,String>();
@@ -144,6 +148,7 @@ public class WorkspaceResultsService {
         var logical=map("rules_version",GenericPreparationService.TOTAL_RULES,"study_id",anchor.content().studyId(),"study",study,"instrument_status","BORRADOR","survey_id",anchor.surveyId(),"version_id",anchor.id(),"survey_slug",slug,
                 "instrument_version",String.join(" + ",versions.stream().map(SurveyPublicationService.Version::code).toList()),"publication_hash",anchor.hash(),"definition",anchor.content().definition(),"configuration",config,"config_id",configId,"config_revision",0,"config_hash",CanonicalJson.hash(config),
                 "origin","TODOS","mode","BORRADOR","from_date",start==null?null:start.toString(),"until_date",end==null?null:end.toString(),"timezone",ZONE.getId(),"source_versions",sourceVersions,"members",members,"matrix",matrix,"dictionary",new ArrayList<>(groups.values()),"selections",List.of(),"coverage",List.of(),"excluded_questions",List.of(),"unit_of_analysis","UN_ENVIO","privacy","Los campos de texto y contacto aportan únicamente cobertura; sus valores originales se consultan en Ver envíos.");
+        if(!excludedDuplicates.isEmpty())logical.put("excluded_duplicates",excludedDuplicates); // sin duplicados, el conjunto queda igual que antes
         logical.put("definition_hash",versions.size()==1?CanonicalJson.hash(anchor.content().definition()):CanonicalJson.hash(sourceVersions));
         logical.put("instrument_status",versions.size()==1?sourceVersions.getFirst().get("instrument_status"):"POR_VERSION");
         logical=CanonicalJson.read(CanonicalJson.json(logical),Map.class);
