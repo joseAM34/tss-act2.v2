@@ -278,7 +278,7 @@ if(typeof document!=='undefined')(()=>{
     status.textContent=force?'Actualizando todos los datos…':'Cargando los datos de esta sesión…';const timeout=setTimeout(()=>request.abort(),60000);
     const url=new URL('/admin/espacio/'+encodeURIComponent(root.dataset.resultsRoot)+'/resultados/datos',location.origin);url.searchParams.set('version',root.dataset.resultsVersion);url.searchParams.set('refresh',String(force));url.searchParams.set('allVersions',root.dataset.resultsAllVersions==='true'?'true':'false');
     for(const id of (root.dataset.resultsVersions||'').split(',').filter(Boolean))url.searchParams.append('versionId',id);
-    url.searchParams.set('from',root.dataset.resultsFrom||'');url.searchParams.set('until',root.dataset.resultsUntil||'');url.searchParams.set('cutId',root.dataset.resultsCut||'');
+    url.searchParams.set('from',root.dataset.resultsFrom||'');url.searchParams.set('until',root.dataset.resultsUntil||'');url.searchParams.set('origin',root.dataset.resultsOrigin||'TODOS');url.searchParams.set('cutId',root.dataset.resultsCut||'');
     try{
       const response=await fetchResults(url,{signal:request.signal,headers:{Accept:'application/json'}});const payload=await json(response);if(!response.ok)throw Error(payload.message||'No se pudieron cargar los datos.');if(!coordinator.current(token))return;
       dispose();content.querySelectorAll('[data-result-question]').forEach(section=>section._disposeCut?.());

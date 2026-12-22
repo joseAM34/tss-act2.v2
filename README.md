@@ -243,7 +243,7 @@ Para el filtro por período, prepara un conjunto nuevo con reglas `2026-10-wrang
 4. Resolver diseño muestral, independencia, cohortes y alcance institucional sobre el motor estadístico de fase 4 ya verificado.
 5. Completar la revisión con lector de pantalla, zoom y accesibilidad, y cerrar las definiciones metodológicas que restringen los indicadores visuales.
 6. Automatización de reportes en el backend y exportación Excel.
-7. Definir e implementar simulación académica con entradas, reglas y supuestos; preparar el informe final.
+7. Simulación de respuestas implementada en la pestaña Simular (`docs/SIMULACION.md`); falta confirmar con el docente si cubre la experimentación por simulación del alcance y preparar el informe final.
 8. Despliegue, usuarios y operación; Render y Neon son opciones previstas que se revisarán en esa etapa.
 
 ## Repositorio y colaboración

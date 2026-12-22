@@ -89,7 +89,9 @@ public class DuplicateReviewService {
         if (rows.isEmpty()) return Map.of();
         Object survey = rows.getFirst().get("dynamic_survey_id");
         // Las encuestas administrables se comparan entre todas sus versiones; el catálogo inicial, por su slug.
-        String scope = survey != null ? "r.dynamic_survey_id = ?" : "r.survey_slug = ? AND r.dynamic_survey_id IS NULL";
+        // Los envíos de la simulación de respuestas no son participaciones: no rechazan ni marcan a un envío real.
+        String scope = (survey != null ? "r.dynamic_survey_id = ?" : "r.survey_slug = ? AND r.dynamic_survey_id IS NULL")
+                + " AND NOT EXISTS (SELECT 1 FROM response_simulation_member s WHERE s.response_id = r.id)";
         var answers = new LinkedHashMap<String, List<String[]>>();
         answers.put(responseId, new ArrayList<>());
         jdbc.query("""

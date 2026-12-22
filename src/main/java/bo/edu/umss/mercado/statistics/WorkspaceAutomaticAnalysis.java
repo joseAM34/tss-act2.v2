@@ -65,6 +65,7 @@ public final class WorkspaceAutomaticAnalysis {
             case "REAL" -> "real revisado";
             case "SINTETICO" -> "sintético";
             case "NO_DECLARADO" -> "sin verificar";
+            case "SIN_SINTETICOS" -> "sin sintéticos (excluye los simulados)";
             default -> "según el corte guardado";
         };
         var text="χ² = "+WorkspaceAutomaticAnalysis.format(table.get("chi_square"))+" · p "+

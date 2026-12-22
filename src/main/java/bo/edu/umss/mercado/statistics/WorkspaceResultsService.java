@@ -88,10 +88,16 @@ public class WorkspaceResultsService {
 
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     public Snapshot load(String slug,List<String> ids,String from,String until,String actor){return load(slug,ids,from,until,actor,false);}
+    /** Envíos incluidos según su origen: todos, sin los sintéticos (simulados) o solo los sintéticos. */
+    public static final List<String> ORIGIN_FILTERS=List.of("TODOS","SIN_SINTETICOS","SINTETICO");
+    public static String originFilter(String value){if(value==null||value.isBlank())return "TODOS";if(!ORIGIN_FILTERS.contains(value))throw new IllegalArgumentException("Selecciona qué envíos incluir según su origen.");return value;}
+    private static boolean included(String filter,String origin){return switch(filter){case "SIN_SINTETICOS"->!"SINTETICO".equals(origin);case "SINTETICO"->"SINTETICO".equals(origin);default->true;};}
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public Snapshot load(String slug,List<String> ids,String from,String until,String actor,boolean allVersions){return load(slug,ids,from,until,actor,allVersions,"TODOS");}
     @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
     @SuppressWarnings("unchecked")
-    public Snapshot load(String slug,List<String> ids,String from,String until,String actor,boolean allVersions){
-        actor(actor);LocalDate start=from.isBlank()?null:LocalDate.parse(from),end=until.isBlank()?null:LocalDate.parse(until);
+    public Snapshot load(String slug,List<String> ids,String from,String until,String actor,boolean allVersions,String originFilter){
+        actor(actor);String filter=originFilter(originFilter);LocalDate start=from.isBlank()?null:LocalDate.parse(from),end=until.isBlank()?null:LocalDate.parse(until);
         if(start!=null&&end!=null&&start.isAfter(end))throw new IllegalArgumentException("La fecha inicial no puede superar la final.");
         if(ids==null||ids.isEmpty()||ids.size()>100||new HashSet<>(ids).size()!=ids.size())throw new IllegalArgumentException("Selecciona versiones publicadas de esta encuesta.");
         var versions=ids.stream().map(publications::get).toList();var anchor=versions.getFirst();
@@ -122,9 +128,10 @@ public class WorkspaceResultsService {
                 if(!input.hasSnapshot()||!input.definition().equals(version.content().definition())||!input.studyId().equals(version.content().studyId()))throw corrupt();
                 LocalDate received=Instant.parse(input.submittedAt()).atZone(ZONE).toLocalDate();
                 if(start!=null&&received.isBefore(start)||end!=null&&received.isAfter(end))continue;
-                if(confirmedDuplicates.containsKey(responseId)){excludedDuplicates.add(map("response_id",responseId,"version_id",version.id(),"duplicate_decision",confirmedDuplicates.get(responseId)));continue;}
                 var classified=origins.containsKey(responseId)?List.of(origins.get(responseId)):List.<Map<String,Object>>of();
                 String origin=classified.isEmpty()?"NO_DECLARADO":(String)classified.getFirst().get("origin");
+                if(!included(filter,origin))continue; // con «TODOS» no se excluye nada: el conjunto queda igual que antes
+                if(confirmedDuplicates.containsKey(responseId)){excludedDuplicates.add(map("response_id",responseId,"version_id",version.id(),"duplicate_decision",confirmedDuplicates.get(responseId)));continue;}
                 var values=new LinkedHashMap<String,Object>();var states=new LinkedHashMap<String,String>();
                 for(var q:version.content().definition().questions()){
                     String state=input.states().get(q.id());var answers=input.answers().getOrDefault(q.id(),List.of());
@@ -147,7 +154,7 @@ public class WorkspaceResultsService {
         var sourceVersions=versions.stream().map(v->map("id",v.id(),"code",v.code(),"publication_hash",v.hash(),"definition",v.content().definition(),"instrument_status",jdbc.queryForObject("SELECT status FROM instrument_snapshot WHERE survey_slug=? AND instrument_version=?",String.class,v.slug(),v.code()))).toList();
         var logical=map("rules_version",GenericPreparationService.TOTAL_RULES,"study_id",anchor.content().studyId(),"study",study,"instrument_status","BORRADOR","survey_id",anchor.surveyId(),"version_id",anchor.id(),"survey_slug",slug,
                 "instrument_version",String.join(" + ",versions.stream().map(SurveyPublicationService.Version::code).toList()),"publication_hash",anchor.hash(),"definition",anchor.content().definition(),"configuration",config,"config_id",configId,"config_revision",0,"config_hash",CanonicalJson.hash(config),
-                "origin","TODOS","mode","BORRADOR","from_date",start==null?null:start.toString(),"until_date",end==null?null:end.toString(),"timezone",ZONE.getId(),"source_versions",sourceVersions,"members",members,"matrix",matrix,"dictionary",new ArrayList<>(groups.values()),"selections",List.of(),"coverage",List.of(),"excluded_questions",List.of(),"unit_of_analysis","UN_ENVIO","privacy","Los campos de texto y contacto aportan únicamente cobertura; sus valores originales se consultan en Ver envíos.");
+                "origin",filter,"mode","BORRADOR","from_date",start==null?null:start.toString(),"until_date",end==null?null:end.toString(),"timezone",ZONE.getId(),"source_versions",sourceVersions,"members",members,"matrix",matrix,"dictionary",new ArrayList<>(groups.values()),"selections",List.of(),"coverage",List.of(),"excluded_questions",List.of(),"unit_of_analysis","UN_ENVIO","privacy","Los campos de texto y contacto aportan únicamente cobertura; sus valores originales se consultan en Ver envíos.");
         if(!excludedDuplicates.isEmpty())logical.put("excluded_duplicates",excludedDuplicates); // sin duplicados, el conjunto queda igual que antes
         logical.put("definition_hash",versions.size()==1?CanonicalJson.hash(anchor.content().definition()):CanonicalJson.hash(sourceVersions));
         logical.put("instrument_status",versions.size()==1?sourceVersions.getFirst().get("instrument_status"):"POR_VERSION");

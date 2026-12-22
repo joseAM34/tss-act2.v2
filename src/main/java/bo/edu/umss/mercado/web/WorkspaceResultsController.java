@@ -42,13 +42,13 @@ public class WorkspaceResultsController {
         if(selected.isEmpty()||new HashSet<>(selected).size()!=selected.size()||!available.containsAll(selected))throw new IllegalArgumentException("Selecciona versiones de esta encuesta.");
         return available.stream().filter(selected::contains).toList();
     }
-    private WorkspaceResultsService.Snapshot frame(String slug,String version,List<String> ids,boolean all,String from,String until,String cutId,boolean refresh,String actor,HttpSession session){
+    private WorkspaceResultsService.Snapshot frame(String slug,String version,List<String> ids,boolean all,String from,String until,String origin,String cutId,boolean refresh,String actor,HttpSession session){
         var w=workspace(slug,version);WorkspaceResultsService.Cut cut=cutId.isBlank()?null:results.cut(slug,cutId);
-        boolean full=cut==null?all:cut.snapshot().allVersions();List<String> selected=cut==null?selection(w,ids,all):refresh&&full?selection(w,null,true):cut.snapshot().versionIds();String first=cut==null?from:cut.snapshot().from(),last=cut==null?until:cut.snapshot().until();
-        String key=CanonicalJson.hash(cut==null?List.of(slug,selected,first,last,full):List.of(slug,cutId));var cache=cache(session);
+        boolean full=cut==null?all:cut.snapshot().allVersions();List<String> selected=cut==null?selection(w,ids,all):refresh&&full?selection(w,null,true):cut.snapshot().versionIds();String first=cut==null?from:cut.snapshot().from(),last=cut==null?until:cut.snapshot().until(),filter=WorkspaceResultsService.originFilter(cut==null?origin:java.util.Objects.toString(cut.snapshot().logical().get("origin"),"TODOS"));
+        String key=CanonicalJson.hash(cut==null?List.of(slug,selected,first,last,full,filter):List.of(slug,cutId));var cache=cache(session);
         synchronized(cache){
             if(!refresh&&cache.frames.containsKey(key))return cache.frames.get(key);
-            var snapshot=cut!=null&&!refresh?cut.snapshot():results.load(slug,selected,first,last,actor,full);
+            var snapshot=cut!=null&&!refresh?cut.snapshot():results.load(slug,selected,first,last,actor,full,filter);
             cache.frames.put(key,snapshot);cache.history.put(snapshot.id(),snapshot);while(cache.frames.size()>12)cache.frames.remove(cache.frames.keySet().iterator().next());while(cache.history.size()>24)cache.history.remove(cache.history.keySet().iterator().next());return snapshot;
         }
     }
@@ -198,9 +198,9 @@ public class WorkspaceResultsController {
     }
     @GetMapping("/datos") @ResponseBody
     Map<String,Object> data(@PathVariable String slug,@RequestParam String version,@RequestParam(required=false) List<String> versionId,@RequestParam(defaultValue="false") boolean allVersions,
-            @RequestParam(defaultValue="") String from,@RequestParam(defaultValue="") String until,@RequestParam(defaultValue="") String cutId,@RequestParam(defaultValue="false") boolean refresh,
+            @RequestParam(defaultValue="") String from,@RequestParam(defaultValue="") String until,@RequestParam(defaultValue="TODOS") String origin,@RequestParam(defaultValue="") String cutId,@RequestParam(defaultValue="false") boolean refresh,
             Principal actor,HttpSession session,HttpServletResponse response){
-        response.setHeader("Cache-Control","no-store");var f=frame(slug,version,versionId,allVersions,from,until,cutId,refresh,actor.getName(),session);
+        response.setHeader("Cache-Control","no-store");var f=frame(slug,version,versionId,allVersions,from,until,origin,cutId,refresh,actor.getName(),session);
         var result=DescriptiveProfile.enrich(f.result(),f.logical());
         var context=new Context(Locale.forLanguageTag("es"),Map.of("result",result));
         return Map.of("frameId",f.id(),"cutoff",f.cutoff(),"result",result,"cutQuestions",consultations.cutQuestions(f),
@@ -255,11 +255,11 @@ public class WorkspaceResultsController {
     }
     @GetMapping("/cortes/nuevo")
     String newCut(@PathVariable String slug,@RequestParam String version,@RequestParam(required=false) List<String> versionId,@RequestParam(defaultValue="false") boolean allVersions,
-                  @RequestParam(defaultValue="") String from,@RequestParam(defaultValue="") String until,Model model,HttpServletResponse response){
-        var w=workspace(slug,version);selection(w,versionId,allVersions);context(w,model,response);model.addAttribute("resultsMode","cut-new");model.addAttribute("selectedVersions",selection(w,versionId,allVersions));model.addAttribute("allVersions",allVersions);model.addAttribute("resultsFrom",from);model.addAttribute("resultsUntil",until);return "workspace-results";
+                  @RequestParam(defaultValue="") String from,@RequestParam(defaultValue="") String until,@RequestParam(defaultValue="TODOS") String origin,Model model,HttpServletResponse response){
+        var w=workspace(slug,version);selection(w,versionId,allVersions);context(w,model,response);model.addAttribute("resultsMode","cut-new");model.addAttribute("selectedVersions",selection(w,versionId,allVersions));model.addAttribute("allVersions",allVersions);model.addAttribute("resultsFrom",from);model.addAttribute("resultsUntil",until);model.addAttribute("resultsOrigin",WorkspaceResultsService.originFilter(origin));return "workspace-results";
     }
     @GetMapping("/cortes/{id}")
-    String cut(@PathVariable String slug,@PathVariable String id,Model model,HttpServletResponse response){var cut=results.cut(slug,id);var w=workspace(slug,publications.get(cut.snapshot().versionIds().getFirst()).code());context(w,model,response);model.addAttribute("resultsMode","cut-saved");model.addAttribute("resultCut",cut);model.addAttribute("cutState",results.cutState(slug,id));model.addAttribute("selectedVersions",cut.snapshot().versionIds());model.addAttribute("resultsFrom",cut.snapshot().from());model.addAttribute("resultsUntil",cut.snapshot().until());return "workspace-results";}
+    String cut(@PathVariable String slug,@PathVariable String id,Model model,HttpServletResponse response){var cut=results.cut(slug,id);var w=workspace(slug,publications.get(cut.snapshot().versionIds().getFirst()).code());context(w,model,response);model.addAttribute("resultsMode","cut-saved");model.addAttribute("resultCut",cut);model.addAttribute("cutState",results.cutState(slug,id));model.addAttribute("selectedVersions",cut.snapshot().versionIds());model.addAttribute("resultsFrom",cut.snapshot().from());model.addAttribute("resultsUntil",cut.snapshot().until());model.addAttribute("resultsOrigin",WorkspaceResultsService.originFilter(java.util.Objects.toString(cut.snapshot().logical().get("origin"),"TODOS")));return "workspace-results";}
     private void context(SurveyWorkspaceService.Workspace w,Model model,HttpServletResponse response){response.setHeader("Cache-Control","no-store");model.addAttribute("workspace",w);model.addAttribute("workspaceSection","resultados");model.addAttribute("publication",publications.get(w.selected().id()));model.addAttribute("resultCuts",results.cuts(w.slug()));}
     @PostMapping("/cortes") @ResponseBody
     Map<String,String> save(@PathVariable String slug,@RequestParam String frameId,@RequestParam(defaultValue="") String name,Principal actor,HttpSession session,HttpServletResponse response){response.setHeader("Cache-Control","no-store");String id=results.save(cached(slug,frameId,session),name,actor.getName());return Map.of("url","/admin/espacio/"+slug+"/resultados/cortes/"+id);}
@@ -268,7 +268,7 @@ public class WorkspaceResultsController {
     @PostMapping("/reporte-total")
     @SuppressWarnings("unchecked")
     Object report(@PathVariable String slug,@RequestParam String version,@RequestParam(defaultValue="") String frameId,@RequestParam(defaultValue="{}") String representations,Principal actor,HttpSession session,HttpServletResponse response,HttpServletRequest request){
-        response.setHeader("Cache-Control","no-store");var f=frameId.isBlank()?frame(slug,version,null,false,"","","",false,actor.getName(),session):cached(slug,frameId,session);
+        response.setHeader("Cache-Control","no-store");var f=frameId.isBlank()?frame(slug,version,null,false,"","","TODOS","",false,actor.getName(),session):cached(slug,frameId,session);
         if(representations.length()>131072)throw new IllegalArgumentException("Demasiadas representaciones.");Map<?,?> prefs;try{prefs=CanonicalJson.read(representations,Map.class);}catch(RuntimeException ex){throw new IllegalArgumentException("Representaciones no válidas.");}if(prefs==null)throw new IllegalArgumentException("Representaciones no válidas.");
         var presentationResult=DescriptiveProfile.enrich(results.presentation(f,actor.getName()),f.logical());
         var defaults=ReportCustomization.defaults(Map.of("id",f.id(),"result",presentationResult),List.of());

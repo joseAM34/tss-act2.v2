@@ -38,6 +38,7 @@ public class SurveyDeletionService {
     private static final String CROSSES = "SELECT id FROM survey_general_cross WHERE preparation_id IN (" + PREPARATIONS + ")";
     private static final String REPORTS = "SELECT id FROM generated_report WHERE analysis_id IN (" + ANALYSES + ")";
     private static final String BATCHES = "SELECT id FROM csv_import_batch WHERE version_id IN (" + VERSIONS + ")";
+    private static final String SIMULATIONS = "SELECT id FROM response_simulation WHERE version_id IN (" + VERSIONS + ")";
     private final JdbcTemplate jdbc;
     private final SurveyManagementService management;
 
@@ -141,6 +142,8 @@ public class SurveyDeletionService {
         add(tables, "response_duplicate_decision", "review_id IN (SELECT id FROM response_duplicate_review WHERE response_id IN (" + RESPONSES + "))", "revision_order, id", id);
         for (String table : List.of("wrangling_correction", "wrangling_origin_classification", "wrangling_text_coding"))
             add(tables, table, "response_id IN (" + RESPONSES + ")", "revision_order, id", id);
+        add(tables, "response_simulation", "version_id IN (" + VERSIONS + ")", "id", id);
+        add(tables, "response_simulation_member", "simulation_id IN (" + SIMULATIONS + ")", "simulation_id, position", id);
         add(tables, "csv_import_batch", "version_id IN (" + VERSIONS + ")", "id", id);
         add(tables, "csv_import_mapping", "batch_id IN (" + BATCHES + ")", "batch_id, revision, id", id);
         add(tables, "csv_import_confirmation", "batch_id IN (" + BATCHES + ")", "batch_id", id);
@@ -197,6 +200,8 @@ public class SurveyDeletionService {
             remove(table, "batch_id IN (" + BATCHES + ")", id);
         remove("csv_import_batch", "version_id IN (" + VERSIONS + ")", id);
         remove("xlsx_import_workbook", "version_id IN (" + VERSIONS + ")", id);
+        remove("response_simulation_member", "simulation_id IN (" + SIMULATIONS + ")", id);
+        remove("response_simulation", "version_id IN (" + VERSIONS + ")", id);
         remove("response_duplicate_decision", "review_id IN (SELECT id FROM response_duplicate_review WHERE response_id IN (" + RESPONSES + "))", id);
         remove("response_duplicate_review", "response_id IN (" + RESPONSES + ")", id);
         for (String table : List.of("survey_answer", "survey_question_state", "response_capture", "wrangling_correction", "wrangling_origin_classification", "wrangling_text_coding"))

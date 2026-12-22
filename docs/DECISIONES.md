@@ -539,3 +539,15 @@ Por decisión del equipo (sin aprobación institucional), para que la herramient
 - Las decisiones tomadas antes de V34 se registran desde la migración, no de forma retroactiva. Si eran «duplicado», excluyen el envío más reciente del par.
 - El espacio de la encuesta (Resumen, Resultados, Reportes y Análisis automático) avisa cuántos envíos de la versión no cuentan por un duplicado confirmado, con un enlace a la revisión.
 - No implica aprobación del docente ni de la institución: es una decisión del equipo para el caso CP-C4-38.
+
+## 2026-12-21 — Simulación de respuestas en el espacio de cada encuesta
+
+Por indicación del usuario, la simulación genera respuestas de las encuestas, no un apartado separado. La sección de inventario y transformada inversa que se había preparado se retiró antes de incorporarse al historial; solo se reutilizaron los generadores. Detalle en `docs/SIMULACION.md`.
+
+- **Ubicación:** pestaña **Simular** en el espacio de cada encuesta creada con el editor, sobre una versión publicada. Se eligen la cantidad (1 a 500) y el generador: Mixto, Multiplicativo o Random de Java, con sus parámetros.
+- **Modelo:** las opciones de cada pregunta tienen la misma probabilidad. Se respetan los saltos y el validador del servidor; las combinaciones rechazadas se reemplazan con los números siguientes. Los textos opcionales quedan vacíos y los obligatorios reciben un valor fijo marcado como simulado.
+- **Origen:** cada envío se clasifica **SINTETICO** mediante una revisión administrativa trazable, con el lote, el generador y su semilla en el motivo. El lote (V35) conserva los parámetros y es reproducible.
+- **Eliminación:** cada lote se puede eliminar con confirmación. Solo se borran sus envíos; el registro del lote queda marcado como eliminado. Si un corte guardado incluye esos envíos, primero hay que eliminar el corte.
+- **Resultados:** selector de origen en Resultados (todos, sin sintéticos, solo sintéticos). Se aplica en el servidor y queda en el campo `origin` del conjunto; «Todos» deja el conjunto igual que antes.
+- **Duplicados (ajuste a CP-C4-38):** los envíos simulados no participan en el rechazo de envíos idénticos ni en el aviso de posibles duplicados. Así un envío real nunca se rechaza por coincidir con uno simulado.
+- No implica aprobación metodológica ni institucional. Falta confirmar con el docente si esta simulación cubre la experimentación por simulación del alcance.

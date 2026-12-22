@@ -28,3 +28,5 @@
 .result-section-tabs button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:white}
 [data-results-consultation-panel]{margin-block:16px}
 .result-question-section{margin:0 0 4px;font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#5b6b7b)}
+/* Filtro de envíos según su origen (todos, sin sintéticos, solo sintéticos). */
+form.result-origin{display:flex;flex-wrap:wrap;align-items:flex-end;gap:10px;margin-block:8px 14px}form.result-origin label,label.result-origin{display:flex;flex-direction:column;gap:4px;font-size:.85rem}form.result-origin select,label.result-origin select{width:auto;min-width:min(100%,20rem)}label.result-origin{margin-block:12px}.result-origin-note{font-size:.85rem;font-weight:600}

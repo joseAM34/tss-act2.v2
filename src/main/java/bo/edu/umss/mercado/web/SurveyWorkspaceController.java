@@ -25,8 +25,9 @@ public class SurveyWorkspaceController {
     private final bo.edu.umss.mercado.statistics.WorkspaceResultsService results;
     private final GenericCrossService crosses;
     private final bo.edu.umss.mercado.response.DuplicateReviewService duplicates;
-    public SurveyWorkspaceController(SurveyWorkspaceService workspaces, SurveyResponseRepository responses, DraftSurveyService drafts, SurveyPublicationService publications,bo.edu.umss.mercado.statistics.LiveResultsService live,bo.edu.umss.mercado.statistics.WorkspaceResultsService results,GenericCrossService crosses,bo.edu.umss.mercado.response.DuplicateReviewService duplicates) {
-        this.workspaces=workspaces;this.responses=responses;this.drafts=drafts;this.publications=publications;this.duplicates=duplicates;
+    private final bo.edu.umss.mercado.simulation.ResponseSimulationService simulations;
+    public SurveyWorkspaceController(SurveyWorkspaceService workspaces, SurveyResponseRepository responses, DraftSurveyService drafts, SurveyPublicationService publications,bo.edu.umss.mercado.statistics.LiveResultsService live,bo.edu.umss.mercado.statistics.WorkspaceResultsService results,GenericCrossService crosses,bo.edu.umss.mercado.response.DuplicateReviewService duplicates,bo.edu.umss.mercado.simulation.ResponseSimulationService simulations) {
+        this.workspaces=workspaces;this.responses=responses;this.drafts=drafts;this.publications=publications;this.duplicates=duplicates;this.simulations=simulations;
         this.live=live;
         this.results=results;
         this.crosses=crosses;
@@ -44,9 +45,9 @@ public class SurveyWorkspaceController {
     @GetMapping({"/{slug}","/{slug}/{section}"})
     String workspace(@PathVariable String slug,@PathVariable(required=false) String section,@RequestParam(defaultValue="") String version,
                      @RequestParam(defaultValue="NO_DECLARADO") String origin,@RequestParam(defaultValue="") String from,@RequestParam(defaultValue="") String until,
-                     @RequestParam(defaultValue="") String row,@RequestParam(defaultValue="") String column,java.security.Principal actor,Model model,HttpServletResponse response) {
+                     @RequestParam(defaultValue="") String row,@RequestParam(defaultValue="") String column,@RequestParam(defaultValue="TODOS") String origen,java.security.Principal actor,Model model,HttpServletResponse response) {
         section=section==null?"resumen":section;
-        if(!List.of("resumen","versiones","respuestas","resultados","importar","reportes","analisis-automatico").contains(section)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if(!List.of("resumen","versiones","respuestas","resultados","importar","reportes","analisis-automatico","simular").contains(section)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var w=workspaces.open(slug,version);
         response.setHeader("Cache-Control","no-store");model.addAttribute("workspace",w);model.addAttribute("workspaceSection",section);
         model.addAttribute("counts",workspaces.counts(w));
@@ -69,11 +70,58 @@ public class SurveyWorkspaceController {
             model.addAttribute("resultsOwner",bo.edu.umss.mercado.data.CanonicalJson.hash(actor.getName()));
             model.addAttribute("prepared",workspaces.preparations(w));model.addAttribute("savedAnalyses",workspaces.analyses(w));
             model.addAttribute("resultsMode","total");model.addAttribute("resultCuts",w.legacy()?List.of():results.cuts(slug));
-            model.addAttribute("resultsFrom","");model.addAttribute("resultsUntil","");model.addAttribute("selectedVersions",List.of(w.selected().id()));
+            model.addAttribute("resultsFrom","");model.addAttribute("resultsUntil","");if(!bo.edu.umss.mercado.statistics.WorkspaceResultsService.ORIGIN_FILTERS.contains(origen)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Selecciona qué envíos incluir según su origen.");model.addAttribute("resultsOrigin",origen);model.addAttribute("selectedVersions",List.of(w.selected().id()));
         }
         if(section.equals("reportes")) {model.addAttribute("savedReports",workspaces.reports(w));model.addAttribute("savedAnalyses",workspaces.analyses(w));}
         if(section.equals("importar")) {model.addAttribute("savedImports",workspaces.imports(w));model.addAttribute("savedWorkbooks",workspaces.workbooks(w));}
+        if(section.equals("simular")&&!w.legacy()&&!w.selected().draft()) {
+            model.addAttribute("simulationBatches",simulations.batches(w.selected().id()));
+            model.addAttribute("simulationRequestId",java.util.UUID.randomUUID().toString());
+            model.addAttribute("simulationMax",bo.edu.umss.mercado.simulation.ResponseSimulationService.MAX_RESPONSES);
+            if(!model.containsAttribute("simulationForm")) model.addAttribute("simulationForm",SIMULATION_DEFAULTS);
+        }
         return "workspace";
+    }
+    /** Valores iniciales del formulario: los del generador mixto de los ejercicios de clase. */
+    private static final Map<String,String> SIMULATION_DEFAULTS=Map.of("count","50","generator","MIXTO","seed","23","multiplier","21","increment","13","modulus","16384");
+    @PostMapping("/{slug}/simular")
+    String simulate(@PathVariable String slug,@RequestParam String version,@RequestParam(defaultValue="") String requestId,
+                    @RequestParam(defaultValue="") String count,@RequestParam(defaultValue="") String generator,@RequestParam(defaultValue="") String seed,
+                    @RequestParam(defaultValue="") String multiplier,@RequestParam(defaultValue="") String increment,@RequestParam(defaultValue="") String modulus,
+                    Principal actor,org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
+        var w=simulationWorkspace(slug,version);
+        try {
+            int n;
+            try { n=Integer.parseInt(count.trim()); }
+            catch(NumberFormatException ex) { throw new bo.edu.umss.mercado.simulation.SimulationInputException("Revise el dato: cantidad de envíos. Debe ser un número entero."); }
+            var settings=bo.edu.umss.mercado.simulation.GeneratorSettings.read(generator,seed,multiplier,increment,modulus,simulations::assignedSeed);
+            simulations.simulate(slug,w.selected().id(),requestId,n,settings,actor.getName());
+            redirect.addFlashAttribute("simulationMessage",(n==1?"Se generó 1 envío simulado":"Se generaron "+n+" envíos simulados")+" con "+settings.description()+". Quedaron clasificados como sintéticos.");
+        } catch(bo.edu.umss.mercado.simulation.SimulationInputException ex) {
+            redirect.addFlashAttribute("simulationError",ex.getMessage());
+            var form=new java.util.LinkedHashMap<String,String>();
+            form.put("count",count);form.put("generator",generator);form.put("seed",seed);form.put("multiplier",multiplier);form.put("increment",increment);form.put("modulus",modulus);
+            redirect.addFlashAttribute("simulationForm",form);
+        }
+        return "redirect:"+w.link("simular");
+    }
+    @PostMapping("/{slug}/simular/{batch}/eliminar")
+    String deleteSimulation(@PathVariable String slug,@PathVariable String batch,@RequestParam String version,@RequestParam(defaultValue="false") boolean confirm,
+                            Principal actor,org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
+        var w=simulationWorkspace(slug,version);
+        try {
+            if(!confirm) throw new bo.edu.umss.mercado.simulation.SimulationInputException("Marca la confirmación para eliminar los envíos del lote.");
+            int deleted=simulations.delete(slug,batch,actor.getName());
+            redirect.addFlashAttribute("simulationMessage",deleted==1?"Se eliminó 1 envío simulado del lote.":"Se eliminaron "+deleted+" envíos simulados del lote.");
+        } catch(bo.edu.umss.mercado.simulation.SimulationInputException ex) {
+            redirect.addFlashAttribute("simulationError",ex.getMessage());
+        }
+        return "redirect:"+w.link("simular");
+    }
+    private SurveyWorkspaceService.Workspace simulationWorkspace(String slug,String version) {
+        var w=workspaces.open(slug,version);
+        if(w.legacy()||w.selected().draft()) throw new ResponseStatusException(HttpStatus.CONFLICT,"La simulación de respuestas trabaja con versiones publicadas desde el editor.");
+        return w;
     }
     record Completeness(String label,Number answered,Number base,Number percentage) {}
     private List<Completeness> completeness(Map<String,Object> result){

@@ -23,6 +23,7 @@ mvn "-Dspring-boot.run.profiles=dev" spring-boot:run
 7. **Resultados** enlaza los conjuntos y análisis guardados de esa versión y abre la preparación ya seleccionada. El análisis conduce a sus gráficos y cruces existentes.
 8. **Importar** permite cargar CSV/XLSX directamente para la versión publicada elegida y consultar sus lotes/libros. La selección se conserva al elegir hoja, revisar correspondencias o corregir un error de carga. La simplificación del asistente corresponde al paso 3.
 9. **Reportes y plantillas** muestra reportes de esa versión, ofrece generar desde un análisis concreto y permite crear una plantilla con regreso al mismo espacio.
+10. **Simular** genera envíos de prueba en la versión publicada con un generador Mixto, Multiplicativo o Random; quedan clasificados como sintéticos y se pueden excluir en Resultados (`docs/SIMULACION.md`).
 
 ## Organización y contexto
 

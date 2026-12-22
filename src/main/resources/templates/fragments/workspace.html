@@ -10,6 +10,8 @@
       <a th:each="item : ${ {'resumen','versiones','resultados','importar','reportes'} }" th:href="${workspace.link(item)}" th:attr="aria-current=${(workspaceSection == item or (workspaceSection == 'respuestas' and item == 'resultados')) ? 'page' : null}" th:text="${item == 'reportes' ? 'Reportes' : #strings.capitalize(item)}"></a>
       <a th:if="${!workspace.legacy}" th:href="${workspace.link('analisis-automatico')}"
          th:attr="aria-current=${workspaceSection == 'analisis-automatico' ? 'page' : null}">Análisis automático</a>
+      <a th:if="${!workspace.legacy}" th:href="${workspace.link('simular')}"
+         th:attr="aria-current=${workspaceSection == 'simular' ? 'page' : null}">Simular</a>
     </nav>
   </div>
 </section>
