@@ -71,6 +71,33 @@ class WorkspaceResultsIntegrationTest {
         mvc.perform(get(exported.get("url").toString()).session(session)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Comentario de prueba")));
     }
+    @Test void questionAnswersShowOnlyTheSubmissionsInsideTheUnivariateCut() throws Exception {
+        String version=publish(),yes=response(version,"SI",2),unknown=response(version,"NO_SABE",5);
+        var session=new MockHttpSession();
+        String frame=load(version,session,false).get("frameId").toString(),view=path(version)+"?origen=TODOS";
+        var category=new ReportCrossCuts.Cut("original",List.of("SI"),List.of());
+        var range=new ReportCrossCuts.Cut("original",List.of(),List.of(new ReportCrossCuts.Range("3","5")));
+        mvc.perform(get(path(version)+"/pregunta").session(session).param("frameId",frame).param("questionId","q1")
+                .param("cut",CanonicalJson.json(category)).param("back",view)).andExpect(status().isOk())
+                .andExpect(content().string(containsString("Corte aplicado: <strong>Sí</strong>")))
+                .andExpect(content().string(containsString("/admin/respuestas/"+yes)))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("/admin/respuestas/"+unknown))))
+                .andExpect(content().string(containsString("href=\""+view+"#question=q1\"")));
+        mvc.perform(get(path(version)+"/pregunta").session(session).param("frameId",frame).param("questionId","duracion")
+                .param("cut",CanonicalJson.json(range)).param("back","https://ejemplo.test/")).andExpect(status().isOk())
+                .andExpect(content().string(containsString("/admin/respuestas/"+unknown)))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("/admin/respuestas/"+yes))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("ejemplo.test"))));
+        mvc.perform(get(path(version)+"/pregunta").session(session).param("frameId",frame).param("questionId","q1"))
+                .andExpect(status().isOk()).andExpect(content().string(containsString("/admin/respuestas/"+yes)))
+                .andExpect(content().string(containsString("/admin/respuestas/"+unknown)))
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("Corte aplicado"))));
+        for(String invalid:List.of("{","null","{\"source\":\"otra\",\"values\":[\"SI\"]}","{\"source\":\"original\",\"values\":[\"INEXISTENTE\"]}"))
+            mvc.perform(get(path(version)+"/pregunta").session(session).param("frameId",frame).param("questionId","q1").param("cut",invalid))
+                    .andExpect(status().isBadRequest());
+        mvc.perform(get(path(version)+"/pregunta").session(session).param("frameId",frame).param("questionId","contacto")
+                .param("cut",CanonicalJson.json(category))).andExpect(status().isBadRequest());
+    }
     @Test void temporaryConsultationCanSaveItsRecipeAndApplyToAnotherCompatibleSurvey() throws Exception {
         String first=publish(),second=publish();
         response(first,"SI",2);response(first,"SI",5);response(second,"NO_SABE",90);

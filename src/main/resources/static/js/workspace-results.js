@@ -58,12 +58,24 @@ if(typeof document!=='undefined')(()=>{
   for(const button of consultationButtons)button.addEventListener('click',()=>void showView(button.dataset.resultsConsultation));
   const scope='workspace-results:'+JSON.stringify([root.dataset.resultsRoot,root.dataset.resultsVersion,root.dataset.resultsVersions,root.dataset.resultsFrom,root.dataset.resultsUntil,root.dataset.resultsCut,root.dataset.resultsAllVersions]);
   const questionSettings=new Map();
+  const cutsKey=scope+':cortes:'+(root.dataset.resultsOrigin||'');
+  // Los cortes guardados valen solo para la misma carga: otra puede tener otros valores.
+  const restoreCuts=()=>{
+    try{
+      const saved=JSON.parse(sessionStorage.getItem(cutsKey)||'{}');
+      if(saved.frameId!==frameId)return;
+      for(const [id,cut] of Object.entries(saved.cuts||{}))if(!questionSettings.has(id))questionSettings.set(id,{title:'',comment:'',cut});
+    }catch{}
+  };
   const pendingQuestionCuts=new Set();
+  // Al salir, el navegador cancela las consultas pendientes: no es un rechazo y el corte se conserva.
+  let leaving=false;
+  window.addEventListener('beforeunload',()=>{leaving=true;});
   const questionEndpoint=(action,params)=>'/admin/espacio/'+encodeURIComponent(root.dataset.resultsRoot)+'/resultados/consulta/'+action+'?'+new URLSearchParams(params);
   const cutSources=async question=>{
     const response=await fetchResults(questionEndpoint('fuentes',{frameId,question}));
     const data=await json(response);
-    if(!response.ok)throw Error(data.message);
+    if(!response.ok)throw Error(data.message||'No se pudieron cargar las opciones del corte. Vuelve a intentarlo.');
     return data.sources;
   };
   const univariateDialog=univariatePanel.querySelector('#cross-cut-dialog');
@@ -75,7 +87,8 @@ if(typeof document!=='undefined')(()=>{
   const styles=()=>Object.fromEntries([...prefs].map(([id,values])=>[id,[...values]]));
   const persist=()=>{
     const representations=styles();
-    try{sessionStorage.setItem(scope,JSON.stringify(representations));}catch{}
+    const cuts=Object.fromEntries([...questionSettings].filter(([,settings])=>settings.cut).map(([id,settings])=>[id,settings.cut]));
+    try{sessionStorage.setItem(scope,JSON.stringify(representations));sessionStorage.setItem(cutsKey,JSON.stringify({frameId,cuts}));}catch{}
     for(const [id,{title,comment,cut,cutRepresentations,included}] of questionSettings)if(representations[id]){
       const selected=representations[id];
       representations[id]={title,comment,cut,representations:included===false?[]:cut&&selected.length?cutRepresentations||selected:selected};
@@ -112,7 +125,14 @@ if(typeof document!=='undefined')(()=>{
   const observer=typeof IntersectionObserver==='undefined'?null:new IntersectionObserver(entries=>entries.filter(entry=>entry.isIntersecting).forEach(entry=>{drawChart(entry.target);observer.unobserve(entry.target);}),{rootMargin:'300px'});
   function drawQuestion(section,v,cuttable){
     const answerButton=section.querySelector('[data-question-answers]'),answerPanel=section.querySelector('[data-question-answers-panel]');
-    answerButton.addEventListener('click',()=>{const url=new URL('/admin/espacio/'+encodeURIComponent(root.dataset.resultsRoot)+'/resultados/pregunta',location.origin);url.searchParams.set('frameId',frameId);url.searchParams.set('questionId',v.question_id);location.assign(url);});
+    answerButton.addEventListener('click',()=>{
+      const url=new URL('/admin/espacio/'+encodeURIComponent(root.dataset.resultsRoot)+'/resultados/pregunta',location.origin);
+      url.searchParams.set('frameId',frameId);url.searchParams.set('questionId',v.question_id);
+      url.searchParams.set('back',location.pathname+location.search);
+      const cut=questionSettings.get(v.question_id)?.cut;
+      if(cut)url.searchParams.set('cut',JSON.stringify(cut));
+      location.assign(url);
+    });
     const container=section.querySelector('.result-representations'),figures=section.querySelector('[data-result-charts]'),available=resultRepresentations(v);
     if(!prefs.has(v.question_id))prefs.set(v.question_id,new Set(['table','columns']));const selected=prefs.get(v.question_id);
     for(const name of [...selected])if(!available.some(([key,,enabled])=>key===name&&enabled)&&!(['text','textarea'].includes(v.original_type)&&['histogram','polygon','ogive','box'].includes(name)))selected.delete(name);
@@ -209,10 +229,10 @@ if(typeof document!=='undefined')(()=>{
         const csrf=report.elements.namedItem('_csrf');
         const response=await fetchResults(questionEndpoint('univariado',{frameId:expectedFrame}),{method:'POST',
           headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf.value},
-          body:JSON.stringify({id,included:true,title:variable.label,comment:'',representations,cut})});
+          body:JSON.stringify({id,included:true,title:variable.label,comment:'',representations,sensitiveAcknowledged:false,cut})});
         const data=await json(response);
         if(token!==generation||expectedFrame!==frameId||!section.isConnected)return;
-        if(!response.ok)throw Error(data.message);
+        if(!response.ok)throw Error(data.message||'No se pudo aplicar el corte. Vuelve a intentarlo.');
         settings.cut=cut;questionSettings.set(id,settings);quick.render();
         showOriginal(false);preview.innerHTML=data.html;
         preview.firstElementChild.hidden=!selected.has('table');
@@ -230,7 +250,7 @@ if(typeof document!=='undefined')(()=>{
         dispose=window.ReportCharts(preview,{analysis:{result:{variables:[data.variable]}}});
         message.textContent='Corte aplicado a esta pregunta.';
       }catch(error){
-        if(token!==generation||expectedFrame!==frameId)return;
+        if(leaving||token!==generation||expectedFrame!==frameId)return;
         settings.cut=null;persist();
         showOriginal(true);message.textContent=error.message;
       }finally{
@@ -282,7 +302,10 @@ if(typeof document!=='undefined')(()=>{
     try{
       const response=await fetchResults(url,{signal:request.signal,headers:{Accept:'application/json'}});const payload=await json(response);if(!response.ok)throw Error(payload.message||'No se pudieron cargar los datos.');if(!coordinator.current(token))return;
       dispose();content.querySelectorAll('[data-result-question]').forEach(section=>section._disposeCut?.());
-      content.innerHTML=payload.html;frameId=payload.frameId;sessionLost=false;report.elements.frameId.value=frameId;if(save)save.elements.frameId.value=frameId;if(exportForm)exportForm.elements.frameId.value=frameId;
+      // Las respuestas abiertas se numeran por carga: el mismo número puede ser otro texto en la siguiente.
+      let droppedCuts=false;
+      if(frameId&&frameId!==payload.frameId)for(const settings of questionSettings.values())if(settings.cut?.source==='original-text'){settings.cut=null;droppedCuts=true;}
+      content.innerHTML=payload.html;frameId=payload.frameId;restoreCuts();sessionLost=false;report.elements.frameId.value=frameId;if(save)save.elements.frameId.value=frameId;if(exportForm)exportForm.elements.frameId.value=frameId;
       if([...consultations.values()].some(view=>view.frameId!==frameId)||activeView!=='univariate'){
         for(const view of consultations.values())view.dispose();
         consultations.clear();consultationPanel.replaceChildren();
@@ -297,7 +320,7 @@ if(typeof document!=='undefined')(()=>{
       });
       const target=new URLSearchParams(location.hash.slice(1)).get('question');
       if(target){const index=payload.result.variables.findIndex(v=>v.question_id===target);const section=content.querySelector('[data-variable-index="'+index+'"]');section?.scrollIntoView({block:'start'});}
-      status.textContent='Datos cargados al '+new Date(payload.cutoff).toLocaleString('es-BO',{timeZone:'America/La_Paz'})+' · Hora de Bolivia. Se conservan hasta pulsar Actualizar todos.';
+      status.textContent='Datos cargados al '+new Date(payload.cutoff).toLocaleString('es-BO',{timeZone:'America/La_Paz'})+' · Hora de Bolivia. Se conservan hasta pulsar Actualizar todos.'+(droppedCuts?' Se quitaron los cortes por respuestas originales; vuelve a elegirlos con los datos nuevos.':'');
     }catch(error){if(!coordinator.current(token))return;status.textContent=(frameId?'Se conserva la última carga. ':'')+(error.name==='AbortError'?'La carga tardó demasiado. Vuelve a intentar.':error.message);}
     finally{clearTimeout(timeout);if(coordinator.current(token)){busy=false;refresh.disabled=false;content.setAttribute('aria-busy','false');content.querySelectorAll('.question-refreshing').forEach(e=>e.remove());buttons();}}
   }
@@ -307,6 +330,6 @@ if(typeof document!=='undefined')(()=>{
   exportForm?.addEventListener('submit',async event=>{event.preventDefault();if(busy||sessionLost||!frameId)return;busy=true;buttons();status.textContent='Preparando descarga de respuestas…';try{const response=await fetchResults(responseExportAction(exportForm,event.submitter),{method:'POST',body:new URLSearchParams(new FormData(exportForm))});if(!response.ok){const data=await json(response);throw Error(data.message||'No se pudo descargar.');}const type=response.headers.get('Content-Type')||'';if(!type.includes('text/csv')&&!type.includes('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'))throw Error('La respuesta no contiene una exportación válida.');const blob=await response.blob();if(!blob.size)throw Error('El archivo descargado está vacío.');const href=URL.createObjectURL(blob),link=document.createElement('a');link.href=href;link.download=responseExportFilename(response.headers.get('Content-Disposition'),!type.includes('text/csv'));link.click();setTimeout(()=>URL.revokeObjectURL(href),1000);status.textContent='Archivo recibido para descarga. Se conservan la carga y las elecciones mostradas.';}catch(error){status.textContent=error.message;}finally{busy=false;buttons();}});
   const all=root.querySelector('[data-all-versions]');if(all){const choices=[...root.querySelectorAll('input[name=versionId]')];const sync=()=>choices.forEach(input=>{input.disabled=all.checked;if(all.checked)input.checked=true;});all.addEventListener('change',sync);sync();root.querySelector('.cut-selection').addEventListener('submit',event=>{if(!all.checked&&!choices.some(input=>input.checked)){event.preventDefault();choices[0]?.setCustomValidity('Selecciona al menos una versión.');choices[0]?.reportValidity();}});choices.forEach(input=>input.addEventListener('change',()=>choices.forEach(i=>i.setCustomValidity(''))));}
   window.addEventListener('resize',()=>charts.forEach(chart=>chart.resize()));window.addEventListener('pagehide',()=>{coordinator.invalidate();controller?.abort();dispose();});
-  window.addEventListener('pageshow',event=>{if(event.persisted)update(false);});
+  window.addEventListener('pageshow',event=>{leaving=false;if(event.persisted)update(false);});
   update(false);
 })();

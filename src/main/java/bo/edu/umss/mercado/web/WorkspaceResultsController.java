@@ -7,12 +7,14 @@ import bo.edu.umss.mercado.reporting.ReportCustomization;
 import bo.edu.umss.mercado.reporting.ReportCrossCuts;
 import bo.edu.umss.mercado.reporting.ResultConsultations;
 import jakarta.servlet.http.*;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.*;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.UriUtils;
 import org.springframework.http.*;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.context.Context;
@@ -250,8 +252,30 @@ public class WorkspaceResultsController {
         return Map.of("definition",definition,"projection",NumericNormalization.project(definition,texts,answers.get("label").toString()),"rows",texts.stream().map(t->Map.of("original",t,"value",mappings.getOrDefault(NumericNormalization.key(t),"Pendiente: excluido"))).toList());
     }
     @GetMapping("/pregunta")
-    String questionPage(@PathVariable String slug,@RequestParam String frameId,@RequestParam String questionId,Principal actor,HttpSession session,HttpServletResponse response,Model model){
-        response.setHeader("Cache-Control","no-store");var snapshot=cached(slug,frameId,session);model.addAttribute("answers",results.questionAnswers(snapshot,questionId,actor.getName(),true));model.addAttribute("back","/admin/espacio/"+slug+"/resultados");return "workspace-question-answers";
+    @SuppressWarnings("unchecked")
+    String questionPage(@PathVariable String slug,@RequestParam String frameId,@RequestParam String questionId,
+                        @RequestParam(defaultValue="") String cut,@RequestParam(defaultValue="") String back,
+                        Principal actor,HttpSession session,HttpServletResponse response,Model model){
+        response.setHeader("Cache-Control","no-store");
+        var snapshot=cached(slug,frameId,session);
+        var answers=results.questionAnswers(snapshot,questionId,actor.getName(),true);
+        var rows=(List<Map<String,Object>>)answers.get("rows");
+        if(!cut.isBlank()){
+            var selected=consultations.cutAnswers(snapshot,questionId,readCut(cut),rows);
+            rows=selected.rows();
+            model.addAttribute("cut",selected);
+        }
+        model.addAttribute("answers",answers);
+        model.addAttribute("rows",rows);
+        String target="/admin/espacio/"+slug+"/resultados";
+        model.addAttribute("back",(back.startsWith(target)?back:target)+"#question="+UriUtils.encode(questionId,StandardCharsets.UTF_8));
+        return "workspace-question-answers";
+    }
+    private static ReportCrossCuts.Cut readCut(String json){
+        ReportCrossCuts.Cut cut=null;
+        try{cut=CanonicalJson.read(json,ReportCrossCuts.Cut.class);}catch(RuntimeException ignored){}
+        if(cut==null)throw new IllegalArgumentException("El corte no es válido.");
+        return cut;
     }
     @GetMapping("/cortes/nuevo")
     String newCut(@PathVariable String slug,@RequestParam String version,@RequestParam(required=false) List<String> versionId,@RequestParam(defaultValue="false") boolean allVersions,

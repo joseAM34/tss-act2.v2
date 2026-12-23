@@ -75,6 +75,19 @@ public class ResultConsultations {
         field(frame,question.id());
         return reports.consultationQuestion(frame.logical(),frame.result(),question);
     }
+    public record CutAnswers(String label,int total,List<Map<String,Object>> rows) {}
+    /** Respuestas que entran en el corte de una pregunta, con el mismo criterio que su tabla univariada. */
+    @SuppressWarnings("unchecked")
+    public CutAnswers cutAnswers(Snapshot frame,String id,ReportCrossCuts.Cut cut,List<Map<String,Object>> rows){
+        var axis=cuts.resolve(frame.logical(),id,cut);
+        var matrix=(List<Map<String,Object>>)frame.logical().get("matrix");
+        var included=new HashSet<Object>();
+        for(int i=0;i<matrix.size();i++){
+            var positions=axis.assignments().get(i);
+            if(positions!=null&&!positions.isEmpty())included.add(matrix.get(i).get("response_id"));
+        }
+        return new CutAnswers(String.join(", ",axis.labels()),rows.size(),rows.stream().filter(row->included.contains(row.get("id"))).toList());
+    }
     public List<Map<String,Object>> compatibility(Snapshot frame,String row,boolean exploratory){
         if(!allowsIndependence(frame))return List.of();
         return composer.compatibility(frame.logical(),new ReportCrossComposer.Pair(null,row,null,null,true,exploratory));
