@@ -2,32 +2,40 @@
 
 Las preguntas `herramientas_tecnologicas` y `areas_emergentes` de la encuesta a empleadores son texto libre. Sin diccionario, Resultados solo muestra la cobertura «Con respuesta / Sin respuesta». La auditoría lo leyó como respuestas de sí o no, que no dicen qué herramientas se demandan.
 
-Para ver las herramientas agrupadas por tema:
+La agrupación viene con la aplicación, en `src/main/resources/dictionaries/herramientas-tecnologicas.txt`. Para usarla:
 
-1. En Render, abre **Panel de gestión → encuesta de empleadores → Resultados**.
-2. Elige la pregunta de herramientas y abre el engranaje de **Coincidencias**.
-3. En **Agrupación de términos**, pega las reglas de abajo. Previsualiza, revisa y guarda.
-4. Pulsa **Actualizar esta pregunta** y captura la tabla y el gráfico de menciones.
+1. Abre **Panel de gestión → encuesta de empleadores → Resultados** y elige la pregunta de herramientas.
+2. Abre el engranaje de **Coincidencias** y, en **Agrupación de términos**, pulsa **Usar esta agrupación**.
+3. Revisa los temas, marca la casilla y guarda. Repite los pasos en `areas_emergentes` si la necesitas.
 
-Cada respuesta cuenta una vez por tema, con un denominador explícito: las respuestas con valor. Las respuestas que no mencionan ningún tema aparecen como «sin coincidencia». Ninguna se reclasifica ni se borra. Revisa la vista previa y añade las variantes reales que falten antes de guardar.
+La agrupación se guarda como diccionario privado: se aplica solo a esa pregunta y no afecta a otros textos. El botón propone; nada cambia hasta guardar. Una vez guardada, Resultados abre esa pregunta con el gráfico y la tabla de temas, de mayor a menor.
+
+Cada respuesta cuenta una vez por tema, con un denominador explícito: las respuestas con valor. Las respuestas que no mencionan ningún tema aparecen como «sin coincidencia». Ninguna se reclasifica ni se borra. La lista incluye variantes y errores de escritura frecuentes («phyton», «maching learning»). Si aparecen variantes nuevas, se añaden antes de guardar.
+
+Las reglas actuales son:
 
 ```text
-Cloud=cloud|nube|aws|amazon web services|azure|google cloud|gcp|computacion en la nube
-Contenedores y DevOps=docker|kubernetes|k8s|devops|ci cd|jenkins|gitlab|github actions|terraform
-Control de versiones=git|github|bitbucket
-Inteligencia artificial=inteligencia artificial|ia|ai|machine learning|aprendizaje automatico|deep learning|chatgpt|llm|ia generativa|copilot
-Datos y analítica=big data|power bi|tableau|data science|ciencia de datos|analitica|business intelligence|bi|etl|spark|databricks
-Bases de datos=sql|postgresql|postgres|mysql|oracle|sql server|mongodb|nosql|base de datos|bases de datos
-Desarrollo web=react|angular|vue|node|nodejs|javascript|typescript|html|css|laravel|django|spring|spring boot
-Lenguajes backend=java|python|c#|net|dotnet|php|go|golang|kotlin
-Desarrollo móvil=flutter|android|ios|react native|desarrollo movil|aplicaciones moviles|swift
-Ciberseguridad=ciberseguridad|seguridad informatica|seguridad de la informacion|ethical hacking|pentesting|iso 27001
-Redes e infraestructura=redes|cisco|linux|servidores|virtualizacion|vmware|infraestructura
-ERP y sistemas empresariales=erp|sap|odoo|crm|salesforce
-Metodologías ágiles=scrum|agile|agil|agiles|kanban|jira
-Automatización y RPA=rpa|automatizacion|uipath|power automate|n8n
-Blockchain=blockchain|cadena de bloques|smart contracts
-IoT=iot|internet de las cosas|arduino|raspberry
+Inteligencia artificial=inteligencia artificial|inteligencia artifical|inteligente artificial|ia|ai|ia generativa|machine learning|maching learning|aprendizaje automatico|deep learning|agentes inteligentes|llm|mcp|prompts|promts
+Asistentes de programación con IA=asistentes de programacion|claude|claude code|cursor|copilot|github copilot|codex|antigravity|kiro|opencode|chatgpt
+Computación en la nube=computacion en la nube|cloud|cloud computing|nube|aws|amazon web services|azure|google cloud|gcp|vercel|supabase
+Contenedores y DevOps=contenedores y devops|contenedores|docker|dockers|kubernetes|k8s|devops|ci cd|jenkins|gitlab|gitlab ci|github actions|terraform
+Control de versiones=control de versiones|gestion de versiones|git|git hub|github|bitbucket
+Análisis y ciencia de datos=analisis de datos|ciencia de datos|analitica de datos|big data|data science|data warehouse|power bi|tableau|business intelligence|etl|spark|databricks|pandas|excel
+Bases de datos=bases de datos|base de datos|bd|db|sql|sql server|postgresql|postgreesql|postgres|mysql|oracle|mongodb|nosql
+Lenguajes de programación=lenguajes de programacion|lenguaje de programacion|python|phyton|java|kotlin|c#|c++|net|php|go|golang|rust
+Desarrollo de software=desarrollo de software|ingenieria de software|ing de software|arquitectura de software
+Desarrollo web=desarrollo web|programacion web|herramientas web|aplicaciones web|frontend|backend|react|angular|vue|next|node|nodejs|javascript|typescript|html|css|tailwind|laravel|django|spring|spring boot
+Desarrollo móvil=desarrollo movil|programacion movil|aplicaciones moviles|apps moviles|flutter|react native|android|ios|swift
+Entornos de desarrollo=entornos de desarrollo|entorno de desarrollo|visual studio code|visual studio|visual code|vs code|jetbrains|jet brains
+Marcos de trabajo=marcos de trabajo|framework|frameworks
+APIs e integración=api|apis|microservicios|postman|graphql|grpc|interoperabilidad
+Pruebas de software=pruebas de software|playwright|playright|selenium|sonarqube|qa
+Ciberseguridad=ciberseguridad|ciber seguridad|seguridad informatica|seguridad de la informacion|seguridad de sistemas|ethical hacking|pentesting|iso 27001
+Redes e infraestructura=redes e infraestructura|redes|infraestructura|cisco|linux|servidores|virtualizacion|vmware
+Redes sociales=redes sociales
+Sistemas empresariales=sistemas empresariales|erp|sap|odoo|crm|salesforce|bpm
+Metodologías ágiles=metodologias agiles|scrum|agile|agil|agiles|kanban|jira|trello|product owner
+Automatización de procesos=automatizacion de procesos|automatizacion|automatizaciones|rpa|uipath|power automate|n8n
+Cadena de bloques=cadena de bloques|blockchain|smart contracts|solidity
+Internet de las cosas=internet de las cosas|iot|arduino|raspberry|esp32
 ```
-
-Para `areas_emergentes` se pueden reutilizar las mismas reglas desde el diccionario global, en el pie de página: **Opciones de encuestas → Alimentar diccionario**.

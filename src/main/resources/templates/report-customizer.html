@@ -3,13 +3,14 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Personalizar reporte</title>
 <link rel="stylesheet" th:href="@{/css/app.css}"><link rel="stylesheet" th:href="@{/css/survey-editor.css}"><link rel="stylesheet" th:href="@{/css/report-customizer.css}">
 <script defer th:src="@{/js/change-check.js}"></script>
+<script defer th:src="@{/js/variable-names.js}"></script>
 <script defer th:src="@{/js/report-session.js}"></script>
 <script defer th:src="@{/js/offline-statistics.js}"></script>
-<script defer th:src="@{/js/multivariable-tabulation.js(v='6')}"></script>
-<script defer th:src="@{/js/report-offline.js}"></script>
-<script defer th:src="@{/js/report-tabulation-editor.js(v='11')}"></script>
+<script defer th:src="@{/js/multivariable-tabulation.js(v='7')}"></script>
+<script defer th:src="@{/js/report-offline.js(v='4')}"></script>
+<script defer th:src="@{/js/report-tabulation-editor.js(v='12')}"></script>
 <script defer th:src="@{/js/report-cross-cuts.js(v='5')}"></script>
-<script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script><script defer th:src="@{/js/report-charts.js(v='2')}"></script><script defer th:src="@{/js/report-draft.js}"></script><script defer th:src="@{/js/report-question-filters.js}"></script><script defer th:src="@{/js/report-local.js}"></script><script defer th:src="@{/js/report-customizer.js}"></script><link rel="stylesheet" th:href="@{/css/report-presentation.css}"><script defer th:src="@{/js/report-guides.js}"></script></head>
+<script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script><script defer th:src="@{/js/report-charts.js(v='4')}"></script><script defer th:src="@{/js/report-draft.js}"></script><script defer th:src="@{/js/report-question-filters.js}"></script><script defer th:src="@{/js/report-local.js(v='2')}"></script><script defer th:src="@{/js/report-customizer.js(v='2')}"></script><link rel="stylesheet" th:href="@{/css/report-presentation.css}"><script defer th:src="@{/js/report-guides.js}"></script></head>
 <body><header th:replace="~{fragments/layout :: header('admin')}"></header><div th:replace="~{fragments/layout :: adminBar}"></div>
 <main class="container page-main draft-editor" id="contenido" data-report-customizer th:attr="data-draft-owner=${reportDraftOwner},data-recovery-only=${localRecoveryOnly == true}">
 <a class="back-link" th:href="${workspace != null ? workspace.link('reportes') : '/admin/reportes'}">← Reportes</a>
@@ -27,6 +28,7 @@
   <small>Conserva esta pestaña abierta. Los cambios pendientes todavía no están registrados en el servidor.</small>
 </aside>
 <aside class="review-card" aria-label="Respaldo local de personalización"><p id="custom-draft-status" role="status">Preparando respaldo local…</p><p class="field-hint">La copia dura siete días en este navegador e incluye tus textos y elecciones. No guarda respuestas de encuestados ni sustituye guardar el reporte o la plantilla.</p></aside>
+<textarea th:replace="~{fragments/variable-names :: data}"></textarea>
 <textarea id="custom-bootstrap" hidden th:text="${customBootstrap}" aria-label="Configuración inicial"></textarea>
 <form id="custom-form" th:action="@{/admin/reportes/personalizar/generar}" method="post" class="data-form">
 <section data-custom-screen="reporte"><div class="custom-columns"><section class="review-card"><h2 th:text="${templateEditState != null and templateEditState.editing ? 'Presentación de la plantilla' : 'Datos del reporte'}"></h2>

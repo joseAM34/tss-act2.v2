@@ -109,7 +109,7 @@ Después de revisar este editor local: vista previa, publicación transaccional,
 
 Al editar texto corto, texto largo, correo, teléfono o enlace se puede indicar la longitud mínima y máxima. Si la pregunta es opcional puede dejarse vacía. Los topes son 1000 caracteres para texto corto, correo y enlace, 2000 para texto largo y 30 para teléfono, que exige al menos cinco dígitos. La ayuda de la pregunta permite explicar el formato esperado. Se conservan tildes, espacios y símbolos como los de C++ y .NET.
 
-Los campos de definición existentes min y max representan límites numéricos en enteros y longitudes en los tipos anteriores. Cada publicación conserva sus reglas. El navegador orienta al escribir y el servidor valida antes de persistir. Los controles de texto se rechazan en la captura pública, salvo tabulaciones y saltos de línea del texto largo. La recepción histórica sigue usando la versión seleccionada y mantiene el límite anterior de 8000 caracteres para texto sin máximo definido.
+Los campos de definición existentes min y max representan límites numéricos en enteros y longitudes en los tipos anteriores. Cada publicación conserva sus reglas. El navegador orienta al escribir y el servidor valida antes de persistir. Los controles de texto se rechazan en la captura pública, salvo tabulaciones y saltos de línea del texto largo. También se rechaza un texto corto o largo sin ninguna letra ni número. La recepción histórica sigue usando la versión seleccionada y mantiene el límite anterior de 8000 caracteres para texto sin máximo definido.
 
 ## Configurar una condición de aparición
 

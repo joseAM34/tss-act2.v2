@@ -66,20 +66,27 @@ La receta actualizada con Docentes pasa 42 pruebas focalizadas de plantillas, es
 Evidencia local excluida de Git: `.codex-tmp/preset-final-full.log`, `.codex-tmp/preset-postgres.log` y `.codex-tmp/predefined-browser/`. No se cargaron respuestas reales, no se aplicaron migraciones remotas ni se hizo commit, push o despliegue.
 ## Obligatoriedad para recolección
 
-La opción de preparación para recolección marca obligatorias las primeras cinco preguntas de cada plantilla. En titulados, el nivel y la institución de formación complementaria se exigen cuando se declara que se realizó formación complementaria. El borrador permite editar estos requisitos por pregunta. Al publicar desde el panel se exige al menos una pregunta marcada como obligatoria. El formulario público también exige al menos una respuesta válida.
+La opción **Preparar para recibir respuestas nuevas** marca estas preguntas obligatorias:
+
+- **Empleadores:** nombre, tipo, tamaño y sector de la organización, cargo o área de quien responde, contratación reciente y nivel de formación que pide.
+- **Titulados:** edad, género y formación complementaria. El nivel y la institución se exigen cuando declara que realizó esa formación, y el financiamiento futuro cuando declara interés en un posgrado.
+
+Además se aparta del Excel oficial en tres puntos: añade el cargo de quien responde (empleadores) y el financiamiento del posgrado futuro (titulados), y pide como números enteros los años de vida profesional y los meses de desempleo. Ver la decisión del 2026-12-26 en [DECISIONES.md](DECISIONES.md).
+
+El borrador permite editar estos requisitos por pregunta. Al publicar desde el panel se exige al menos una pregunta marcada como obligatoria. El formulario público también exige al menos una respuesta válida.
 
 ## Ramificación para recolección de titulados (CP-C4-37, página 57)
 
-Estas reglas son propuestas editables para la recolección. No acreditan aprobación institucional. Para un archivo histórico usa la plantilla sin **Preparar para recolección**, verifica la versión y revisa las correspondencias. Las versiones publicadas conservan su definición.
+Estas reglas son propuestas editables para la recolección. No acreditan aprobación institucional. Para un archivo histórico usa la plantilla sin **Preparar para recibir respuestas nuevas**, verifica la versión y revisa las correspondencias. Las versiones publicadas conservan su definición.
 
 | Respuesta que activa el bloque | Preguntas que se muestran |
 |---|---|
 | Realizó formación complementaria | Nivel, institución, financiamiento y programa cursado |
-| Tiene interés en posgrado | Área e institución de interés. La opinión general sobre la FCyT sigue disponible para todos |
+| Tiene interés en posgrado | Área, institución de interés y financiamiento futuro. La opinión general sobre la FCyT sigue disponible para todos |
 | Trabaja en una organización | Datos del empleo actual, organización, rubro, área, cargo, remuneración y primer empleo actual |
 | Se dedica a un emprendimiento | Origen, entregable, financiamiento, satisfacción, importancia de la formación para el negocio y primer empleo actual |
 | Actualmente no trabaja | Motivo y experiencia laboral anterior |
 
-Para actualizar una encuesta existente, crea la siguiente versión y usa el botón de la plantilla que marca las primeras cinco preguntas y aplica condiciones. Revisa el borrador antes de publicar. El botón conserva las condiciones personalizadas y omite las nuevas dependencias si el control ya no aparece antes o falta el código requerido.
+Para actualizar una encuesta existente, crea la siguiente versión y usa el botón **Preparar para recibir respuestas nuevas** del borrador. Revisa el borrador antes de publicar. Después de publicar pulsa **Usar esta versión en el enlace principal**: mientras no lo hagas, el inicio y el enlace principal siguen abriendo la versión anterior. El botón de preparación conserva las condiciones personalizadas y omite las nuevas dependencias si el control ya no aparece antes o falta el código requerido.
 
 Para comprobar el comportamiento, cambia de empleado a emprendedor y luego a desempleado en la vista previa. Verifica que solo aparezca el bloque correspondiente y que el resto del cuestionario siga disponible. Repite con formación e interés en posgrado por separado. En la captura pública, una pregunta inactiva queda como NO_APLICA y sus valores se excluyen aunque se reciban. En una importación, los valores incompatibles se señalan para revisión.

@@ -73,3 +73,12 @@ test('el grafico de medias formatea solo la etiqueta y conserva la precision del
  assert.equal(option.tooltip.valueFormatter(option.series[0].data[0]),'A / 30.00 / 2');
  assert.equal(option.tooltip.valueFormatter(['A',null,0]),'A / Sin base / 0');
 });
+
+test('las menciones por tema van de mayor a menor, sin ceros y con todos los nombres',()=>{
+ const distribution=[{label:'b',count:2},{label:'cero',count:0},{label:'c',count:9},{label:'a',count:2}];
+ const {option,height}=options.mentions(distribution,'bars');
+ assert.deepEqual(option.yAxis.data,['c','a','b']);assert.deepEqual(option.series[0].data,[9,2,2]);
+ assert.equal(option.yAxis.inverse,true);assert.equal(option.yAxis.axisLabel.interval,0);assert.ok(height>=3*26);
+ assert.equal(distribution[0].label,'b');
+ assert.equal(options.mentions(distribution,'pie').height,null);
+});

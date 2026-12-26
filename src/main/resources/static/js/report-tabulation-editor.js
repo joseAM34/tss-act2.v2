@@ -121,7 +121,9 @@ window.createReportTabulationEditor=({config,engine,source,results,changed,prepa
         :defaultCut(f.id)?'Términos extraídos · Todas las categorías por defecto'
         :original?.multiple?'Selección múltiple':original?'Datos de origen':f.configurable?'Configura la fuente y sus cortes.':'Campo excluido de las tabulaciones.';
       check.addEventListener('change',()=>{order=order.filter(id=>id!==f.id);if(check.checked)order.push(f.id);syncVariables();validate();});
-      label.append(check,node('span',f.label));card.append(label,node('small'));
+      const name=globalThis.VariableNames?.of(f.label)??f.label;
+      label.append(check,node('span',name));card.append(label,node('small'));
+      if(name!==f.label){const original=node('small',f.label);original.className='original-question';card.append(original);}
       const actions=node('div');
       actions.className='tabulation-candidate-actions';
       if(openCut&&f.configurable){
@@ -217,7 +219,7 @@ window.createReportTabulationEditor=({config,engine,source,results,changed,prepa
   }
   function selection(){
     const ids=selected();
-    const title=$('tabulation-title').value.trim()||ids.map(id=>field(id)?.label||questions().find(q=>q.id===id)?.label||id).join(' × ').slice(0,200);
+    const title=$('tabulation-title').value.trim()||ids.map(id=>{const label=field(id)?.label||questions().find(q=>q.id===id)?.label||id;return globalThis.VariableNames?.of(label)??label;}).join(' × ').slice(0,200);
     return {type:'tabulation',questions:ids,title,comment:$('tabulation-comment').value,
       included:config.advanced[editing]?.included??true,nonzero:nonzero.checked,group:group.checked,...customization()};
   }

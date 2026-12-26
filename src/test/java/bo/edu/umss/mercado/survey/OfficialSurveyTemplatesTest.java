@@ -130,12 +130,53 @@ class OfficialSurveyTemplatesTest {
         assertThat(role.section()).isEqualTo(question(employers, "sector").section());
         assertThat(role.options()).extracting(Question.Option::value).contains("RECURSOS_HUMANOS", "OTRO");
         assertThat(role.hint()).contains("no escriba su nombre");
+        assertThat(role.required()).isTrue();
+        // CP-C4-33: el nivel demandado ya no puede quedar sin elegir.
+        assertThat(question(employers, "nivel_formacion_demandado").required()).isFalse();
+        assertThat(collection.get(ids.indexOf("nivel_formacion_demandado")).required()).isTrue();
         var other = collection.get(ids.indexOf("otro_cargo_informante"));
         assertThat(other.dependsOn()).isEqualTo("cargo_informante");
         assertThat(other.dependsValue()).isEqualTo("OTRO");
         // Idempotente: preparar dos veces no duplica las preguntas.
         assertThat(OfficialSurveyTemplates.collectionQuestions("empleadores-oficial", collection)).extracting(Question::id).doesNotHaveDuplicates();
-        assertThat(OfficialSurveyTemplates.collectionQuestions("titulados-oficial", templates.get("titulados-oficial").questions())).hasSize(49);
+    }
+
+    @Test
+    void graduateCollectionAsksNumbersAndFutureFundingButBaseTemplateKeepsTheExcelColumnsCpC324AndCpC432() {
+        var graduates = templates.get("titulados-oficial");
+        var collection = OfficialSurveyTemplates.collectionQuestions("titulados-oficial", graduates.questions());
+        var ids = collection.stream().map(Question::id).toList();
+        assertThat(collection).hasSize(50);
+        assertThat(graduates.questions()).extracting(Question::id).doesNotContain("financiamiento_futuro", "meses_desempleado");
+        var funding = collection.get(ids.indexOf("institucion_interes") + 1);
+        assertThat(funding.id()).isEqualTo("financiamiento_futuro");
+        assertThat(funding.dependsOn()).isEqualTo("interes_posgrado");
+        assertThat(funding.dependsValue()).isEqualTo("SI");
+        assertThat(funding.required()).isTrue();
+        assertThat(funding.options()).extracting(Question.Option::value)
+                .contains("RECURSOS_PROPIOS", "BECA_TOTAL", "BECA_PARCIAL", "CREDITO_EDUCATIVO", "NO_SABE");
+        var years = collection.get(ids.indexOf("anios_vida_profesional"));
+        var months = collection.get(ids.indexOf("anios_vida_profesional") + 1);
+        assertThat(ids).doesNotContain("tiempo_desempleado");
+        assertThat(months.id()).isEqualTo("meses_desempleado");
+        assertThat(java.util.List.of(years, months)).allSatisfy(q -> {
+            assertThat(q.type()).isEqualTo("number");
+            assertThat(q.min()).isZero();
+        });
+        assertThat(OfficialSurveyTemplates.collectionUnit(years)).isEqualTo("años completos");
+        assertThat(OfficialSurveyTemplates.collectionUnit(months)).isEqualTo("meses completos");
+        // Si alguien cambia el enunciado, la unidad deja de constar.
+        assertThat(OfficialSurveyTemplates.collectionUnit(new Question(years.id(), years.section(), "Otro enunciado", "number", false,
+                java.util.List.of(), null, null, 0, 1, years.hint(), years.min(), years.max()))).isEmpty();
+        assertThat(OfficialSurveyTemplates.collectionQuestions("titulados-oficial", collection)).isEqualTo(collection);
+        // Sin la pregunta de interés no hay de quién depender, así que no se añade.
+        var withoutInterest = graduates.questions().stream().filter(q -> !q.id().equals("interes_posgrado")).toList();
+        assertThat(OfficialSurveyTemplates.collectionQuestions("titulados-oficial", withoutInterest)).extracting(Question::id)
+                .doesNotContain("financiamiento_futuro");
+        // Sin la institución, queda justo después del interés y nunca antes.
+        var withoutInstitution = graduates.questions().stream().filter(q -> !q.id().equals("institucion_interes")).toList();
+        assertThat(OfficialSurveyTemplates.collectionQuestions("titulados-oficial", withoutInstitution)).extracting(Question::id)
+                .containsSequence("interes_posgrado", "financiamiento_futuro");
     }
 
     private static Question question(OfficialSurveyTemplates.Template template, String id) {

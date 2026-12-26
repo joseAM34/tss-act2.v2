@@ -20,6 +20,8 @@
 .general-chart { height: 320px; min-width: 0; }
 .general-chart[data-tabulation-metric="frequency"] { height: 420px; }
 .report-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* La pregunta completa, debajo de su nombre corto. */
+.original-question { margin: 4px 0 8px; font-size: .8rem; line-height: 1.4; color: var(--muted, #5b6b7b); overflow-wrap: anywhere; }
 .draft-editor li, .draft-editor .draft-checkbox span { overflow-wrap: anywhere; }
 
 .footer-survey-tools{font-size:.72rem;color:var(--muted);max-width:250px}.footer-survey-tools summary{cursor:pointer}.footer-survey-tools a{display:block;margin-top:8px}.footer-survey-tools a:focus-visible,.footer-survey-tools summary:focus-visible{outline:2px solid var(--teal);outline-offset:3px}

@@ -724,6 +724,30 @@ class WorkspaceResultsIntegrationTest {
         java.nio.file.Files.writeString(dir.resolve("report.html"),mvc.perform(get("/admin/diccionario").param("analysisId",analysis).param("questionId","programa")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
         var state=management.get(slug(v));var backup=deletion.prepare(slug(v),state.hash(),ACTOR);String surveySlug=slug(v);deletion.delete(surveySlug,backup.receipt().id(),backup.receipt().stateHash(),ACTOR);assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM scoped_text_dictionary_revision",Integer.class)).isZero();assertThat(dictionaries.global().revision()).isEqualTo(1);
     }
+    // CP-C3-28
+    @Test void preparedToolGroupingIsOfferedOnlyForTechnologyQuestionsAndAppliesAfterSaving() throws Exception {
+        String v=drafts.create("Herramientas ficticias","Prueba",ACTOR);drafts.section(v,0,null,"Datos",ACTOR);String section=drafts.get(v).sections().getFirst().id();
+        drafts.question(v,1,section,new Question("herramientas_tecnologicas","Datos","Herramientas","text",false,List.of(),null,null,0,1,"",null,null),true,ACTOR);
+        drafts.question(v,2,section,new Question("comentario","Datos","Comentario","text",false,List.of(),null,null,0,1,"",null,null),true,ACTOR);publications.publish(v,3,ACTOR);
+        for(String tools:List.of("Docker y AWS","Azure, GitHub Actions","Manejo de IA y Claude Code","No sé")){var values=new LinkedMultiValueMap<String,String>();values.set("consent","SI");values.set("herramientas_tecnologicas",tools);values.set("comentario","Docker");responses.savePublished(v,UUID.randomUUID().toString(),validator.validate(publications.get(v).content().definition(),values));}
+        var session=new MockHttpSession();String frameId=(String)load(v,session,false).get("frameId");var frame=results.load(slug(v),List.of(v),"","",ACTOR);
+        mvc.perform(get(path(v)+"/sugerencias").session(session).param("frameId",frameId).param("questionId","herramientas_tecnologicas")).andExpect(status().isOk()).andExpect(content().string(containsString("data-use-suggestion")));
+        mvc.perform(get(path(v)+"/sugerencias").session(session).param("frameId",frameId).param("questionId","comentario")).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.not(containsString("data-use-suggestion"))));
+        // Se propone, pero no cambia nada hasta que alguien la guarda.
+        assertThat(((Map<?,?>)results.questionAnswers(frame,"herramientas_tecnologicas",ACTOR).get("keywords")).get("matched")).isEqualTo(0);
+        String analysis=results.materialize(frame,ACTOR);
+        mvc.perform(get("/admin/diccionario/editor").param("analysisId",analysis).param("questionId","herramientas_tecnologicas")).andExpect(status().isOk()).andExpect(content().string(containsString("data-use-suggestion")));
+        mvc.perform(get("/admin/diccionario")).andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.not(containsString("data-use-suggestion"))));
+        String rules=bo.edu.umss.mercado.statistics.SuggestedDictionary.rules(frame.logical(),"herramientas_tecnologicas");
+        assertThat(bo.edu.umss.mercado.statistics.TextMentions.canonicalize(rules)).isEqualTo(rules);
+        dictionaries.saveScoped(frame.logical(),"herramientas_tecnologicas","PRIVATE",0,0,rules,ACTOR);
+        var keywords=(Map<?,?>)results.questionAnswers(frame,"herramientas_tecnologicas",ACTOR).get("keywords");
+        assertThat(keywords.get("base")).isEqualTo(4);assertThat(keywords.get("matched")).isEqualTo(3);
+        var counts=new HashMap<String,Object>();for(var row:(List<Map<String,Object>>)keywords.get("distribution"))counts.put((String)row.get("label"),row.get("count"));
+        assertThat(counts).containsEntry("computacion en la nube",2).containsEntry("contenedores y devops",2).containsEntry("control de versiones",0)
+                .containsEntry("inteligencia artificial",1).containsEntry("asistentes de programacion con ia",1);
+        assertThat(((Map<?,?>)results.questionAnswers(frame,"comentario",ACTOR).get("keywords")).get("matched")).isEqualTo(0);
+    }
     @Test void sensitiveTextNeedsExplicitAcknowledgementAndTemplatesDoNotReuseIt() throws Exception {
         String v=drafts.create("Empresas ficticias","Prueba",ACTOR);drafts.section(v,0,null,"Datos",ACTOR);String section=drafts.get(v).sections().getFirst().id();
         drafts.question(v,1,section,new Question("empresa","Datos","Nombre de la Empresa o Institución","text",false,List.of(),null,null,0,1,"",null,null),true,ACTOR);publications.publish(v,2,ACTOR);
@@ -921,6 +945,50 @@ class WorkspaceResultsIntegrationTest {
         assertThat(vars.stream().filter(v->v.get("label").equals("Pregunta 1"))).hasSize(2).allSatisfy(v->assertThat(v.get("total")).isEqualTo(1));assertThat(vars.stream().filter(v->v.get("label").equals("Duración"))).hasSize(2);
         assertThat(vars.stream().filter(v->v.get("label").equals("Pregunta 2"))).singleElement().satisfies(v->assertThat(v.get("total")).isEqualTo(2));
         var firstOnly=results.load(slug(first),List.of(first),"","",ACTOR);assertThat(firstOnly.result().get("submission_count")).isEqualTo(1);assertThatThrownBy(()->results.load(slug(first),List.of(first,publish()),"","",ACTOR)).isInstanceOf(IllegalArgumentException.class);
+    }
+    /** Las preguntas oficiales llegan con un nombre corto por título; la pregunta completa sigue a la vista y los datos no cambian. */
+    @Test @SuppressWarnings("unchecked") void officialQuestionsOfferAShortTitleInResultsRelationsAndReports()throws Exception{
+        String size="Tamaño de la organización",hired="¿La organización ha contratado Ingenieros de la carrera de Sistemas en los últimos 5 años?",name="Contratación de ingenieros de Sistemas (últimos 5 años)";
+        String level="¿Qué nivel de formación académica o actualización profesional, demanda su organización para contratar nuevos profesionales del área?";
+        String v=drafts.create("Empleadores ficticios","Datos ficticios",ACTOR);drafts.section(v,0,null,"Datos",ACTOR);String section=drafts.get(v).sections().getFirst().id();int revision=1;
+        var options=List.of(new Question.Option("SI","Sí"),new Question.Option("NO","No"));
+        for(var q:List.of(Map.entry("a",size),Map.entry("b",hired),Map.entry("c",level),Map.entry("d","Pregunta propia")))
+            drafts.question(v,revision++,section,new Question(q.getKey(),"Datos",q.getValue(),"radio",false,options,null,null,0,1,"",null,null),true,ACTOR);
+        publications.publish(v,revision,ACTOR);
+        for(int i=0;i<24;i++){var values=new LinkedMultiValueMap<String,String>();values.set("consent","SI");for(String id:List.of("a","b","c","d"))values.set(id,(i/(id.charAt(0)-'a'+1))%2==0?"SI":"NO");
+            responses.savePublished(v,UUID.randomUUID().toString(),validator.validate(publications.get(v).content().definition(),values));}
+        var session=new MockHttpSession();var data=load(v,session,false);String frame=data.get("frameId").toString(),html=data.get("html").toString();
+        assertThat(html).contains("<h3>"+name+"</h3>",hired,"<h3>Pregunta propia</h3>","Tabla de frecuencias: "+name,"PERFIL_DESCRIPTIVO_V1 · "+name);
+        // La pregunta se repite debajo solo cuando el nombre es distinto.
+        assertThat(html.split("data-original-question",-1)).hasSize(5);assertThat(html.split("hidden=\"hidden\">",-1).length-1).isEqualTo(2);
+        assertThat((List<Map<String,Object>>)result(data).get("variables")).extracting(q->q.get("label")).containsExactly(size,hired,level,"Pregunta propia");
+        mvc.perform(get(path(v)).session(session).param("version",publications.get(v).code())).andExpect(status().isOk()).andExpect(content().string(containsString("id=\"variable-names\"")));
+
+        var map=json(mvc.perform(get(path(v)+"/consulta/asociaciones").session(session).param("frameId",frame)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat((List<Map<String,Object>>)map.get("questions")).extracting(q->q.get("label"),q->q.get("question")).contains(tuple(name,hired),tuple("Pregunta propia","Pregunta propia"));
+
+        // Sin título enviado va el nombre corto; un título propio se respeta y uno borrado vuelve a la pregunta.
+        var url=json(mvc.perform(post(path(v)+"/reporte-total").session(session).with(csrf()).header("Accept","application/json").param("version",publications.get(v).code()).param("frameId",frame)
+                .param("representations","{\"b\":[\"table\"],\"c\":{\"title\":\"  \",\"representations\":[\"table\"]},\"d\":{\"title\":\"Título propio\",\"representations\":[\"table\"]}}")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("url").toString();
+        String analysis=url.substring(url.indexOf("analysisId=")+11);
+        var config=((Map<String,ReportCustomization.Configuration>)session.getAttribute("workspaceReportPreferences")).get(analysis);
+        assertThat(config.questions()).extracting(ReportCustomization.Question::title).containsExactly(size,name,level,"Título propio");
+        assertThat(ReportCustomization.defaults(analyses.get(analysis),List.of()).questions()).extracting(ReportCustomization.Question::title).containsExactly(size,name,"Nivel de formación demandado","Pregunta propia");
+
+        String cross=crosses.create(analyses.get(analysis).get("preparation_id").toString(),new GenericCrossService.Spec("b","c",.05,false,"","",false),ACTOR);
+        var tabulation=new ReportCustomization.Advanced("tabulation",List.of("a","b","c"),"Tabulación ficticia","",true);
+        var full=new ReportCustomization.Configuration(analysis,"Reporte ficticio","",true,true,true,"",config.questions(),List.of(cross),List.of(),List.of(tabulation));
+        var preview=reports.preview(full,ACTOR);String saved=reports.generateCustomized(full,CanonicalJson.hash(preview),ACTOR);
+        // Lo congelado conserva la pregunta: los nombres se ponen al mostrar.
+        assertThat(CanonicalJson.json(reports.get(saved).get("content"))).contains("\"row_label\":\""+hired+"\"").doesNotContain("question_lines");
+        String page=mvc.perform(get("/admin/reportes/"+saved)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(page).contains("<h3>"+name+"</h3>","<h3>"+name+" × Nivel de formación demandado</h3>",name+": "+hired,"<caption>"+name+" por Nivel de formación demandado</caption>","Variables: "+name+" × Nivel de formación demandado","<th scope=\"col\">"+name+"</th>","Frecuencia observada · Nivel de formación demandado: Sí","<h3>Título propio</h3>");
+        var word=new StringBuilder();try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(mvc.perform(get("/admin/reportes/"+saved+"/reporte.docx")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()))){
+            for(java.util.zip.ZipEntry entry;(entry=zip.getNextEntry())!=null;)if(entry.getName().equals("word/document.xml"))word.append(new String(zip.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));}
+        assertThat(word.toString()).contains("Pregunta: "+hired,name+" × Nivel de formación demandado",name+": "+hired);
+        String csv=new String(mvc.perform(get("/admin/reportes/"+saved+"/resultados.csv")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray(),java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(csv).contains(name,hired,"pregunta_filas");
+        mvc.perform(get("/admin/reportes/"+saved+"/resultados.xlsx")).andExpect(status().isOk());
     }
     @Test void totalReportUsesDisplayedSnapshotAndMultipleRepresentationsWithoutCreatingACut()throws Exception{String v=publish();response(v,"SI",2);var session=new MockHttpSession();var displayed=load(v,session,false);response(v,"SI",3);
         assertThat(result(load(v,session,true)).get("submission_count")).isEqualTo(2);

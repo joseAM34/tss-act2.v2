@@ -49,6 +49,7 @@ public class GenericPreparationService {
             else if(q.type().equals("number")) {
                 String unit=previous.treatment().equals("MAGNITUD_ENTERA")?previous.unit():"";
                 if(unit.isBlank() && catalog.all().stream().flatMap(s->s.questions().stream()).anyMatch(q::equals)) unit=units.getOrDefault(q.id(),"");
+                if(unit.isBlank()) unit=bo.edu.umss.mercado.survey.OfficialSurveyTemplates.collectionUnit(q);
                 fields.add(unit.isBlank()?new Field(q.id(),"EXCLUIR",""):new Field(q.id(),"MAGNITUD_ENTERA",unit));
             } else fields.add(new Field(q.id(),"EXCLUIR",""));
         }

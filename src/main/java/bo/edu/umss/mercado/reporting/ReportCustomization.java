@@ -60,7 +60,7 @@ public final class ReportCustomization {
         var result=(Map<String,Object>)analysis.get("result");
         var variables=(List<Map<String,Object>>)result.get("variables");
         return new Configuration((String)analysis.get("id"),defaultTitle(result.get("title")),"",true,true,true,"",
-                variables.stream().map(v->new Question((String)v.get("question_id"),true,(String)v.get("label"),"")).toList(),crossIds);
+                variables.stream().map(v->new Question((String)v.get("question_id"),true,bo.edu.umss.mercado.survey.VariableNames.of(v.get("label")),"")).toList(),crossIds);
     }
     @SuppressWarnings("unchecked")
     public static void validate(Configuration c,Map<String,Object> analysis) {

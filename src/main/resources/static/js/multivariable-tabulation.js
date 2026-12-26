@@ -35,9 +35,10 @@
   }
   // All labels and administrator text use textContent, including offline projections.
   function html(a,index=0,doc=document,showOrigins=true){
+    a=globalThis.VariableNames?.chart(a)??a;
     const section=doc.createElement('section');section.className='review-card';section.dataset.advancedId=a.id;
     const add=(tag,text,parent=section)=>{const el=doc.createElement(tag);el.textContent=text;parent.append(el);return el;},number=n=>n==null?'Sin base':Number.isInteger(n)?String(n):n.toFixed(4);
-    add('h3',a.title);add('p',a.comment||'').className='report-prose';add('p',a.method);
+    add('h3',a.title);for(const line of a.question_lines||[])add('p',line).className='original-question';add('p',a.comment||'').className='report-prose';add('p',a.method);
     add('p',`Envíos totales: ${a.total_submissions} · Con categorías válidas: ${a.eligible_submissions} · Excluidos: ${a.excluded_submissions} · Menciones de combinaciones: ${a.assignments}`);
     if(a.numeric)add('p',`Media general de ${a.numeric.label}: ${number(a.mean)} ${a.numeric.unit||''} · Base numérica (envíos únicos): ${a.numeric_n} · Sin valor numérico: ${a.numeric_excluded}`);
     const details=add('details','');details.dataset.reportEquivalentTable='advanced';details.open=true;add('summary','Consultar tabla equivalente',details).hidden=true;
@@ -141,7 +142,8 @@
     const table=append(scroll,'table');table.dataset.tabulationCombinations='';
     append(table,'caption','Frecuencias por combinación');
     const heading=append(append(table,'thead'),'tr');
-    for(const title of [result.row_label,result.column_label,'Frecuencia','% de fila','% de columna','% del total']){
+    const short=label=>globalThis.VariableNames?.of(label)??label;
+    for(const title of [short(result.row_label),short(result.column_label),'Frecuencia','% de fila','% de columna','% del total']){
       append(heading,'th',title).scope='col';
     }
     const body=append(table,'tbody');

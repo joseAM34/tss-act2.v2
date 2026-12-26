@@ -2,7 +2,7 @@
 <section th:fragment="details(result,showHelp)" class="chi-square-details" th:with="d=${T(bo.edu.umss.mercado.statistics.ChiSquareDetails).describe(result.table)}">
   <p th:if="${result.table['independence_assumed'] == true}"><strong>Independencia de las observaciones asumida para este ejercicio; no verificada en la recolección.</strong></p>
   <h3>Hipótesis y detalle de chi-cuadrado de Pearson</h3>
-  <p th:text="${'Variables: ' + result.row_label + ' × ' + result.column_label}"></p>
+  <p th:text="${'Variables: ' + T(bo.edu.umss.mercado.survey.VariableNames).of(result.row_label) + ' × ' + T(bo.edu.umss.mercado.survey.VariableNames).of(result.column_label)}"></p>
   <p th:text="${d.h0}"></p><p th:text="${d.h1}"></p>
   <p th:if="${showHelp}" th:text="${'Regla de decisión, solo si la prueba es aplicable: rechazar H₀ si p < α. Nivel α registrado: ' + result.table.alpha + '. La independencia de las observaciones es un supuesto previo distinto de H₀.'}"></p>
   <h4>Frecuencias observadas</h4><p>Esta matriz contiene los conteos reales del cruce, los mismos que representa el mapa de calor de frecuencias observadas. Los márgenes muestran las sumas por fila y columna.</p>

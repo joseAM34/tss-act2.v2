@@ -27,6 +27,7 @@ public class DictionaryController {
             var logical=reports.dictionaryLogical(analysisId,questionId,sensitiveAcknowledged);var context=reports.dictionaryContext(analysisId,questionId,sensitiveAcknowledged);var view=dictionaries.editor(logical,questionId,"");
             model.addAttribute("answers",context);model.addAttribute("sensitiveContext",context.get("sensitive"));model.addAttribute("initialTerms",bo.edu.umss.mercado.data.CanonicalJson.json(context.get("terms")));
             model.addAttribute("dictionary",new TextDictionaryService.Saved(((Number)view.get("revision")).intValue(),(String)view.get("rules")));model.addAttribute("scopedDictionary",true);model.addAttribute("dictionaryScope",view.get("dictionaryScope"));model.addAttribute("dictionaryMode",view.get("activeMode"));model.addAttribute("contextRevision",view.get("contextRevision"));
+            model.addAttribute("suggestedRules",SuggestedDictionary.rules(logical,questionId));
             model.addAttribute("numericRevision",dictionaries.numericEditor(logical,questionId).get("revision"));model.addAttribute("analysisId",analysisId);model.addAttribute("questionId",questionId);model.addAttribute("sensitiveAcknowledged",sensitiveAcknowledged);
         }
         return "text-suggestions";

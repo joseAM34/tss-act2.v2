@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {createResultsCoordinator,resultRepresentations}=require('../../main/resources/static/js/workspace-results.js');
-const {textRepresentationAvailability}=require('../../main/resources/static/js/workspace-results.js');
+const {textRepresentationAvailability,opensReviewedThemes}=require('../../main/resources/static/js/workspace-results.js');
 const {numericDictionaryLabel,responseExportFilename,responseExportAction}=require('../../main/resources/static/js/workspace-results.js');
 const {associationMapOption,chiCurveOption}=require('../../main/resources/static/js/results-consultation.js');
 test('el mapa de asociaciones dibuja cada par en los dos sentidos, marca los que tienen datos suficientes y deja en gris los no calculados',()=>{
@@ -50,6 +50,15 @@ test('textos y coincidencias sensibles requieren confirmación incluso si hay me
   const data={sensitive:true,sensitiveAcknowledged:false,groupable:true,dictionaryRevision:1,base:2,keywords:{distribution:[{count:2}]}};
   assert.deepEqual(textRepresentationAvailability(data),{texts:false,matches:false,'match-chart':false,'match-pie':false,'match-donut':false});
   assert.deepEqual(textRepresentationAvailability({...data,sensitiveAcknowledged:true}),{texts:true,matches:true,'match-chart':true,'match-pie':true,'match-donut':true});
+});
+test('solo los temas guardados para la pregunta se abren al entrar en Resultados',()=>{
+  const data={dictionaryScope:'PRIVATE',groupable:true,dictionaryRevision:1,base:2,keywords:{distribution:[{count:2}]}};
+  assert.equal(opensReviewedThemes(data),true);
+  assert.equal(opensReviewedThemes({...data,dictionaryScope:'GLOBAL'}),false);
+  assert.equal(opensReviewedThemes({...data,keywords:{distribution:[{count:0}]}}),false);
+  assert.equal(opensReviewedThemes({...data,sensitive:true,sensitiveAcknowledged:true}),false);
+  assert.equal(opensReviewedThemes({...data,numericVariable:{numeric:{n:2}}}),false);
+  assert.equal(opensReviewedThemes(undefined),false);
 });
 test('coincidencias y gráficas usan menciones del diccionario guardado, no respuestas completas repetidas',()=>{
   const unique={groupable:true,dictionaryRevision:1,base:2,distribution:[{count:1},{count:1}],keywords:{distribution:[{count:0}]}};

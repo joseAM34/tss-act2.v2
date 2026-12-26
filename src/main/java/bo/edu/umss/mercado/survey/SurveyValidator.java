@@ -100,6 +100,11 @@ public class SurveyValidator {
                     errors.put(q.id(), "Quite los caracteres de control de la respuesta.");
                     continue;
                 }
+                // CP-C4-36 y CP-C4-40: «C++» o «.NET» son válidos; un texto formado solo por símbolos no dice nada.
+                if (publicForm && value.codePoints().noneMatch(Character::isLetterOrDigit)) {
+                    errors.put(q.id(), "Escriba al menos una letra o un número; no use solo símbolos.");
+                    continue;
+                }
             }
             String error = switch (q.type()) {
                 case "number" -> validateNumber(q, value);
@@ -125,6 +130,13 @@ public class SurveyValidator {
                         : "Seleccione el sector de su actividad laboral actual.");
             }
         }
+        // CP-C4-32: los años son completos, así que admiten hasta once meses más.
+        if (isNumber(survey, "anios_vida_profesional") && isNumber(survey, "meses_desempleado")
+                && answers.containsKey("anios_vida_profesional") && answers.containsKey("meses_desempleado")
+                && Integer.parseInt(answers.get("meses_desempleado").getFirst())
+                        > Integer.parseInt(answers.get("anios_vida_profesional").getFirst()) * 12 + 11) {
+            errors.put("meses_desempleado", "El tiempo desempleado no puede superar los años de vida profesional.");
+        }
         if (survey.slug().equals("titulados")) {
             if (answers.containsKey("meses_desempleado")) {
                 if (!answers.containsKey("meses_vida_profesional")) {
@@ -141,6 +153,10 @@ public class SurveyValidator {
             }
         }
         return new ValidationResult(answers, errors, states);
+    }
+
+    private static boolean isNumber(SurveyDefinition survey, String id) {
+        return survey.questions().stream().anyMatch(q -> q.id().equals(id) && q.type().equals("number"));
     }
 
     private static int answerLength(Question question, String value, boolean publicForm) {

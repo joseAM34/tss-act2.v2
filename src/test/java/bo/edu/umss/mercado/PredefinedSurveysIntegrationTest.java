@@ -72,7 +72,7 @@ class PredefinedSurveysIntegrationTest {
         String id = service.install(List.of(key), true, "preset-admin").getFirst().versionId();
         var draft = drafts.get(id);
         var questions = draft.definition().questions();
-        assertThat(questions).hasSize(49);
+        assertThat(questions).hasSize(50);
         mvc.perform(get("/admin/encuestas/" + id + "/preguntas/origen_emprendimiento"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("data-control=\"estado_laboral\"")))
@@ -90,14 +90,14 @@ class PredefinedSurveysIntegrationTest {
         assertThat(publications.get(id).content().definition().questions()).isEqualTo(questions);
     }
 
-    @Test void collectionDefaultsRequireFiveQuestionsAndPreserveThePreviousPublication() {
+    @Test void collectionDefaultsRequireTheirQuestionsAndPreserveThePreviousPublication() {
         var installed=service.install(keys,true,"preset-admin");
         for(var item:installed){
             var questions=drafts.get(item.versionId()).definition().questions();
             assertThat(questions.stream().filter(Question::required).map(Question::id).toList()).containsExactlyElementsOf(
                     item.key().equals("titulados-oficial")
-                            ? List.of("edad","genero","formacion_complementaria","nivel_cursado","institucion_cursada")
-                            : List.of("nombre_organizacion","tipo_organizacion","tamano_organizacion","sector","contratacion_reciente"));
+                            ? List.of("edad","genero","formacion_complementaria","nivel_cursado","institucion_cursada","financiamiento_futuro")
+                            : List.of("nombre_organizacion","tipo_organizacion","tamano_organizacion","sector","cargo_informante","contratacion_reciente","nivel_formacion_demandado"));
             if(item.key().equals("titulados-oficial")){
                 assertThat(questions.get(3).applicable(Map.of("formacion_complementaria",List.of("NO")))).isFalse();
                 assertThat(questions.get(4).applicable(Map.of("formacion_complementaria",List.of("SI")))).isTrue();
@@ -115,7 +115,18 @@ class PredefinedSurveysIntegrationTest {
         publications.publish(original,0,"preset-admin");
         String successor=publications.successorForCollection(original,"preset-admin");
         assertThat(publications.get(original).content().definition().questions()).noneMatch(Question::required);
-        assertThat(drafts.get(successor).definition().questions().stream().filter(Question::required)).hasSize(5);
+        assertThat(drafts.get(successor).definition().questions().stream().filter(Question::required)).hasSize(6);
+        // CP-C3-24 y CP-C4-32: la versión nueva cambia sus preguntas y la publicada conserva las suyas.
+        assertThat(drafts.get(successor).definition().questions()).extracting(Question::id)
+                .containsSequence("institucion_interes","financiamiento_futuro").containsSequence("anios_vida_profesional","meses_desempleado")
+                .doesNotContain("tiempo_desempleado");
+        assertThat(publications.get(original).content().definition().questions()).extracting(Question::id)
+                .contains("tiempo_desempleado").doesNotContain("financiamiento_futuro","meses_desempleado");
+        // Aplicarlo otra vez sobre el mismo borrador no duplica ni cambia preguntas.
+        var prepared=drafts.get(successor).definition().questions();
+        drafts.applyCollectionDefaults(successor,drafts.get(successor).revision(),"preset-admin");
+        assertThat(drafts.get(successor).definition().questions()).isEqualTo(prepared);
+        assertThat(prepared).filteredOn(q->q.type().equals("number")).hasSize(2).allMatch(q->!OfficialSurveyTemplates.collectionUnit(q).isEmpty());
         // Ruta de Render: una encuesta de empleadores ya publicada (base, importable desde el Excel) recibe el cargo en su siguiente versión.
         String employers=service.install(List.of("empleadores-oficial"),"preset-admin").getFirst().versionId();
         assertThat(drafts.get(employers).definition().questions()).extracting(Question::id).doesNotContain("cargo_informante");

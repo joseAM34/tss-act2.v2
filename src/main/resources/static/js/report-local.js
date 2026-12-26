@@ -8,7 +8,7 @@ function reportPreparationConfiguration(config, crosses) {
   for(const item of crosses)if(request.crossIds.length<10&&!request.crossIds.includes(item.id))request.crossIds.push(item.id);
   request.crossSettings=request.crossSettings||[];
   for(const item of crosses)if(request.crossIds.includes(item.id)&&!request.crossSettings.some(c=>c.id===item.id))
-    request.crossSettings.push({id:item.id,title:(item.result.row_label+' × '+item.result.column_label).slice(0,200),comment:'',representations:['table','heat']});
+    request.crossSettings.push({id:item.id,title:[item.result.row_label,item.result.column_label].map(label=>globalThis.VariableNames?.of(label)??label).join(' × ').slice(0,200),comment:'',representations:['table','heat']});
   return request;
 }
 
@@ -114,6 +114,8 @@ function projectReportLocal(packet, config, doc = document) {
     v.report_text_table=!!config.tables&&(q.representations||[]).includes('text-table');
     v.report_graphs = config.charts ? (q.representations || []).filter(r => !['table','text-table','text-content'].includes(r)) : [];
     annotate(section, q.title, q.comment, 'data-report-variable', i, q.representations || []);
+    const original=section.querySelector('[data-original-question]');
+    if(original)original.hidden=!(globalThis.VariableNames?.differs(q.title,v.original_label)??q.title!==v.original_label);
     if(!v.report_text_content){section.querySelectorAll('[data-report-text-content]').forEach(n=>n.remove());delete v.text_content;}
     const countsVisible=v.report_text_table||v.report_graphs.some(r=>['text-bars','text-pie','text-donut'].includes(r));
     if(!countsVisible)section.querySelectorAll('[data-report-text-counts]').forEach(n=>n.remove());
@@ -124,7 +126,7 @@ function projectReportLocal(packet, config, doc = document) {
   const sourceCrosses = content.display_crosses || content.crosses || [];
   sourceCrosses.forEach((c, i) => {
     const setting = (config.crossSettings || []).find(s => s.id === c.id);
-    const title = setting?.title || c.result.row_label + ' × ' + c.result.column_label;
+    const title = setting?.title || [c.result.row_label,c.result.column_label].map(label=>globalThis.VariableNames?.of(label)??label).join(' × ');
     c.display_title = title; c.report_comment = setting?.comment || '';
     c.report_tables=!!config.tables&&(setting?.representations||['table','heat']).includes('table');
     c.report_graphs=config.charts?(setting?.representations||['table','heat']).filter(r=>r!=='table'):[];

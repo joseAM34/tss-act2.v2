@@ -12,7 +12,7 @@ const ReportChartOptions={
     if(style.startsWith('text-')){const distribution=v.text_counts.distribution.filter(row=>row.count>0);if(!distribution.length)return {animation:false,title:{text:'Sin coincidencias para esta fuente',left:'center',top:'center',textStyle:{fontSize:14}},series:[]};return this.variable({distribution},style.slice(5));}
     if(['histogram','box','line','area'].includes(style)){
       const base={animation:false,aria:{enabled:true},tooltip:{trigger:'axis',renderMode:'richText',...(style==='box'?{valueFormatter:value=>Array.isArray(value)?value.map(n=>Number(n).toFixed(2)).join(', '):Number(value).toFixed(2)}:{})},grid:{containLabel:true,left:20,right:20,bottom:80}};
-      if(style==='box')return {...base,xAxis:{type:'category',data:[v.label],axisLabel:{width:120,overflow:'truncate'}},yAxis:{type:'value',name:v.unit,axisLabel:{formatter:value=>Number(value).toFixed(2)}},series:[{type:'boxplot',data:[v.advanced.box.values]}]};
+      if(style==='box')return {...base,xAxis:{type:'category',data:[globalThis.VariableNames?.of(v.label)??v.label],axisLabel:{width:120,overflow:'truncate'}},yAxis:{type:'value',name:v.unit,axisLabel:{formatter:value=>Number(value).toFixed(2)}},series:[{type:'boxplot',data:[v.advanced.box.values]}]};
       if(style==='histogram')return {...base,xAxis:{type:'category',data:v.advanced.histogram.bins.map(b=>'['+Number(b.lower).toFixed(2)+', '+Number(b.upper).toFixed(2)+(b.closed_upper?']':')')),axisLabel:{rotate:25,width:100,overflow:'truncate'}},yAxis:{type:'value',name:'Envíos',minInterval:1},series:[{type:'bar',barCategoryGap:0,data:v.advanced.histogram.bins.map(b=>b.count)}]};
       return {...base,xAxis:{type:'category',name:'Mes de recepción',data:v.advanced.time.months,axisLabel:{rotate:25}},yAxis:{type:'value',name:'Envíos con valor',minInterval:1},series:[{type:'line',smooth:false,connectNulls:false,...(style==='area'?{areaStyle:{opacity:.2}}:{}),data:v.advanced.time.counts}]};
     }
@@ -21,6 +21,17 @@ const ReportChartOptions={
     if(style==='pie'||style==='donut')return {...base,tooltip:{trigger:'item',renderMode:'richText'},legend:{type:'scroll',bottom:0},series:[{type:'pie',stillShowZeroSum:false,radius:style==='donut'?['35%','62%']:'62%',center:['50%','43%'],label:{formatter:'{b}: {c}'},data:labels.map((name,i)=>({name,value:values[i]}))}]};
     const category={type:'category',data:labels,axisLabel:{rotate:style==='bars'?0:25,width:100,overflow:'truncate'}},numeric={type:'value',name:v.numeric?v.unit:'Envíos',...(v.numeric?{axisLabel:{formatter:value=>Number(value).toFixed(2)}}:{}),minInterval:v.numeric?0:1};
     return {...base,tooltip:{trigger:'axis',renderMode:'richText',...(v.numeric?{valueFormatter:value=>Number(value).toFixed(2)}:{})},grid:{containLabel:true,left:15,right:20,bottom:80},xAxis:style==='bars'?numeric:category,yAxis:style==='bars'?category:numeric,series:[{type:'bar',colorBy:v.numeric?'series':'data',data:values}]};
+  },
+  // Menciones por tema en pantalla: de mayor a menor, con todos los nombres y alto según la cantidad de temas.
+  mentions(distribution,style){
+    const rows=distribution.filter(row=>row.count>0).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label));
+    const option=this.variable({distribution:rows},style);
+    if(style!=='bars')return {option,height:null};
+    Object.assign(option.yAxis,{inverse:true,axisLabel:{width:210,overflow:'truncate',interval:0}});
+    Object.assign(option.xAxis,{nameLocation:'middle',nameGap:28});
+    option.grid={containLabel:true,left:15,right:45,top:10,bottom:45};
+    Object.assign(option.series[0],{colorBy:'series',barMaxWidth:18,label:{show:true,position:'right'}});
+    return {option,height:rows.length*26+90};
   },
   // Orden fijo, comprobado para daltonismo; por eso hay como máximo ocho grupos.
   palette:['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'],
@@ -45,6 +56,7 @@ const ReportChartOptions={
     return {bottom:top+(scroll?1:rows)*24,option:{type:scroll?'scroll':'plain',top,left:'center',formatter:short}};
   },
   advanced(a,metric='frequency',width=640){
+    a=globalThis.VariableNames?.chart(a)??a;
     if(a.type==='tabulation'&&metric==='mean'){
       const groups=new Map();for(const c of a.cells){const key=JSON.stringify(c.codes.slice(1));if(!groups.has(key))groups.set(key,{name:c.labels.slice(1).join(' / ')||a.numeric.label,type:'scatter',symbolSize:12,dimensions:['Categoría','Media','Base numérica'],data:[]});groups.get(key).data.push([c.labels[0],c.mean,c.numeric_n]);}
       return {animation:false,aria:{enabled:true},tooltip:{trigger:'axis',renderMode:'richText',valueFormatter:value=>Array.isArray(value)?[value[0],value[1]==null?'Sin base':Number(value[1]).toFixed(2),value[2]].join(' / '):value},legend:{type:'scroll',bottom:0},grid:{containLabel:true,left:20,right:20,bottom:100},xAxis:{type:'category',name:wrapChartAxis(a.dimensions[0].label),data:a.dimensions[0].options.map(o=>o.label),axisLabel:{rotate:25,width:100,overflow:'truncate'}},yAxis:{type:'value',name:'Media ('+(a.numeric.unit||'unidad declarada')+')'},series:[...groups.values()]};
@@ -89,7 +101,7 @@ if(typeof window!=='undefined')window.ReportCharts=(main,content,report)=>{
   exports.push({element,chart,title:(saved.display_title||`${c.row_label} × ${c.column_label}`)+' · '+ReportChartOptions.labels[style],note:`Conteos observados. Pares: ${c.table.n}; excluidos: ${c.excluded_pairs}; total: ${c.total_submissions}. Chi-cuadrado: ${c.table.status}. Protocolo: ${c.protocol}. Huella del cruce: ${saved.result_hash}. Bases y diagnóstico en la tabla del reporte.`});
  });
  main.querySelectorAll('[data-report-advanced]').forEach(element=>{
-  const a=content.advanced_charts[Number(element.dataset.reportAdvanced)],chart=echarts.init(element);chart.setOption(ReportChartOptions.advanced(a,element.dataset.tabulationMetric,element.clientWidth||undefined));charts.push(chart);
+  const frozen=content.advanced_charts[Number(element.dataset.reportAdvanced)],a=globalThis.VariableNames?.chart(frozen)??frozen,chart=echarts.init(element);chart.setOption(ReportChartOptions.advanced(a,element.dataset.tabulationMetric,element.clientWidth||undefined));charts.push(chart);
   const bases=a.type==='tabulation'?'Envíos con categorías válidas: '+a.eligible_submissions+'; excluidos: '+a.excluded_submissions+'; menciones: '+a.assignments:a.type==='radar'?a.criteria.map(c=>c.label+': acuerdo '+c.numerator+'/'+c.base+'; No sabe '+c.no_sabe).join('; '):'Pares con valor: '+a.n+'; excluidos: '+a.excluded;
   exports.push({element,chart,title:a.title+(a.type==='tabulation'?' · '+(element.dataset.tabulationMetric==='mean'?'Media por combinación':'Frecuencia de envíos'):''),note:a.method+' '+bases});
  });

@@ -257,10 +257,10 @@ public class DraftSurveyService {
         var questions = draft.definition().questions();
         var items=new ArrayList<Item>(draft.items().stream().map(item->new Item(item.sectionId(),
                 OfficialSurveyTemplates.collectionDefault(draft.sourceSlug(),item.question(),questions))).toList());
-        // CP-C1-07: preguntas solo de recolección, después de su ancla (o al final de la primera sección).
+        // CP-C1-07 y CP-C3-24: preguntas solo de recolección, después de su ancla (o al final de la primera sección).
         var additions=OfficialSurveyTemplates.collectionAdditions(draft.sourceSlug(),questions);
         if(!additions.isEmpty()){
-            String anchor=OfficialSurveyTemplates.collectionAnchor(draft.sourceSlug());
+            String anchor=OfficialSurveyTemplates.collectionAnchor(draft.sourceSlug(),questions);
             int position=-1;
             for(int i=0;i<items.size();i++)if(items.get(i).question().id().equals(anchor))position=i;
             String sectionId=position>=0?items.get(position).sectionId():draft.sections().getFirst().id();

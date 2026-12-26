@@ -8,7 +8,8 @@ function textRepresentationAvailability(data){const locked=!!data?.sensitive&&!d
 function numericDictionaryLabel(dictionary){const d=dictionary?.definition||{};return d.shared_id?'Normalización compartida «'+(d.shared_name||'Diccionario compartido')+'» · revisión '+(d.shared_revision??dictionary.revision):'Normalización privada · revisión '+(dictionary?.revision??0);}
 function responseExportFilename(disposition,excel){let name;const encoded=disposition?.match(/filename\*=UTF-8''([^;]+)/i),plain=disposition?.match(/filename="?([^";]+)/i);try{name=encoded?decodeURIComponent(encoded[1]):plain?.[1];}catch{}return (name||('respuestas.'+(excel?'xlsx':'csv'))).replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_');}
 function responseExportAction(form,submitter){return submitter?.getAttribute('formaction')||form.action;}
-if(typeof module!=='undefined')module.exports={createResultsCoordinator,resultRepresentations,textRepresentationAvailability,numericDictionaryLabel,responseExportFilename,responseExportAction};
+function opensReviewedThemes(data){return data?.dictionaryScope==='PRIVATE'&&!data.sensitive&&!data.numericVariable?.numeric&&textRepresentationAvailability(data).matches;}
+if(typeof module!=='undefined')module.exports={createResultsCoordinator,resultRepresentations,textRepresentationAvailability,opensReviewedThemes,numericDictionaryLabel,responseExportFilename,responseExportAction};
 if(typeof document!=='undefined')(()=>{
   const root=document.querySelector('[data-results-root]');if(!root)return;
   const content=root.querySelector('[data-results-content]'),status=root.querySelector('[data-results-status]'),refresh=root.querySelector('[data-results-refresh]');
@@ -64,7 +65,7 @@ if(typeof document!=='undefined')(()=>{
     try{
       const saved=JSON.parse(sessionStorage.getItem(cutsKey)||'{}');
       if(saved.frameId!==frameId)return;
-      for(const [id,cut] of Object.entries(saved.cuts||{}))if(!questionSettings.has(id))questionSettings.set(id,{title:'',comment:'',cut});
+      for(const [id,cut] of Object.entries(saved.cuts||{}))if(!questionSettings.has(id))questionSettings.set(id,{comment:'',cut});
     }catch{}
   };
   const pendingQuestionCuts=new Set();
@@ -171,10 +172,11 @@ if(typeof document!=='undefined')(()=>{
   function addQuestionSettings(section,variable,selected,cuttable){
     const id=variable.question_id;
     const make=(tag,text)=>{const element=document.createElement(tag);if(text)element.textContent=text;return element;};
-    const settings=questionSettings.get(id)||{title:'',comment:'',cut:null};
+    const settings=questionSettings.get(id)||{comment:'',cut:null};
+    settings.title??=VariableNames.of(variable.label);
     const heading=section.querySelector('h3');
     const panel=make('details');panel.append(make('summary','Título, comentario y corte'));
-    const title=make('input'),comment=make('textarea'),commentView=make('p');
+    const title=make('input'),comment=make('textarea'),commentView=make('p'),question=section.querySelector('[data-original-question]');
     title.maxLength=200;comment.maxLength=1000;title.value=settings.title;comment.value=settings.comment;
     function edit(label,input,key){
       const field=make('label',label);field.append(input);panel.append(field);
@@ -182,6 +184,7 @@ if(typeof document!=='undefined')(()=>{
     }
     function syncText(){
       heading.textContent=settings.title.trim()||variable.label;
+      question.hidden=!VariableNames.differs(heading.textContent,variable.label);
       commentView.textContent=settings.comment;commentView.hidden=!settings.comment;
     }
     edit('Título para el reporte',title,'title');
@@ -244,7 +247,7 @@ if(typeof document!=='undefined')(()=>{
           if(!enabled||style==='table'||!selected.has(style))continue;
           const chart=make('div');chart.className='general-chart';
           chart.dataset.reportVariable='0';chart.dataset.representation=style;
-          chart.setAttribute('role','img');chart.setAttribute('aria-label',label+' · '+variable.label);
+          chart.setAttribute('role','img');chart.setAttribute('aria-label',label+' · '+VariableNames.of(variable.label));
           preview.append(chart);
         }
         dispose=window.ReportCharts(preview,{analysis:{result:{variables:[data.variable]}}});
@@ -276,9 +279,9 @@ if(typeof document!=='undefined')(()=>{
         if(key==='texts'){wrap.append(table('Respuestas escritas',['Respuesta'],result.rows.filter(r=>r.state==='CON_VALOR').map(r=>[r.value])));}
         else if(key==='matches'&&result.numericVariable?.numeric){const numeric=result.numericVariable;wrap.append(node('p','Base numérica: '+numeric.converted+'; pendientes excluidas: '+numeric.pending+'. Valores derivados; los originales se conservan.'));wrap.append(table('Coincidencias numéricas · '+numeric.unit,['Valor ('+numeric.unit+')','Frecuencia absoluta (fi)','Base de cálculo (n)','Porcentaje (%)'],(numeric.univariate?.frequencies||[]).map(r=>[r.value,r.count,numeric.converted,Number(r.percent).toFixed(2)])));}
         else if(!result.groupable){wrap.append(node('p','Este campo identificativo permite consultar sus textos, sin agrupación temática.'));}
-        else if(key==='matches'){wrap.append(node('p',(result.dictionaryScope==='PRIVATE'?'Diccionario privado de esta pregunta':'Diccionario global')+' · revisión '+result.dictionaryRevision+'. Cada tema cuenta como máximo una vez por respuesta; los compuestos tienen prioridad.'));wrap.append(table('Menciones por respuesta',['Tema','Envíos','Base'],result.keywords.distribution.filter(r=>r.count>0).map(r=>[r.label,r.count,r.base])));}
+        else if(key==='matches'){wrap.append(node('p',(result.dictionaryScope==='PRIVATE'?'Diccionario privado de esta pregunta':'Diccionario global')+' · revisión '+result.dictionaryRevision+'. Cada tema cuenta como máximo una vez por respuesta; los compuestos tienen prioridad.'));wrap.append(table('Menciones por respuesta',['Tema','Envíos','Base'],result.keywords.distribution.filter(r=>r.count>0).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label)).map(r=>[r.label,r.count,r.base])));}
         else{const distribution=result.keywords.distribution.filter(r=>r.count>0),style=key==='match-pie'?'pie':key==='match-donut'?'donut':'bars';wrap.append(node('h4',style==='pie'?'Circular de coincidencias':style==='donut'?'Anillo de coincidencias':'Coincidencias del diccionario por respuesta'),node('p','Cada tema cuenta como máximo una vez por respuesta. Base: '+result.base+'. Los temas pueden coincidir en un mismo envío.'));if(style!=='bars')wrap.append(node('p','Los sectores representan la distribución del total de menciones de temas, no porcentajes de envíos.'));
-          if(!distribution.some(r=>r.count>0)){wrap.append(node('p','No se encontraron coincidencias con estas reglas.'));}else{const chart=node('div');chart.className='result-chart';wrap.append(chart);const instance=echarts.init(chart);instance.setOption(ReportChartOptions.variable({type:'text',distribution},style));charts.set(chart,instance);}
+          if(!distribution.some(r=>r.count>0)){wrap.append(node('p','No se encontraron coincidencias con estas reglas.'));}else{const chart=node('div'),view=ReportChartOptions.mentions(distribution,style);chart.className='result-chart';if(view.height)chart.style.height=view.height+'px';wrap.append(chart);const instance=echarts.init(chart);instance.setOption(view.option);charts.set(chart,instance);}
         }
         wrap.hidden=!active.get(key);
       }catch(error){if(token!==generation)return;wrap.textContent=error.message;nodes.delete(key);active.set(key,false);container.querySelector('[data-text-representation="'+key+'"]')?.setAttribute('aria-pressed','false');}
@@ -289,7 +292,9 @@ if(typeof document!=='undefined')(()=>{
     const questionRefresh=node('button','↻ Actualizar esta pregunta');questionRefresh.type='button';questionRefresh.dataset.questionRefresh='true';questionRefresh.title='Recargar coincidencias y conversiones con las reglas vigentes, sobre los mismos envíos del corte.';const refreshMessage=node('p');refreshMessage.setAttribute('role','status');section.append(questionRefresh,refreshMessage);
     questionRefresh.addEventListener('click',async()=>{if(questionRefresh.disabled)return;const previous=[...active].filter(([,on])=>on).map(([key])=>key);generation++;data=undefined;pending=undefined;for(const wrap of nodes.values()){wrap.querySelectorAll('.result-chart').forEach(e=>{charts.get(e)?.dispose();charts.delete(e);});wrap.remove();}nodes.clear();questionRefresh.disabled=true;refreshMessage.textContent='Actualizando esta pregunta…';try{await load();for(const key of previous)if(textRepresentationAvailability(data)[key]){active.set(key,true);await paint(key);}refreshMessage.textContent='Pregunta actualizada. Se conservan los mismos envíos del corte; Actualizar todos obtiene una nueva carga.';}catch(error){refreshMessage.textContent=error.message;}finally{questionRefresh.disabled=false;}});
     syncAvailability();
-    const check=()=>load().catch(()=>{container.querySelectorAll('[data-text-representation]').forEach(button=>button.title='No se pudieron comprobar las coincidencias. Abre el engranaje para reintentar.');});
+    // CP-C3-28: si alguien ya revisó y guardó temas para esta pregunta, dicen más que «con respuesta / sin respuesta».
+    const openReviewedThemes=()=>{if(!opensReviewedThemes(data))return;panel.parentElement.prepend(panel);for(const key of ['match-chart','matches']){active.set(key,true);container.querySelector('[data-text-representation="'+key+'"]').setAttribute('aria-pressed','true');void paint(key);}};
+    const check=()=>load().then(openReviewedThemes).catch(()=>{container.querySelectorAll('[data-text-representation]').forEach(button=>button.title='No se pudieron comprobar las coincidencias. Abre el engranaje para reintentar.');});
     if(typeof IntersectionObserver==='undefined')check();else{const visibility=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){visibility.disconnect();if(section.isConnected)check();}},{rootMargin:'200px'});visibility.observe(section);}
   }
   async function update(force){

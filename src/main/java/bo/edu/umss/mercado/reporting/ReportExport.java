@@ -1,5 +1,6 @@
 package bo.edu.umss.mercado.reporting;
 
+import bo.edu.umss.mercado.survey.VariableNames;
 import bo.edu.umss.mercado.data.CanonicalJson;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -48,7 +49,8 @@ public final class ReportExport {
                     flatten(rows,"descriptivos",q,option.get("label").toString(),"","",option);
             }
             if (section.equals("CRUCES")) for (var cross:list(content.getOrDefault("display_crosses",content.get("crosses")))) {
-                var c=map(cross.get("result")); String q=Objects.toString(cross.get("display_title"),c.get("row_label")+" × "+c.get("column_label"));
+                var c=map(cross.get("result")); String q=Objects.toString(cross.get("display_title"),VariableNames.of(c.get("row_label"))+" × "+VariableNames.of(c.get("column_label")));
+                add(rows,"cruce",q,"","","pregunta_filas",c.get("row_label"));add(rows,"cruce",q,"","","pregunta_columnas",c.get("column_label"));
                 if(cross.get("report_comment")!=null)add(rows,"cruce",q,"","","comentario",cross.get("report_comment"));
                 for (String k:List.of("id","result_hash","source_hash","spec_hash")) add(rows,"cruce",q,"","",k,cross.get(k));
                 flatten(rows,"cruce",q,"","","especificacion",crossSpecification(cross.get("spec")));

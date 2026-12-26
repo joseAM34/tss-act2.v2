@@ -52,7 +52,7 @@ public class OfficialSurveyTemplates {
         return switch (id) {
             case "nivel_cursado", "institucion_cursada", "financiamiento_cursado", "programa_cursado" ->
                     new Branch("formacion_complementaria", "SI");
-            case "area_interes", "institucion_interes" -> new Branch("interes_posgrado", "SI");
+            case "area_interes", "institucion_interes", "financiamiento_futuro" -> new Branch("interes_posgrado", "SI");
             case "nombre_organizacion", "rubro_organizacion", "otro_rubro", "sector_organizacion",
                     "departamento_trabajo", "area_organizacion", "otra_area", "cargo_actual", "otro_cargo",
                     "pertinencia_formacion_trabajo", "antiguedad_trabajo", "medio_acceso_empleo",
@@ -68,15 +68,16 @@ public class OfficialSurveyTemplates {
     }
 
     /**
-     * CP-C1-07: preguntas que se añaden solo al preparar una versión para recolección. No forman parte de la
+     * CP-C1-07 y CP-C3-24: preguntas que se añaden solo al preparar una versión para recolección. No forman parte de la
      * plantilla base, que reproduce el Excel oficial: así el histórico se sigue importando sin columnas inventadas.
      */
     static List<Question> collectionAdditions(String key, List<Question> questions) {
-        if (!"empleadores-oficial".equals(key) || questions.stream().anyMatch(q -> q.id().equals("cargo_informante"))) return List.of();
+        if ("titulados-oficial".equals(key)) return futureFunding(questions);
+        if (!"empleadores-oficial".equals(key) || has(questions, "cargo_informante")) return List.of();
         String section = questions.stream().filter(q -> q.id().equals("sector")).map(Question::section).findFirst()
                 .orElse(questions.isEmpty() ? "Datos de la organización" : questions.getFirst().section());
         return List.of(
-                new Question("cargo_informante", section, "Cargo o área de quien responde la encuesta", "select", false,
+                new Question("cargo_informante", section, "Cargo o área de quien responde la encuesta", "select", true,
                         List.of(new Question.Option("GERENCIA", "Gerencia o dirección general"),
                                 new Question.Option("RECURSOS_HUMANOS", "Recursos humanos"),
                                 new Question.Option("JEFATURA_TI", "Jefatura o coordinación de sistemas/TI"),
@@ -88,16 +89,76 @@ public class OfficialSurveyTemplates {
                         List.of(), "cargo_informante", "OTRO", 0, 1, "", null, null));
     }
 
+    /** CP-C3-24: el Excel oficial solo registra cómo se pagó lo ya cursado; esto pregunta por el posgrado futuro. */
+    private static List<Question> futureFunding(List<Question> questions) {
+        var control = questions.stream().filter(q -> q.id().equals("interes_posgrado")
+                && q.options().stream().anyMatch(o -> o.value().equals("SI"))).findFirst();
+        if (control.isEmpty() || has(questions, "financiamiento_futuro")) return List.of();
+        return List.of(new Question("financiamiento_futuro", control.get().section(),
+                "¿Cuál sería la principal fuente de financiamiento para sus futuros estudios de posgrado?", "radio", true,
+                List.of(new Question.Option("RECURSOS_PROPIOS", "Recursos propios"),
+                        new Question.Option("BECA_TOTAL", "Beca que cubra todo el costo"),
+                        new Question.Option("BECA_PARCIAL", "Beca que cubra una parte del costo"),
+                        new Question.Option("CREDITO_EDUCATIVO", "Préstamo o crédito educativo"),
+                        new Question.Option("PATROCINIO_EMPRESARIAL", "Apoyo de la organización donde trabaja"),
+                        new Question.Option("NO_SABE", "Todavía no lo sabe")),
+                "interes_posgrado", "SI", 0, 1, "Seleccione la fuente principal que estima utilizar.", null, null));
+    }
+
+    private static boolean has(List<Question> questions, String id) {
+        return questions.stream().anyMatch(q -> q.id().equals(id));
+    }
+
     /** Id de la pregunta tras la cual se insertan las adiciones; null si se añaden al final de su sección. */
-    static String collectionAnchor(String key) {
-        return "empleadores-oficial".equals(key) ? "sector" : null;
+    static String collectionAnchor(String key, List<Question> questions) {
+        if ("empleadores-oficial".equals(key)) return "sector";
+        if (!"titulados-oficial".equals(key)) return null;
+        // La pregunta depende del interés en un posgrado: nunca puede quedar antes de ese control.
+        var ids = questions.stream().map(Question::id).toList();
+        return ids.indexOf("institucion_interes") > ids.indexOf("interes_posgrado") ? "institucion_interes" : "interes_posgrado";
+    }
+
+    private static final int MAX_YEARS = 80;
+
+    /**
+     * CP-C4-32: en la recolección los años y el desempleo se piden como números. El desempleo cambia de identificador
+     * porque deja de ser un texto con unidad libre y pasa a ser una cantidad en meses.
+     */
+    private static Question numeric(Question question) {
+        if (!question.type().equals("text")) return question;
+        return switch (question.id()) {
+            case "anios_vida_profesional" -> new Question(question.id(), question.section(), question.label(), "number",
+                    question.required(), List.of(), question.dependsOn(), question.dependsValue(), 0, 1,
+                    "Escriba solo el número de años completos. Si lleva menos de un año, escriba 0.", 0, MAX_YEARS);
+            case "tiempo_desempleado" -> new Question("meses_desempleado", question.section(),
+                    "DE LA CANTIDAD DE TIEMPO RESPONDIDA EN LA PREGUNTA ANTERIOR, ¿CUÁNTOS MESES EN TOTAL SE HA ENCONTRADO DESEMPLEADO?",
+                    "number", question.required(), List.of(), question.dependsOn(), question.dependsValue(), 0, 1,
+                    "Escriba solo el número de meses; un año tiene 12. Si nunca estuvo desempleado, escriba 0.", 0, MAX_YEARS * 12);
+            default -> question;
+        };
+    }
+
+    private static final Map<Question, String> UNITS = collectionUnits();
+
+    private static Map<Question, String> collectionUnits() {
+        var units = new java.util.HashMap<Question, String>();
+        for (var question : new OfficialSurveyTemplates().get("titulados-oficial").questions()) {
+            if (question.id().equals("anios_vida_profesional")) units.put(numeric(question), "años completos");
+            if (question.id().equals("tiempo_desempleado")) units.put(numeric(question), "meses completos");
+        }
+        return Map.copyOf(units);
+    }
+
+    /** Unidad de las magnitudes de recolección; vacía si la pregunta se editó, porque ya no consta qué mide. */
+    public static String collectionUnit(Question question) {
+        return UNITS.getOrDefault(question, "");
     }
 
     /** Definición completa para recolección: obligatoriedad, condiciones y preguntas añadidas. */
     public static List<Question> collectionQuestions(String key, List<Question> questions) {
         var result = new java.util.ArrayList<Question>();
         var additions = collectionAdditions(key, questions);
-        String anchor = collectionAnchor(key);
+        String anchor = collectionAnchor(key, questions);
         boolean placed = additions.isEmpty();
         for (var question : questions) {
             result.add(collectionDefault(key, question, questions));
@@ -112,10 +173,15 @@ public class OfficialSurveyTemplates {
         return List.copyOf(result);
     }
 
-    static Question collectionDefault(String key, Question question, List<Question> questions) {
+    static Question collectionDefault(String key, Question original, List<Question> questions) {
+        // Un borrador que ya pide meses no debe recibir una segunda pregunta con el mismo identificador.
+        Question question = "titulados-oficial".equals(key)
+                && !(original.id().equals("tiempo_desempleado") && has(questions, "meses_desempleado")) ? numeric(original) : original;
         List<String> required=switch(key==null?"":key){
-            case "titulados-oficial" -> List.of("edad","genero","formacion_complementaria","nivel_cursado","institucion_cursada");
-            case "empleadores-oficial" -> List.of("nombre_organizacion","tipo_organizacion","tamano_organizacion","sector","contratacion_reciente");
+            case "titulados-oficial" -> List.of("edad","genero","formacion_complementaria","nivel_cursado","institucion_cursada","financiamiento_futuro");
+            // CP-C1-07 y CP-C4-33: sin el cargo ni el nivel demandado la ficha de la organización queda incompleta.
+            case "empleadores-oficial" -> List.of("nombre_organizacion","tipo_organizacion","tamano_organizacion","sector","cargo_informante",
+                    "contratacion_reciente","nivel_formacion_demandado");
             default -> List.of();
         };
         Branch branch = "titulados-oficial".equals(key) && question.dependsOn() == null

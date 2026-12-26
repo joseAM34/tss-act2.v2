@@ -590,3 +590,25 @@ Por indicación del usuario, la pestaña **Simular** suma la sección **Escenari
 - «Hoy» parte de las respuestas recibidas. Si no hay, usa los envíos ficticios importados (`SINTETICO` que no salieron de Simular) y lo avisa; con las dos procedencias se elige cuál y no se mezclan. Así funciona también en la copia de entrega, que solo trae datos ficticios.
 - Solo lee: no guarda envíos ni escenarios, no cambia la regla de probabilidades iguales de los lotes y no agrega migraciones.
 - No implica aprobación metodológica ni institucional. Falta confirmar con el docente si este modelo cubre la experimentación por simulación del alcance.
+
+## 2026-12-26 — Observaciones del Grupo 12 que estaban resueltas en parte
+
+El docente pidió mejorar el trabajo final en concordancia con los planes de mejora. El usuario autorizó cerrar en la herramienta siete de los nueve casos que el informe daba por resueltos en parte. Las preguntas cambian solo en las versiones para recolección; la plantilla base sigue igual al Excel oficial y las respuestas recibidas no se modifican ni se completan.
+
+- **CP-C1-07:** `cargo_informante` pasa a ser obligatorio. Sigue sin pedirse el nombre.
+- **CP-C4-33:** `nivel_formacion_demandado` pasa a ser obligatorio.
+- **CP-C3-24:** titulados suma `financiamiento_futuro`, después de la institución de interés. Aparece, obligatoria, solo si la persona declara interés en un posgrado. «Todavía no lo sabe» es una categoría propia.
+- **CP-C4-32:** `anios_vida_profesional` se pide como número entero de años completos (0 a 80). `tiempo_desempleado`, que era un texto con unidad libre, se reemplaza por `meses_desempleado`, un número entero de meses. El servidor rechaza un desempleo mayor que la vida profesional; como los años son completos, admite hasta once meses más. Resultados muestra las medidas numéricas sin preparar un diccionario de cantidades. Si se edita el enunciado, la unidad deja de constar y hay que declararla.
+- **CP-C4-36 y CP-C4-40:** el formulario y el servidor rechazan los textos formados solo por símbolos. «C++», «.NET» y las tildes se aceptan. Un texto con letras pero sin sentido no se detecta: se revisa a mano. La importación histórica no aplica esta regla.
+- **CP-C3-28:** la agrupación de herramientas viene con la aplicación (`dictionaries/herramientas-tecnologicas.txt`) y se ofrece con un botón en las dos preguntas abiertas de tecnología. No se aplica sola: el administrador la revisa y la guarda. Si una pregunta de texto tiene un diccionario privado guardado con coincidencias, Resultados abre con sus temas, de mayor a menor, y deja la cobertura («Con respuesta / Sin respuesta») debajo. Detalle en `DICCIONARIO_HERRAMIENTAS_CP-C3-28.md`.
+
+Los archivos históricos no tienen las preguntas nuevas: se importan en una versión sin «Preparar para recibir respuestas nuevas». Quedan fuera de este cambio CP-C3-30 (relación con ARCU-SUR, que va en el informe) y CP-C5-49 (respaldos de campo). No hay migraciones nuevas ni aprobación metodológica o institucional, y el Grupo 12 no volvió a auditar.
+
+## 2026-12-26 — Nombres cortos de las preguntas en resultados y reportes
+
+Por indicación del usuario, las preguntas de las encuestas de titulados y de empleadores muestran un nombre corto y descriptivo en lugar del enunciado completo.
+
+- Los nombres están en `surveys/variable-names.json`. Se asignan por el texto exacto de la pregunta: si alguien edita el enunciado, o la pregunta es de otra encuesta, se muestra su propio texto.
+- En Resultados, el campo «Título para el reporte» viene lleno con ese nombre y se puede cambiar. Un título borrado a propósito vuelve a la pregunta completa. Relacionamiento, los reportes, Word, Excel y CSV usan los mismos nombres.
+- La pregunta completa queda siempre a la vista, debajo o junto al nombre, cuando es distinta.
+- Son solo de presentación. No cambian el formulario público, la importación, las respuestas, los cálculos, los datos congelados ni las huellas de los reportes ya guardados. No hay migraciones nuevas.

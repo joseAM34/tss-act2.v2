@@ -1,5 +1,6 @@
 package bo.edu.umss.mercado.reporting;
 
+import bo.edu.umss.mercado.survey.VariableNames;
 import java.io.IOException;
 import java.util.*;
 
@@ -73,7 +74,7 @@ public final class ReportWordExport {
         doc.table(rows);
     }
     private static void variable(WordDocument doc,Map<String,Object> v,boolean charts)throws IOException{
-        doc.heading(v.get("label"),3);base(doc,v);
+        doc.heading(v.get("label"),3);if(v.get("original_label")!=null&&VariableNames.differs(v.get("label"),v.get("original_label")))doc.paragraph("Pregunta: "+v.get("original_label"));base(doc,v);
         if(yes(v.get("coverage_only")))doc.paragraph("La cobertura indica qué envíos contienen respuesta; no describe el contenido de los textos.");
         // Equivalent tables remain available, like the expandable tables in the HTML report.
         distribution(doc,v);profile(doc,v);if(v.get("report_comment")!=null)doc.paragraph(v.get("report_comment"));
@@ -117,8 +118,8 @@ public final class ReportWordExport {
         var outliers=maps(profile.get("outliers"));if(!outliers.isEmpty()){doc.heading("Valores fuera de 1,5·RIC; se conservan en los cálculos",4);var rows=new ArrayList<List<?>>();rows.add(row("Valor","Frecuencia"));for(var o:outliers)rows.add(row(o.get("value"),o.get("count")));doc.table(rows);}
     }
     private static void cross(WordDocument doc,Map<String,Object> saved,boolean charts)throws IOException{
-        var c=map(saved.get("result"));var table=map(c.get("table"));String title=Objects.toString(saved.get("display_title"),s(c.get("row_label"))+" × "+s(c.get("column_label")));
-        doc.heading(title,3);if(saved.get("report_comment")!=null)doc.paragraph(saved.get("report_comment"));
+        var c=map(saved.get("result"));var table=map(c.get("table"));String title=Objects.toString(saved.get("display_title"),VariableNames.of(c.get("row_label"))+" × "+VariableNames.of(c.get("column_label")));
+        doc.heading(title,3);for(String line:VariableNames.lines(c.get("row_label"),c.get("column_label")))doc.paragraph(line);if(saved.get("report_comment")!=null)doc.paragraph(saved.get("report_comment"));
         boolean multiple=Boolean.TRUE.equals(c.get("multiple_memberships"));
         doc.paragraph("Total: "+s(c.get("total_submissions"))+(multiple?" · Pertenencias a celdas: ":" · Pares con valor: ")+s(table.get("n"))+" · Excluidos: "+s(c.get("excluded_pairs")));
         if(c.containsKey("unique_submissions"))doc.paragraph("Envíos únicos incluidos: "+s(c.get("unique_submissions"))+" · Fuera de los cortes: "+s(c.get("outside_cut")));
@@ -184,7 +185,7 @@ public final class ReportWordExport {
     }
     private static List<List<?>> matrix(List<Map<String,Object>> rows,List<Map<String,Object>> columns,List<?> matrix){var out=new ArrayList<List<?>>();var header=new ArrayList<Object>();header.add("Filas / columnas");columns.forEach(c->header.add(c.get("label")));out.add(header);for(int r=0;r<rows.size();r++){var row=new ArrayList<Object>();row.add(rows.get(r).get("label"));if(r<matrix.size())row.addAll(list(matrix.get(r)));out.add(row);}return out;}
     private static void advanced(WordDocument doc,Map<String,Object> a,boolean charts)throws IOException{
-        doc.heading(a.get("title"),3);doc.paragraph(a.get("comment"));doc.paragraph(a.get("method"));
+        a=VariableNames.chart(a);doc.heading(a.get("title"),3);for(Object line:list(a.get("question_lines")))doc.paragraph(line);doc.paragraph(a.get("comment"));doc.paragraph(a.get("method"));
         if("scatter".equals(a.get("type"))){doc.paragraph("X: "+s(a.get("x_label"))+" ("+s(a.get("x_unit"))+") · Y: "+s(a.get("y_label"))+" ("+s(a.get("y_unit"))+") · Pares con valor: "+s(a.get("n"))+" · Excluidos: "+s(a.get("excluded")));var rows=new ArrayList<List<?>>();rows.add(row("X","Y","Frecuencia"));var xs=new ArrayList<Object>();var ys=new ArrayList<Object>();for(Object p:list(a.get("points"))){var point=list(p);rows.add(point);xs.add(point.get(0));ys.add(point.get(1));}doc.table(rows);doc.paragraph("Posiciones de pares con valor; las coordenadas repetidas conservan su frecuencia en la tabla. No prueba causalidad ni independencia.");if(charts&&yes(a.get("available")))doc.chart(s(a.get("title")),"scatter",xs,List.of(new WordDocument.Series(s(a.get("y_label")),ys)));}
         else if("radar".equals(a.get("type"))){var rows=new ArrayList<List<?>>();rows.add(row("Criterio","Acuerdo","Base sustantiva","No sabe","Sin respuesta","No aplica","% acuerdo"));var labels=new ArrayList<Object>();var values=new ArrayList<Object>();for(var c:maps(a.get("criteria"))){rows.add(row(c.get("label"),c.get("numerator"),c.get("base"),c.get("no_sabe"),c.get("missing"),c.get("not_applicable"),c.get("percentage")));labels.add(c.get("label"));values.add(c.get("percentage"));}doc.table(rows);doc.paragraph("Acuerdo parcial/total sobre base sustantiva propia de cada criterio. No sabe permanece separado; no se obtiene un índice global ni se rellenan series incompletas.");if(charts&&yes(a.get("available")))doc.chart(s(a.get("title")),"radar",labels,List.of(new WordDocument.Series("% acuerdo sustantivo",values)));}
         else if("tabulation".equals(a.get("type"))){

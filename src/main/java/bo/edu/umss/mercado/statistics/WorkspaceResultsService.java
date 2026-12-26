@@ -166,7 +166,7 @@ public class WorkspaceResultsService {
     private String unit(Question q,GenericPreparationService.Configuration config){
         if(!q.type().equals("number"))return "";
         var declared=config.content().fields().stream().filter(f->q.id().equals(f.questionId())&&f.treatment().equals("MAGNITUD_ENTERA")).findFirst();if(declared.isPresent())return declared.get().unit();
-        if(new SurveyCatalog().all().stream().flatMap(s->s.questions().stream()).noneMatch(q::equals))return "";
+        if(new SurveyCatalog().all().stream().flatMap(s->s.questions().stream()).noneMatch(q::equals))return OfficialSurveyTemplates.collectionUnit(q);
         return Map.of("edad","años completos","anio_egreso","año calendario","meses_vida_profesional","meses completos","meses_desempleado","meses completos").getOrDefault(q.id(),"");
     }
 

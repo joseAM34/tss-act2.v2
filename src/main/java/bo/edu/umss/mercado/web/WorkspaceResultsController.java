@@ -226,7 +226,7 @@ public class WorkspaceResultsController {
     }
     @GetMapping("/sugerencias")
     String suggestions(@PathVariable String slug,@RequestParam String frameId,@RequestParam String questionId,@RequestParam(defaultValue="false") boolean sensitiveAcknowledged,Principal actor,HttpSession session,HttpServletResponse response,Model model){
-        response.setHeader("Cache-Control","no-store");var frame=cached(slug,frameId,session);var answers=results.questionAnswers(frame,questionId,actor.getName(),sensitiveAcknowledged);if(!Boolean.TRUE.equals(answers.get("groupable")))throw new IllegalArgumentException(Boolean.TRUE.equals(answers.get("sensitive"))?"Confirma la advertencia de datos sensibles para esta pregunta.":"Esta pregunta no admite análisis de texto.");model.addAttribute("sensitiveAcknowledged",sensitiveAcknowledged);model.addAttribute("sensitiveContext",answers.get("sensitive"));model.addAttribute("dictionaryOnly",false);model.addAttribute("dictionaryAction","/admin/espacio/"+slug+"/resultados/sugerencias/guardar");model.addAttribute("answers",answers);var view=dictionaries.editor(frame.logical(),questionId,"");model.addAttribute("dictionary",new TextDictionaryService.Saved(((Number)view.get("revision")).intValue(),(String)view.get("rules")));model.addAttribute("scopedDictionary",true);model.addAttribute("dictionaryScope",view.get("dictionaryScope"));model.addAttribute("dictionaryMode",view.get("activeMode"));model.addAttribute("contextRevision",view.get("contextRevision"));model.addAttribute("frameId",frameId);model.addAttribute("questionId",questionId);model.addAttribute("slug",slug);return "text-suggestions";
+        response.setHeader("Cache-Control","no-store");var frame=cached(slug,frameId,session);var answers=results.questionAnswers(frame,questionId,actor.getName(),sensitiveAcknowledged);if(!Boolean.TRUE.equals(answers.get("groupable")))throw new IllegalArgumentException(Boolean.TRUE.equals(answers.get("sensitive"))?"Confirma la advertencia de datos sensibles para esta pregunta.":"Esta pregunta no admite análisis de texto.");model.addAttribute("sensitiveAcknowledged",sensitiveAcknowledged);model.addAttribute("sensitiveContext",answers.get("sensitive"));model.addAttribute("dictionaryOnly",false);model.addAttribute("suggestedRules",bo.edu.umss.mercado.statistics.SuggestedDictionary.rules(frame.logical(),questionId));model.addAttribute("dictionaryAction","/admin/espacio/"+slug+"/resultados/sugerencias/guardar");model.addAttribute("answers",answers);var view=dictionaries.editor(frame.logical(),questionId,"");model.addAttribute("dictionary",new TextDictionaryService.Saved(((Number)view.get("revision")).intValue(),(String)view.get("rules")));model.addAttribute("scopedDictionary",true);model.addAttribute("dictionaryScope",view.get("dictionaryScope"));model.addAttribute("dictionaryMode",view.get("activeMode"));model.addAttribute("contextRevision",view.get("contextRevision"));model.addAttribute("frameId",frameId);model.addAttribute("questionId",questionId);model.addAttribute("slug",slug);return "text-suggestions";
     }
     @PostMapping("/sugerencias/{operation}") @ResponseBody
     @SuppressWarnings("unchecked")
@@ -303,6 +303,7 @@ public class WorkspaceResultsController {
         if(representations.length()>131072)throw new IllegalArgumentException("Demasiadas representaciones.");Map<?,?> prefs;try{prefs=CanonicalJson.read(representations,Map.class);}catch(RuntimeException ex){throw new IllegalArgumentException("Representaciones no válidas.");}if(prefs==null)throw new IllegalArgumentException("Representaciones no válidas.");
         var presentationResult=DescriptiveProfile.enrich(results.presentation(f,actor.getName()),f.logical());
         var defaults=ReportCustomization.defaults(Map.of("id",f.id(),"result",presentationResult),List.of());
+        var labels=new HashMap<Object,String>();((List<Map<String,Object>>)presentationResult.get("variables")).forEach(v->labels.put(v.get("question_id"),(String)v.get("label")));
         var questions=defaults.questions().stream().map(q->{
             Object raw=prefs.get(q.id());
             Map<?,?> settings=raw instanceof Map<?,?> map?map:Map.of();
@@ -310,10 +311,12 @@ public class WorkspaceResultsController {
             List<String> styles=requestedStyles==null?List.of("table","columns"):
                     requestedStyles instanceof List<?> values&&values.stream().allMatch(String.class::isInstance)?(List<String>)values:null;
             if(styles==null)throw new IllegalArgumentException("Representaciones no válidas.");
-            String title=Objects.toString(settings.get("title"),"").strip();
+            // Sin título enviado se usa el nombre corto; un título borrado a propósito vuelve a la pregunta completa.
+            String title=settings.get("title")==null?q.title():settings.get("title").toString().strip();
+            if(title.isEmpty())title=labels.get(q.id());
             String comment=Objects.toString(settings.get("comment"),"");
             var cut=settings.get("cut")==null?null:CanonicalJson.read(CanonicalJson.json(settings.get("cut")),ReportCrossCuts.Cut.class);
-            var question=new ReportCustomization.Question(q.id(),!styles.isEmpty(),title.isEmpty()?q.title():title,comment,styles,false,cut);
+            var question=new ReportCustomization.Question(q.id(),!styles.isEmpty(),title,comment,styles,false,cut);
             if(cut!=null&&question.included())consultations.questionPreview(f,question);
             return question;
         }).toList();

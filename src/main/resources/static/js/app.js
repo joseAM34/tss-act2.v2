@@ -41,6 +41,7 @@
       if (!hasContent(value)) return required ? 'Responde esta pregunta.' : '';
       const controls = input.type === 'textarea' ? /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/ : /\p{Cc}/u;
       if (controls.test(value)) return 'Quita los caracteres de control de la respuesta.';
+      if (['text', 'textarea'].includes(input.type) && !/[\p{L}\p{Nd}]/u.test(value)) return 'Escribe al menos una letra o un número; no uses solo símbolos.';
       if (input.minLength > value.length) return 'Ingresa al menos ' + input.minLength + ' caracteres.';
       if (input.maxLength > 0 && input.maxLength < value.length) return 'Ingresa como máximo ' + input.maxLength + ' caracteres.';
       if (input.type === 'tel' && (!/^[+()0-9 .-]{5,30}$/.test(value) || value.replace(/\D/g, '').length < 5))

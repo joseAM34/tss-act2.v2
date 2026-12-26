@@ -1,5 +1,6 @@
 package bo.edu.umss.mercado.reporting;
 
+import bo.edu.umss.mercado.survey.VariableNames;
 import java.io.IOException;
 import java.util.*;
 import static bo.edu.umss.mercado.reporting.ExcelWorkbook.*;
@@ -87,6 +88,7 @@ public final class ReportExcelExport {
         void variable(Map<String,Object> v,String origin,boolean draw){
             var s=book.sheet("Q%03d".formatted(++variables));String label=text(v.get("label"));entry(s,label,origin);
             s.row(1,label);s.row(2,"Origen / alcance",origin,"Pregunta",v.get("question_id"),"Unidad",v.get("unit"));
+            if(v.get("original_label")!=null&&VariableNames.differs(label,v.get("original_label")))s.row(4,"Pregunta completa",v.get("original_label"));
             s.row(3,Objects.toString(v.get("method"),"Frecuencias observadas. No sabe conserva su categoría; no se puntúan escalas nominales."));
             s.header(5,"Base / medida","Backend / entrada","Excel");
             String[] keys={"total","answered","missing","not_applicable","applicable_base","response_percent","mentions"};
@@ -190,9 +192,10 @@ public final class ReportExcelExport {
         void time(Sheet s,Map<String,Object> data,List<String> styles){var months=list(data.get("months"));var counts=list(data.get("counts"));if(months.isEmpty())return;int first=s.lastRow+4;s.row(first-2,data.get("method"));s.header(first-1,"Mes de recepción","Envíos con valor");for(int i=0;i<months.size();i++)s.row(first+i,months.get(i),counts.get(i));for(String kind:styles)if(Set.of("line","area").contains(kind))s.chart("Recepción · America/La_Paz",kind,s.ref(1,first,first+months.size()-1),List.of(new Series("Envíos con valor",null,s.ref(2,first,first+months.size()-1))));}
         void cross(Map<String,Object> saved){
             var c=map(saved.get("result"));var t=map(c.get("table"));var rows=maps(c.get("row_options"));var cols=maps(c.get("column_options"));int nr=rows.size(),nc=cols.size();if(nr==0||nc==0)return;
-            var s=book.sheet("C%03d".formatted(++crosses));String title=Objects.toString(saved.get("display_title"),text(c.get("row_label"))+" × "+text(c.get("column_label")));entry(s,title,text(c.get("origin")));
+            var s=book.sheet("C%03d".formatted(++crosses));String title=Objects.toString(saved.get("display_title"),VariableNames.of(c.get("row_label"))+" × "+VariableNames.of(c.get("column_label")));entry(s,title,text(c.get("origin")));
             s.row(1,title);s.row(2,"Estado congelado",t.get("status"),"Motivo",t.get("reason"));s.row(3,"Diagnóstico descriptivo. Editar celdas no documenta independencia ni autoriza una prueba suspendida.");
             if(c.containsKey("unique_submissions"))s.row(4,"Envíos únicos incluidos",c.get("unique_submissions"),"Fuera de los cortes",c.get("outside_cut"));
+            var full=VariableNames.lines(c.get("row_label"),c.get("column_label"));if(!full.isEmpty())s.row(5,full.toArray());
             int first=7,last=6+nr,totalRow=last+1,totalCol=nc+2;s.put(6,1,"Observadas",1);for(int j=0;j<nc;j++)s.put(6,j+2,cols.get(j).get("label"),1);s.put(6,totalCol,"Total fila",1);
             var observed=list(t.get("observed"));var rowTotals=list(t.get("row_totals"));var colTotals=list(t.get("column_totals"));
             for(int i=0;i<nr;i++){int r=first+i;s.put(r,1,rows.get(i).get("label"));for(int j=0;j<nc;j++){Object o=list(observed.get(i)).get(j);s.put(r,j+2,o,2);check("O["+i+","+j+"]",o,s,r,j+2);}calculated(s,r,totalCol,"SUM(B"+r+":"+ReportExport.column(nc+1)+r+")",rowTotals.get(i),rowTotals.get(i),"Total fila");}
@@ -235,7 +238,8 @@ public final class ReportExcelExport {
             if(charts&&number(t.get("n"))>0)for(String kind:styles)if(Set.of("grouped","stacked").contains(kind)){var series=new ArrayList<Series>();for(int j=0;j<nc;j++)series.add(new Series(text(cols.get(j).get("label")),null,s.ref(j+2,first,last)));s.chart(title,kind,s.ref(1,first,last),series);}
         }
         void advanced(Map<String,Object> a,String origin){
-            var s=book.sheet("A%03d".formatted(++advanced));String title=text(a.get("title"));entry(s,title,origin);s.row(1,title);s.row(2,a.get("method"));
+            a=VariableNames.chart(a);var full=list(a.get("question_lines"));
+            var s=book.sheet("A%03d".formatted(++advanced));String title=text(a.get("title"));entry(s,title,origin);s.row(1,title);s.row(2,a.get("method"));if(!full.isEmpty())s.row("tabulation".equals(a.get("type"))?5:3,full.toArray());
             switch(text(a.get("type"))){
                 case "radar"->{var criteria=maps(a.get("criteria"));s.header(5,"Criterio","Acuerdo","Base sustantiva","No sabe","Sin respuesta","No aplica","% acuerdo (0–100)");for(int i=0;i<criteria.size();i++){int r=i+6;var item=criteria.get(i);s.row(r,item.get("label"),item.get("numerator"),item.get("base"),item.get("no_sabe"),item.get("missing"),item.get("not_applicable"));calculated(s,r,7,"IF(C"+r+">0,100*B"+r+"/C"+r+",\"\")",div(100*number(item.get("numerator")),number(item.get("base"))),item.get("percentage"),"Acuerdo por criterio");}if(!criteria.isEmpty())exercise("Acuerdo de empleadores","Numerador: acuerdo parcial/total. Denominador: respuestas sustantivas propias del criterio, excluyendo No sabe.",s,6,7,criteria.getFirst().get("percentage"));if(charts&&Boolean.TRUE.equals(a.get("available"))&&!criteria.isEmpty())s.chart(title,"radar",s.ref(1,6,5+criteria.size()),List.of(new Series("% acuerdo",null,s.ref(7,6,5+criteria.size()))));}
                 case "scatter"->{var points=list(a.get("points"));s.header(5,a.get("x_label"),a.get("y_label"),"Frecuencia del par");for(int i=0;i<points.size();i++){var point=list(points.get(i));s.row(i+6,point.get(0),point.get(1),point.get(2));}int row=points.size()+8;s.row(row,"Pares con valor",a.get("n"));calculated(s,row,3,points.isEmpty()?"0":"SUM(C6:C"+(5+points.size())+")",a.get("n"),a.get("n"),"Pares del gráfico");if(charts&&Boolean.TRUE.equals(a.get("available"))&&!points.isEmpty())s.chart(title,"scatter",s.ref(1,6,5+points.size()),List.of(new Series(text(a.get("y_label")),s.ref(1,6,5+points.size()),s.ref(2,6,5+points.size()))));}

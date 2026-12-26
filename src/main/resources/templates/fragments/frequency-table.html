@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="es" xmlns:th="http://www.thymeleaf.org"><body>
 <section th:fragment="table(v)" th:if="${v.numeric == null}" th:with="multiple=${v.type == 'checkbox'}" class="frequency-summary">
-  <div class="table-scroll"><table><caption th:text="${(v['coverage_only'] == true ? 'Frecuencias de cobertura: ' : 'Tabla de frecuencias: ') + v.label}"></caption><thead><tr>
+  <div class="table-scroll"><table><caption th:text="${(v['coverage_only'] == true ? 'Frecuencias de cobertura: ' : 'Tabla de frecuencias: ') + T(bo.edu.umss.mercado.survey.VariableNames).of(v.label)}"></caption><thead><tr>
     <th scope="col">Opción / estado</th><th scope="col">Frecuencia absoluta (fi)</th><th scope="col">Base de cálculo (n)</th><th scope="col">Frecuencia relativa (hi)</th><th scope="col">Porcentaje (%)</th>
     <th scope="col" th:if="${multiple}">Total de selecciones (m)</th><th scope="col" th:if="${multiple}">Frecuencia relativa por selección</th><th scope="col" th:if="${multiple}">Porcentaje por selección (%)</th>
   </tr></thead><tbody><tr th:each="r : ${T(bo.edu.umss.mercado.reporting.FrequencyPresentation).rows(v)}">

@@ -5,6 +5,7 @@ import bo.edu.umss.mercado.statistics.GenericCrossService;
 import bo.edu.umss.mercado.statistics.WorkspaceResultsService;
 import bo.edu.umss.mercado.statistics.WorkspaceResultsService.Snapshot;
 import bo.edu.umss.mercado.survey.Question;
+import bo.edu.umss.mercado.survey.VariableNames;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.OffsetDateTime;
 import java.util.*;
@@ -120,7 +121,10 @@ public class ResultConsultations {
             pairs.add(association(logical,questions.get(i),questions.get(j)));
         pairs.sort(Comparator.comparing(Association::reliable).reversed()
                 .thenComparing(Association::v,Comparator.nullsLast(Comparator.reverseOrder())));
-        return new Associations(questions.stream().map(field->Map.of("id",field.get("id"),"label",(Object)field.get("label").toString().replaceAll("\\s+"," ").strip())).toList(),
+        return new Associations(questions.stream().map(field->{
+            String question=field.get("label").toString().replaceAll("\\s+"," ").strip();
+            return Map.of("id",field.get("id"),"label",(Object)VariableNames.of(question),"question",question);
+        }).toList(),
                 pairs,strongest(pairs));
     }
     @SuppressWarnings("unchecked")

@@ -17,11 +17,13 @@
     }
     return {ready,source:source=>setSource('source',source),tabulationSource:source=>setSource('tabulationSource',source),tabulate:ids=>call('tabulate',ids),calculate:pair=>call('calculate',pair),compatibility:pair=>call('compatibility',pair)};
   }
+  const short=label=>globalThis.VariableNames?.of(label)??label;
   function crossHTML(saved,doc=document){
     const r=saved.result,t=r.table,section=doc.createElement('section');section.className='review-card';section.dataset.crossId=saved.id;
     const add=(tag,text,parent=section)=>{const e=doc.createElement(tag);e.textContent=text;parent.append(e);return e;};
     const number=value=>value==null?'Sin base':Number.isInteger(value)?String(value):Number(value).toPrecision(7);
-    add('h3',saved.display_title||r.row_label+' × '+r.column_label);
+    add('h3',saved.display_title||short(r.row_label)+' × '+short(r.column_label));
+    for(const line of globalThis.VariableNames?.lines([r.row_label,r.column_label])||[])add('p',line).className='original-question';
     add('p','Cálculo local sobre la captura descargada. Pendiente de verificación y registro en el servidor.');
     add('p',`Total: ${r.total_submissions} · Pares con valor: ${t.n} · Excluidos: ${r.excluded_pairs} · Origen: ${r.origin} · ${r.instrument_version}`);
     const detail=chiSquareDetails(saved,doc);
@@ -46,7 +48,7 @@
     const frequencyToggle=add('summary','Consultar tabla equivalente',frequency);frequencyToggle.hidden=frequency.open;
     add('h4','Frecuencias y porcentajes del cruce',frequency);
     const scroll=add('div','',frequency);scroll.className='table-scroll';const table=add('table','',scroll);
-    add('caption','Tabla de contingencia: '+r.row_label+' por '+r.column_label,table);const head=add('thead','',table),hr=add('tr','',head);add('th','Filas / columnas',hr).scope='col';
+    add('caption','Tabla de contingencia: '+short(r.row_label)+' por '+short(r.column_label),table);const head=add('thead','',table),hr=add('tr','',head);add('th','Filas / columnas',hr).scope='col';
     r.column_options.forEach(o=>{add('th',o.label,hr).scope='col';});add('th','Total de fila',hr).scope='col';
     const body=add('tbody','',table);
     const percentage=value=>value==null?'Sin base':number(value)+'%';
@@ -73,7 +75,7 @@
     if(persisted){const link=add('a','Cruce fuente y diagnóstico completo');link.className='text-link';link.href='/admin/cruces-generales/'+encodeURIComponent(saved.id);}
     add('p','Fuente congelada: '+saved.source_hash);
     const chartNames={heat:'Mapa de calor de frecuencias observadas',grouped:'Barras agrupadas',stacked:'Barras apiladas'};
-    for(const style of t.n>0?saved.report_graphs||[]:[]){add('h4',chartNames[style]||'Representación del cruce');const chart=add('div','');chart.className='general-chart';chart.dataset.reportCross='0';chart.dataset.representation=style;chart.setAttribute('role','img');chart.setAttribute('aria-label',r.row_label+' por '+r.column_label+'; tabla equivalente disponible');}
+    for(const style of t.n>0?saved.report_graphs||[]:[]){add('h4',chartNames[style]||'Representación del cruce');const chart=add('div','');chart.className='general-chart';chart.dataset.reportCross='0';chart.dataset.representation=style;chart.setAttribute('role','img');chart.setAttribute('aria-label',short(r.row_label)+' por '+short(r.column_label)+'; tabla equivalente disponible');}
     return section.outerHTML;
   }
   function chiSquareDetails(saved,doc=document){
@@ -103,7 +105,7 @@
     add('p',message,conclusion);
     add('p',t.independence_documented?'Independencia documentada en la fuente; no implica aprobación institucional.':saved.localPair?.assumeIndependent?'Independencia asumida para el ejercicio; no documentada ni comprobada en campo.':'Independencia no documentada. No se otorga aprobación institucional.',summary);
     add('h3','Hipótesis y detalle de chi-cuadrado de Pearson');
-    add('p','Variables: '+r.row_label+' × '+r.column_label);
+    add('p','Variables: '+short(r.row_label)+' × '+short(r.column_label));
     add('p','H₀: las dos variables categóricas son independientes en la población de referencia.');
     add('p','H₁: existe asociación entre las dos variables categóricas en la población de referencia.');
     help('¿Cómo se toma la decisión?',['Solo si la prueba es aplicable: rechazar H₀ si p < α. La independencia de las observaciones es un supuesto previo distinto de H₀. No se infiere aprobación institucional ni representatividad de estos envíos.']);

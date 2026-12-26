@@ -124,6 +124,58 @@ class SurveyValidatorTest {
         assertThat(validator.validateHistorical(survey, new LinkedMultiValueMap<>()).valid()).isTrue();
     }
 
+    // CP-C4-36 y CP-C4-40
+    @ParameterizedTest
+    @ValueSource(strings = {"@#$^^*()&*%$%#$%", "...", "-", "¿?", "😀"})
+    void symbolsAloneCannotPassAsText(String value) {
+        for (String type : List.of("text", "textarea")) {
+            var survey = new SurveyDefinition("demo", "Demo", "", "1", List.of(new Question("texto", "Datos", "Detalle", type, false,
+                    List.of(), null, null, 0, 1, null, null, null)));
+            fields.set("texto", value);
+            var result = validator.validatePublic(survey, fields);
+            assertThat(result.errors()).containsOnlyKeys("texto");
+            assertThat(result.errors().get("texto")).contains("letra o un número");
+            // Lo recibido antes no se rechaza ni se cambia: se revisa a mano.
+            var history = new LinkedMultiValueMap<String, String>();
+            history.set("texto", value);
+            assertThat(validator.validateHistorical(survey, history).valid()).isTrue();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"C++", ".NET", "C#", "5", "¡Sí!", "日本"})
+    void symbolsMixedWithLettersOrNumbersAreKept(String value) {
+        fields.set("texto", value);
+        assertThat(validator.validatePublic(textSurvey(true), fields).answers()).containsEntry("texto", List.of(value));
+    }
+
+    // CP-C4-32
+    @Test
+    void graduateCollectionAcceptsOnlyWholeNumbersAndConsistentUnemployment() {
+        var source = new OfficialSurveyTemplates().get("titulados-oficial");
+        var survey = new SurveyDefinition("demo", "Demo", "", "1",
+                OfficialSurveyTemplates.collectionQuestions(source.key(), source.questions()));
+        fields.set("edad", "EDAD_27_30");
+        fields.set("genero", "MUJER");
+        fields.set("formacion_complementaria", "NO");
+        fields.set("interes_posgrado", "SI");
+        fields.set("financiamiento_futuro", "BECA_PARCIAL");
+        for (String wrong : List.of("5 años", "cinco", "2,5", "-1", "81")) {
+            fields.set("anios_vida_profesional", wrong);
+            assertThat(validator.validatePublic(survey, fields).errors()).as(wrong).containsOnlyKeys("anios_vida_profesional");
+        }
+        fields.set("anios_vida_profesional", "2");
+        fields.set("meses_desempleado", "35");
+        assertThat(validator.validatePublic(survey, fields).errors()).isEmpty();
+        fields.set("meses_desempleado", "36");
+        assertThat(validator.validatePublic(survey, fields).errors()).containsOnlyKeys("meses_desempleado");
+        fields.set("meses_desempleado", "0");
+        fields.remove("financiamiento_futuro");
+        assertThat(validator.validatePublic(survey, fields).errors()).containsOnlyKeys("financiamiento_futuro");
+        fields.set("interes_posgrado", "NO");
+        assertThat(validator.validatePublic(survey, fields).errors()).isEmpty();
+    }
+
     @Test
     void embeddedControlsCannotPassAsText() {
         fields.set("texto", "C++\u0007.NET");

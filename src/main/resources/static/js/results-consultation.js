@@ -4,10 +4,11 @@ const associationNumber=new Intl.NumberFormat('es-BO',{minimumFractionDigits:2,m
 function associationMapOption({questions,pairs},labelWidth=275){
   const position=new Map(questions.map((question,index)=>[question.id,index]));
   const name=index=>(index+1)+' · '+questions[index].label;
+  const full=index=>(index+1)+' · '+(questions[index].question||questions[index].label);
   const lines=text=>text.replace(/(.{1,60})(\s+|$)/g,'$1\n').trim();
   const axis={type:'category',axisTick:{show:false},axisLine:{show:false}};
   return {animation:false,aria:{enabled:true},
-    tooltip:{renderMode:'richText',confine:true,formatter:({data:{value:[x,y],pair}})=>[lines(name(y)),'×',lines(name(x)),'',
+    tooltip:{renderMode:'richText',confine:true,formatter:({data:{value:[x,y],pair}})=>[lines(full(y)),'×',lines(full(x)),'',
       'Relación (V de Cramér): '+associationNumber.format(pair.v),pair.n+' envíos con ambas respuestas',pair.note].join('\n')},
     grid:{left:labelWidth+15,right:10,top:28,bottom:54,show:true,borderWidth:0,backgroundColor:'#e3e7e5'},
     xAxis:{...axis,position:'top',data:questions.map((_,index)=>String(index+1)),axisLabel:{interval:0,color:'#17324d'}},
@@ -162,16 +163,16 @@ function mountResultsConsultation(root) {
       presentation.assumeIndependent=$('independent').checked;
       presentation.exploratorySmallCounts=$('exploratory').checked;
     }
-    return {type,title:$('title').value.trim()||ids.map(id=>question(id)?.label||id).join(' × ').slice(0,200),
+    return {type,title:$('title').value.trim()||ids.map(id=>VariableNames.of(question(id)?.label||id)).join(' × ').slice(0,200),
       questions:ids,cuts:Object.keys(active).length?active:null,mean:ids.includes(mean)&&active[mean]?mean:null,presentation};
   }
   function renderOrder(dimensions){
     const order=$('order');order.replaceChildren();
     for(const [index,id] of dimensions.entries()){
       const row=append(order,'li');
-      const labelText=(type==='scatter'?['Eje X','Eje Y']:['Filas','Columnas','Capa 1','Capa 2'])[index]+' · '+question(id).label;
-      const label=append(row,'span',labelText);
-      label.title=labelText;
+      const name=VariableNames.of(question(id).label);
+      const label=append(row,'span',(type==='scatter'?['Eje X','Eje Y']:['Filas','Columnas','Capa 1','Capa 2'])[index]+' · '+name);
+      label.title=question(id).label;
       const actions=append(row,'div');
       actions.className='consultation-order-actions';
       for(const [step,label] of [[-1,'Subir'],[1,'Bajar']]){
@@ -179,7 +180,7 @@ function mountResultsConsultation(root) {
         if(!target)continue;
         const button=append(actions,'button',step<0?'↑':'↓');
         button.type='button';button.className='button button-outline';
-        button.setAttribute('aria-label',label+' '+question(id).label);
+        button.setAttribute('aria-label',label+' '+name);
         button.title=label;
         button.addEventListener('click',()=>{
           const from=selection.indexOf(id),to=selection.indexOf(target);
@@ -229,12 +230,13 @@ function mountResultsConsultation(root) {
       return groups.get(name);
     };
     for(const item of frame.questions.filter(item=>type!=='scatter'||item.numeric)){
-      const selected=selection.includes(item.id),cut=cuts[item.id];
-      if(!selected&&search&&!item.label.toLocaleLowerCase('es-BO').includes(search))continue;
+      const selected=selection.includes(item.id),cut=cuts[item.id],name=VariableNames.of(item.label);
+      if(!selected&&search&&!(name+' '+item.label).toLocaleLowerCase('es-BO').includes(search))continue;
+      const original=parent=>{if(VariableNames.differs(name,item.label))append(parent,'small',item.label).className='original-question';};
       if(!item.configurable){
         const excluded=append(group(item.group),"div"),label=append(excluded,"label"),box=append(label,"input");
         excluded.className="cross-candidate unavailable";box.type="checkbox";box.disabled=true;
-        append(label,"span",item.label);append(excluded,"small","Campo excluido de los cruces.");
+        append(label,"span",name);original(excluded);append(excluded,"small","Campo excluido de los cruces.");
         continue;
       }
       group(item.group);
@@ -245,7 +247,7 @@ function mountResultsConsultation(root) {
       check.type='checkbox';check.checked=selected;
       check.disabled=!selected&&(selection.length>=limit||!allowedDefault(item)&&!cut||overLimit||extraMean);
       if(type==='cross'&&!selected)card.classList.add(check.disabled?'unavailable':'compatible');
-      append(label,'span',item.label);
+      append(label,'span',name);original(card);
       const role=selected?(isMean(item.id)?'Promedio':(type==='scatter'?['Eje X','Eje Y']:['Filas','Columnas','Capa 1','Capa 2'])[dimensions.indexOf(item.id)]):'';
       const source=cut?({terms:'Términos extraídos',numeric:'Cantidades extraídas'}[cut.source]||'Respuestas originales'):
         item.numeric?'Cuantificable':item.terms?'Términos extraídos':allowedDefault(item)?'Datos de origen':'Configura los cortes para usar esta pregunta.';
@@ -308,8 +310,10 @@ function mountResultsConsultation(root) {
     dispose.resize=()=>{charts.resize();resize();};
   }
   function scatter(holder,result){
+    result=VariableNames.chart(result);
     const section=append(holder,'section');section.className='review-card';
     append(section,'h3',result.title);
+    for(const line of result.question_lines)append(section,'p',line).className='original-question';
     if(result.comment)append(section,'p',result.comment);
     append(section,'p',result.method);
     append(section,'p',result.n+' pares con valor · '+result.excluded+' excluidos');
