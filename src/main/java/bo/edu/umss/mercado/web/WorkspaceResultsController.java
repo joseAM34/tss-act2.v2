@@ -142,7 +142,7 @@ public class WorkspaceResultsController {
         if(!hash.equals(request.expectedHash()))
             throw new ResponseStatusException(HttpStatus.CONFLICT,"La consulta cambi?. Revisa la vista previa antes de adjuntarla.");
         String destination=request.destination();
-        if(destination==null||destination.isBlank())throw new IllegalArgumentException("Elige un an?lisis existente o crea uno nuevo.");
+        if(destination==null||destination.isBlank())throw new IllegalArgumentException("Elige un análisis existente o crea uno nuevo.");
         boolean create="new".equals(destination);
         String analysisId=create?consultations.attachToNewAnalysis(frame,request.newAnalysisId(),request.query(),actor.getName()):destination;
         if(!create)consultations.attach(frame,analysisId,request.query(),actor.getName(),request.attachmentId());
