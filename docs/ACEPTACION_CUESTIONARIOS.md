@@ -177,7 +177,7 @@ El histórico `anios_vida_profesional` se conserva como valor de su versión: no
 | CA17 | Pendiente análisis / D04 | T37/T38 ya se capturan separadas de T04/T06, pero no existe cruce analítico ni instrumento definitivo comparable. |
 | CA18 | Pendiente pipeline | La captura conserva versión, valores y nuevos estados, como insumos. No está implementada la matriz depurada ni el registro de transformaciones/filtros del pipeline. |
 | CA19 | Pendiente RF12/D14 | CSV de respuestas originales disponible; reportes automatizados, matrices analíticas y Excel todavía no están implementados. |
-| CA20 | Pendiente RF13/D15 | No existe modelo de simulación definido ni comparación de escenarios implementada. |
+| CA20 | Implementado técnicamente; aprobación metodológica pendiente (D15) | Escenarios en la pestaña Simular: parámetros y supuesto a la vista, recibidas y simuladas en columnas separadas. `ScenarioServiceTest`, `ResponseSimulationIntegrationTest` y `workspace-scenarios.test.js`. |
 
 ## Cierre de fase y siguiente incremento
 

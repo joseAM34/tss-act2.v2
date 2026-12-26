@@ -1,8 +1,10 @@
 package bo.edu.umss.mercado.simulation;
 
 import bo.edu.umss.mercado.response.SurveyResponseRepository;
+import bo.edu.umss.mercado.survey.SurveyDefinition;
 import bo.edu.umss.mercado.survey.SurveyPublicationService;
 import bo.edu.umss.mercado.survey.SurveyValidator;
+import bo.edu.umss.mercado.survey.ValidationResult;
 import bo.edu.umss.mercado.wrangling.WranglingService;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -29,6 +31,8 @@ public class ResponseSimulationService {
     public static final int MAX_RESPONSES = 500;
     /** Intentos por envío antes de desistir cuando las reglas de la versión rechazan las combinaciones generadas. */
     static final int MAX_ATTEMPTS = 200;
+    /** Números que se envían a la vista previa; los siguientes se cuentan pero no se dibujan. */
+    static final int MAX_PREVIEW_NUMBERS = 100_000;
 
     public record Batch(String id, String generator, String description, int requested, int created, int rejected,
                         long numbersUsed, Long period, String actor, OffsetDateTime createdAt, OffsetDateTime deletedAt,
@@ -37,6 +41,16 @@ public class ResponseSimulationService {
         /** El ciclo del generador se repitió dentro de los números usados: hay combinaciones que se repiten. */
         public boolean cycled() { return period != null && period < numbersUsed; }
     }
+
+    /**
+     * Números r que usaría un lote, sin guardar ningún envío. {@code starts} tiene la posición (desde 1) del primer
+     * número de cada envío. {@code repeatsFrom} es null si la secuencia no se repite dentro del lote. {@code fit} compara
+     * lo que saldría con lo que se pidió: primero los números r y luego cada pregunta de una sola respuesta.
+     */
+    public record Preview(String summary, long seed, int count, long used, Long period, Long repeatsFrom,
+                          List<Long> starts, double[] numbers, String fitSummary, List<GoodnessOfFit> fit) {}
+
+    private record Accepted(ValidationResult validation, int rejected) {}
 
     private final JdbcTemplate jdbc;
     private final SurveyPublicationService publications;
@@ -65,9 +79,7 @@ public class ResponseSimulationService {
     public String simulate(String slug, String versionId, String requestId, int count, GeneratorSettings settings, String actor) {
         actor = actor(actor);
         String id = requestId(requestId);
-        if (count < 1 || count > MAX_RESPONSES) {
-            throw new SimulationInputException("La cantidad de envíos debe estar entre 1 y " + MAX_RESPONSES + ".");
-        }
+        checkCount(count);
         var version = publications.lockForCapture(versionId);
         if (!version.slug().equals(slug)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Versión no encontrada en esta encuesta.");
         var existing = jdbc.queryForList("SELECT version_id FROM response_simulation WHERE id = ?", String.class, id);
@@ -92,29 +104,117 @@ public class ResponseSimulationService {
         var r = RandomSequence.of(settings);
         int rejected = 0;
         for (int position = 1; position <= count; position++) {
-            for (int attempt = 1; ; attempt++) {
-                var submitted = new LinkedMultiValueMap<String, String>();
-                ResponseGenerator.answers(definition, r).forEach(submitted::put);
-                submitted.set("consent", "SI");
-                var validation = validator.validate(definition, submitted);
-                if (validation.valid()) {
-                    String token = UUID.nameUUIDFromBytes(("simulacion:" + id + ":" + position).getBytes(StandardCharsets.UTF_8)).toString();
-                    String responseId = responses.savePublished(versionId, token, validation);
-                    jdbc.update("INSERT INTO response_simulation_member (simulation_id, response_id, position) VALUES (?, ?, ?)", id, responseId, position);
-                    wrangling.classify(responseId, "SINTETICO", reason, actor);
-                    break;
-                }
-                rejected++;
-                if (attempt >= MAX_ATTEMPTS) {
-                    var error = validation.errors().entrySet().iterator().next();
-                    throw new SimulationInputException("Después de " + MAX_ATTEMPTS + " intentos no se obtuvo un envío válido para la posición "
-                            + position + ". La versión rechaza las combinaciones generadas («" + error.getValue() + "»). No se guardó ningún envío.");
-                }
-            }
+            var accepted = accepted(definition, validator, r, position);
+            rejected += accepted.rejected();
+            String token = UUID.nameUUIDFromBytes(("simulacion:" + id + ":" + position).getBytes(StandardCharsets.UTF_8)).toString();
+            String responseId = responses.savePublished(versionId, token, accepted.validation());
+            jdbc.update("INSERT INTO response_simulation_member (simulation_id, response_id, position) VALUES (?, ?, ?)", id, responseId, position);
+            wrangling.classify(responseId, "SINTETICO", reason, actor);
         }
         jdbc.update("UPDATE response_simulation SET created_count = ?, rejected_attempts = ?, numbers_used = ?, period_detected = ? WHERE id = ?",
                 count, rejected, r.used(), r.period(), id);
         return id;
+    }
+
+    /**
+     * Calcula los números r que usaría {@link #simulate} con los mismos datos, incluidos los de las combinaciones
+     * rechazadas. Recorre el cuestionario igual que al generar, pero no guarda nada.
+     */
+    public Preview preview(String slug, String versionId, int count, GeneratorSettings settings) {
+        checkCount(count);
+        var version = publications.get(versionId);
+        if (!version.slug().equals(slug)) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Versión no encontrada en esta encuesta.");
+        var definition = version.content().definition();
+        var validator = new SurveyValidator();
+        var r = RandomSequence.of(settings);
+        var starts = new ArrayList<Long>(count);
+        var questions = definition.questions().stream()
+                .filter(q -> java.util.Set.of("radio", "select").contains(q.type()) && q.options().size() > 1).toList();
+        var counts = questions.stream().map(q -> new long[q.options().size()]).toList();
+        int rejected = 0;
+        for (int position = 1; position <= count; position++) {
+            starts.add(r.used() + 1);
+            var accepted = accepted(definition, validator, r, position);
+            rejected += accepted.rejected();
+            for (int i = 0; i < counts.size(); i++) {
+                var answer = accepted.validation().answers().get(questions.get(i).id());
+                var options = questions.get(i).options();
+                if (answer != null) for (int o = 0; o < options.size(); o++) if (answer.contains(options.get(o).value())) counts.get(i)[o]++;
+            }
+        }
+        var again = RandomSequence.of(settings);
+        var numbers = new double[(int) Math.min(r.used(), MAX_PREVIEW_NUMBERS)];
+        // Cuatro decimales, sin llegar a 1: r siempre es menor que 1.
+        for (int i = 0; i < numbers.length; i++) numbers[i] = Math.min(9_999, Math.round(again.next() * 10_000)) / 10_000d;
+        var intervals = new long[10];
+        for (double number : numbers) intervals[Math.min(9, (int) (number * 10))]++;
+        var fit = new ArrayList<GoodnessOfFit>();
+        fit.add(GoodnessOfFit.uniform("Números r, en 10 intervalos", java.util.stream.IntStream.range(0, 10)
+                .mapToObj(i -> "0," + i + " a " + (i == 9 ? "1" : "0," + (i + 1))).toList(), intervals));
+        for (int i = 0; i < counts.size(); i++) {
+            var q = questions.get(i);
+            fit.add(GoodnessOfFit.uniform(q.label().replaceAll("\\s+", " ").strip(), q.options().stream().map(o -> o.label()).toList(), counts.get(i)));
+        }
+        Long repeatsFrom = r.repeatsFrom() == null || r.repeatsFrom() > r.used() ? null : r.repeatsFrom();
+        return new Preview(summary(settings, count, rejected, r, repeatsFrom, starts), settings.seed(), count, r.used(),
+                r.period(), repeatsFrom, List.copyOf(starts), numbers, fitSummary(fit, rejected), List.copyOf(fit));
+    }
+
+    private static String fitSummary(List<GoodnessOfFit> fit, int rejected) {
+        long good = fit.stream().filter(f -> f.result() == GoodnessOfFit.Result.CUMPLE).count();
+        long bad = fit.stream().filter(f -> f.result() == GoodnessOfFit.Result.NO_CUMPLE).count();
+        long few = fit.size() - good - bad;
+        var text = new StringBuilder();
+        if (good + bad == 0) text.append("Todavía no se puede comprobar: hay pocos envíos.");
+        else {
+            text.append("De ").append(good + bad).append(good + bad == 1 ? " comprobación, " : " comprobaciones, ").append(good)
+                    .append(good == 1 ? " salió pareja" : " salieron parejas").append(" y ").append(bad).append(" no.");
+            if (bad > 0) text.append(" Aunque todo esté bien, cerca de 1 de cada 20 falla solo por azar (α = 0,05).");
+        }
+        if (few > 0) text.append(" ").append(few).append(few == 1 ? " tiene" : " tienen")
+                .append(" pocos datos: se esperan menos de 5 envíos por opción. Con más envíos se podrán comprobar.");
+        if (rejected > 0) text.append(" Se rechazaron combinaciones que no cumplen las reglas de la encuesta; eso puede cambiar el reparto de alguna pregunta.");
+        return text.append(" No se comprueban las preguntas de selección múltiple, de número ni de texto.").toString();
+    }
+
+    private static String summary(GeneratorSettings settings, int count, int rejected, RandomSequence r, Long repeatsFrom, List<Long> starts) {
+        var text = new StringBuilder(settings.description()).append(". ")
+                .append(count == 1 ? "El envío usará " : "Los " + count + " envíos usarán ").append(r.used()).append(" números r");
+        if (rejected > 0) text.append(rejected == 1 ? ", contando 1 combinación rechazada" : ", contando " + rejected + " combinaciones rechazadas");
+        text.append(". ");
+        if (repeatsFrom != null) {
+            long submission = starts.stream().filter(start -> start <= repeatsFrom).count();
+            text.append("La secuencia se repite cada ").append(r.period()).append(" números: desde el número ").append(repeatsFrom)
+                    .append(" (envío ").append(submission).append(") vuelven a salir los mismos.");
+        } else if (r.period() == null && settings.type() != GeneratorType.RANDOM && r.used() >= RandomSequence.CYCLE_MEMORY) {
+            text.append("No se encontró repetición en los primeros ").append(RandomSequence.CYCLE_MEMORY).append(" números.");
+        } else {
+            text.append("La secuencia no se repite en este lote.");
+        }
+        if (r.used() > MAX_PREVIEW_NUMBERS) text.append(" El gráfico muestra los primeros ").append(MAX_PREVIEW_NUMBERS).append(".");
+        return text.toString();
+    }
+
+    private static void checkCount(int count) {
+        if (count < 1 || count > MAX_RESPONSES) {
+            throw new SimulationInputException("La cantidad de envíos debe estar entre 1 y " + MAX_RESPONSES + ".");
+        }
+    }
+
+    /** Siguiente combinación que acepta el validador del servidor; las rechazadas también consumen números. */
+    private static Accepted accepted(SurveyDefinition definition, SurveyValidator validator, RandomSequence r, int position) {
+        for (int rejected = 0; ; ) {
+            var submitted = new LinkedMultiValueMap<String, String>();
+            ResponseGenerator.answers(definition, r).forEach(submitted::put);
+            submitted.set("consent", "SI");
+            var validation = validator.validate(definition, submitted);
+            if (validation.valid()) return new Accepted(validation, rejected);
+            if (++rejected >= MAX_ATTEMPTS) {
+                var error = validation.errors().entrySet().iterator().next();
+                throw new SimulationInputException("Después de " + MAX_ATTEMPTS + " intentos no se obtuvo un envío válido para la posición "
+                        + position + ". La versión rechaza las combinaciones generadas («" + error.getValue() + "»). No se guardó ningún envío.");
+            }
+        }
     }
 
     public List<Batch> batches(String versionId) {

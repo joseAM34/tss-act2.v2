@@ -64,6 +64,29 @@ public final class MultivariableTabulation {
         }
         return display;
     }
+    /** Barras con un color por grupo: cada etiqueta es una combinación de las demás dimensiones. */
+    record Groups(String color,List<String> labels,List<String> names,List<List<Object>> values) {}
+    /** Mismo criterio que el gráfico web: el color son las columnas o, si pasan de ocho categorías, otra dimensión que quepa. */
+    @SuppressWarnings("unchecked")
+    static Optional<Groups> groups(Map<String,Object> result){
+        var dimensions=(List<Map<String,Object>>)result.get("dimensions");
+        if(dimensions.size()<2)return Optional.empty();
+        var axis=java.util.stream.IntStream.of(1,0,2,3).filter(i->i<dimensions.size()&&((List<?>)dimensions.get(i).get("options")).size()<=8).findFirst();
+        if(axis.isEmpty())return Optional.empty();
+        int color=axis.getAsInt();
+        var options=(List<Map<String,Object>>)dimensions.get(color).get("options");
+        var codes=options.stream().map(option->Objects.toString(option.get("value"))).toList();
+        var labels=new LinkedHashMap<List<Object>,String>();var counts=new HashMap<List<Object>,Object>();
+        for(var cell:(List<Map<String,Object>>)result.get("cells")){
+            var key=new ArrayList<Object>((List<?>)cell.get("codes"));var names=new ArrayList<Object>((List<?>)cell.get("labels"));
+            Object group=key.remove(color);names.remove(color);
+            labels.putIfAbsent(key,String.join(" / ",names.stream().map(Object::toString).toList()));
+            counts.put(List.of(key,group.toString()),cell.get("frequency"));
+        }
+        var values=codes.stream().map(code->labels.keySet().stream().map(key->counts.get(List.of(key,code))).toList()).toList();
+        return Optional.of(new Groups(Objects.toString(dimensions.get(color).get("label")),List.copyOf(labels.values()),
+                options.stream().map(option->Objects.toString(option.get("label"))).toList(),values));
+    }
     private MultivariableTabulation() {}
     public static final String PROTOCOL="TABULACION_MULTIVARIABLE_V1";
     public static final String METHOD="Cada envío cuenta una vez por combinación distinta. % envíos usa los envíos con todas las categorías válidas; puede sumar más de 100% con selección múltiple. % menciones usa el total de pertenencias a combinaciones. La media general usa envíos únicos con valor numérico válido, no medias de grupos. No sabe conserva su categoría. Sin inferencia ni chi-cuadrado multivariable.";

@@ -34,6 +34,28 @@ public final class ChiSquareDetails {
         if(Boolean.TRUE.equals(table.get("exploratory")))result.put("message","Comparación exploratoria: "+result.get("message")+" La aproximación puede ser poco fiable por frecuencias esperadas menores de 5; no confirma independencia ni dependencia.");
         return result;
     }
+    private static final int CURVE_STEPS=160;
+    /** Curva χ² de la prueba ya ejecutada, para dibujarla junto a su resultado. Vacía si la prueba no se ejecutó. */
+    public static Map<String,Object> curve(Map<String,Object> table){
+        return table.get("p")==null?Map.of():curve(((Number)table.get("df")).intValue(),((Number)table.get("chi_square")).doubleValue(),((Number)table.get("alpha")).doubleValue());
+    }
+    static Map<String,Object> curve(int df,double statistic,double alpha){
+        var distribution=org.apache.commons.statistics.distribution.ChiSquaredDistribution.of(df);
+        double critical=distribution.inverseSurvivalProbability(alpha),tail=Math.max(distribution.inverseSurvivalProbability(.001),critical*1.25);
+        // Un χ² muy grande aplastaría la curva: se avisa y se dibuja en el borde derecho.
+        boolean beyond=statistic>2*tail;
+        double limit=beyond?tail*1.2:Math.max(tail,statistic*1.08);
+        var xs=new TreeSet<Double>();
+        // Con un grado de libertad la densidad en 0 es infinita: la curva empieza un poco después.
+        for(int i=df==1?3:0;i<=CURVE_STEPS;i++)xs.add(limit*i/CURVE_STEPS);
+        xs.add(critical);
+        var points=xs.stream().map(x->List.of(x,distribution.density(x))).toList();
+        var result=new LinkedHashMap<String,Object>();
+        result.put("df",df);result.put("alpha",alpha);result.put("statistic",statistic);result.put("critical",critical);
+        result.put("limit",limit);result.put("beyond",beyond);result.put("points",points);
+        result.put("peak",points.stream().mapToDouble(point->point.get(1)).max().orElseThrow());
+        return result;
+    }
     @SuppressWarnings("unchecked")
     public static Map<String,Object> describe(Map<String,Object> table){
         var observed=(List<List<Number>>)table.get("observed");var expected=(List<List<Number>>)table.get("expected");

@@ -3,6 +3,8 @@ package bo.edu.umss.mercado.simulation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +41,38 @@ class RandomSequenceTest {
         var shortCycle = RandomSequence.of(GeneratorSettings.multiplicative(1, 2, 7));
         for (int i = 0; i < 3; i++) shortCycle.next();
         assertThat(shortCycle.period()).isEqualTo(3L);          // 2, 4, 1, 2, …
+    }
+
+    /** Comprueba con la secuencia misma que el primer número repetido es el informado, también con semilla fuera del ciclo. */
+    @Test
+    void reportsTheFirstRepeatedNumber() {
+        for (var settings : List.of(GeneratorSettings.multiplicative(1, 11, 1009), GeneratorSettings.multiplicative(1_000_000, 11, 1009),
+                GeneratorSettings.mixed(23, 21, 13, 16384), GeneratorSettings.mixed(3, 6, 0, 32), GeneratorSettings.mixed(1, 4, 0, 64))) {
+            var r = RandomSequence.of(settings);
+            var seen = new HashMap<Double, Integer>();
+            int n = 0;
+            Integer earlier;
+            do {
+                n++;
+                earlier = seen.putIfAbsent(r.next(), n);
+            } while (earlier == null);
+            assertThat(r.repeatsFrom()).as(settings.description()).isEqualTo((long) n);
+            assertThat(r.period()).as(settings.description()).isEqualTo((long) (n - earlier));
+        }
+        assertThat(RandomSequence.of(GeneratorSettings.random(1, false)).repeatsFrom()).isNull();
+    }
+
+    /** Valores por defecto del formulario: no se repiten dentro de 500 envíos de 48 números. */
+    @Test
+    void defaultParametersCoverTheLargestBatch() {
+        var mixed = RandomSequence.of(GeneratorSettings.mixed(12345, 9301, 49297, 233280));
+        var multiplicative = RandomSequence.of(GeneratorSettings.multiplicative(12345, 16807, 2147483647));
+        for (int i = 0; i < 24_000; i++) {
+            assertThat(mixed.next()).isBetween(0d, 1d);
+            assertThat(multiplicative.next()).isBetween(0d, 1d);
+        }
+        assertThat(mixed.period()).isNull();
+        assertThat(multiplicative.period()).isNull();
     }
 
     @Test

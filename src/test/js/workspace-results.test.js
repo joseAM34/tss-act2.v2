@@ -3,6 +3,28 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {createResultsCoordinator,resultRepresentations}=require('../../main/resources/static/js/workspace-results.js');
 const {textRepresentationAvailability}=require('../../main/resources/static/js/workspace-results.js');
 const {numericDictionaryLabel,responseExportFilename,responseExportAction}=require('../../main/resources/static/js/workspace-results.js');
+const {associationMapOption,chiCurveOption}=require('../../main/resources/static/js/results-consultation.js');
+test('el mapa de asociaciones dibuja cada par en los dos sentidos, marca los que tienen datos suficientes y deja en gris los no calculados',()=>{
+  const option=associationMapOption({questions:[{id:'a',label:'A'},{id:'b',label:'B'},{id:'c',label:'C'}],pairs:[
+    {row:'a',column:'c',v:.8,n:40,reliable:true,note:'Datos suficientes'},
+    {row:'a',column:'b',v:.2,n:8,reliable:false,note:'Poco fiable: pocos datos'},
+    {row:'b',column:'c',v:null,n:0,reliable:false,note:'Sin calcular'}]});
+  const [series]=option.series;
+  assert.deepEqual(series.data.map(cell=>cell.value),[[2,0,.8],[0,2,.8],[1,0,.2],[0,1,.2]]);
+  assert.deepEqual(series.data.map(data=>series.label.formatter({data})),['✓','✓','','']);
+  assert.deepEqual([option.visualMap.min,option.visualMap.max],[0,1]);
+  assert.deepEqual(option.yAxis.data,['1 · A','2 · B','3 · C']);
+  assert.match(option.tooltip.formatter({data:series.data[2]}),/1 · A\n×\n2 · B[^]*0,20\n8 envíos con ambas respuestas\nPoco fiable/);
+});
+test('la curva de chi-cuadrado pinta la zona desde el valor crítico y marca el calculado, o lo lleva al borde si no entra',()=>{
+  const data={points:[[0,.5],[2,.18],[5.99,.02],[8,.01]],critical:5.99,statistic:7.5,alpha:.05,limit:14,peak:.5,beyond:false};
+  const [curve,zone,critical,statistic]=chiCurveOption(data).series;
+  assert.equal(curve.data.length,4);assert.deepEqual(zone.data,[[5.99,.02],[8,.01]]);
+  assert.deepEqual([critical.name,critical.data],['χ² crítico = 5,99',[[5.99,0],[5.99,.5]]]);
+  assert.deepEqual([statistic.name,statistic.data],['χ² calculado = 7,50',[[7.5,0],[7.5,.5]]]);
+  const far=chiCurveOption({...data,statistic:120,beyond:true}).series[3];
+  assert.equal(far.data[0][0],14);assert.match(far.name,/120,00 \(queda más a la derecha\)/);
+});
 test('la descarga usa la acción del formulario salvo cuando el botón declara una ruta propia',()=>{
   const form={action:'/resultados/respuestas.csv'};
   const csvButton={formAction:'/resultados',getAttribute:()=>null};

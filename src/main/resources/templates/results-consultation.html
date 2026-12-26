@@ -13,8 +13,14 @@
   <div id="consultation-mode" class="draft-actions" hidden>
     <button type="button" class="button button-outline" data-consultation-mode="cross">Cruce categórico</button>
     <button type="button" class="button button-outline" data-consultation-mode="scatter">Dispersión</button>
+    <button type="button" class="button button-outline" data-consultation-mode="map">Mapa de asociaciones</button>
   </div>
-  <div class="custom-columns">
+  <section id="consultation-map" class="review-card association-map" aria-label="Mapa de asociaciones" hidden>
+    <p>Cada cuadro compara dos preguntas de una sola respuesta. <strong>Más oscuro = más relacionadas.</strong> Haz clic en un cuadro para abrir ese cruce.</p>
+    <p id="consultation-map-status" role="status"></p>
+    <div id="consultation-map-content"></div>
+  </section>
+  <div id="consultation-columns" class="custom-columns">
     <section class="review-card">
       <h2>Preguntas</h2>
       <p id="consultation-axis-help"></p>
@@ -107,10 +113,10 @@
   </dialog>
   <link rel="stylesheet" th:href="@{/css/report-customizer.css}">
   <script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script>
-  <script defer th:src="@{/js/report-charts.js}"></script>
+  <script defer th:src="@{/js/report-charts.js(v='2')}"></script>
   <script defer th:src="@{/js/multivariable-tabulation.js(v='6')}"></script>
   <script defer th:src="@{/js/report-cross-cuts.js(v='3')}"></script>
-  <script defer th:src="@{/js/results-consultation.js(v='6')}"></script>
+  <script defer th:src="@{/js/results-consultation.js(v='8')}"></script>
 </main>
 <footer th:replace="~{fragments/layout :: footer}"></footer>
 </body>

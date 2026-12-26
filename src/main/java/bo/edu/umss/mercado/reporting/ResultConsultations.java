@@ -92,6 +92,53 @@ public class ResultConsultations {
         if(!allowsIndependence(frame))return List.of();
         return composer.compatibility(frame.logical(),new ReportCrossComposer.Pair(null,row,null,null,true,exploratory));
     }
+    /** Intensidad de relación entre dos preguntas: la misma V de Cramér que muestra su cruce. Sin valor, la nota dice por qué. */
+    public record Association(String row,String column,Double v,long n,boolean reliable,String note) {}
+    /** Preguntas comparadas, todas sus parejas y las más fuertes. Sin preguntas si los envíos mezclan versiones u orígenes. */
+    public record Associations(List<Map<String,Object>> questions,List<Association> pairs,List<Association> strongest) {}
+    public Associations associations(Snapshot frame){
+        if(!allowsIndependence(frame))
+            throw new IllegalArgumentException("El mapa necesita una sola versión y un solo origen de los envíos.");
+        return associations(frame.logical());
+    }
+    /** Las mismas relaciones, calculadas desde el conjunto congelado de un reporte. */
+    public Associations reportAssociations(String preparationId){
+        var logical=crosses.source(preparationId);
+        boolean mixed=logical.get("source_versions") instanceof List<?> versions&&versions.size()!=1||!singleOrigin(logical);
+        return mixed?new Associations(List.of(),List.of(),List.of()):associations(logical);
+    }
+    /** Hasta quince: primero las que tienen datos suficientes y una relación de 0,10 o más; después, las poco fiables. */
+    static List<Association> strongest(List<Association> pairs){
+        return java.util.stream.Stream.concat(pairs.stream().filter(pair->pair.reliable()&&pair.v()>=.1),
+                pairs.stream().filter(pair->!pair.reliable()&&pair.v()!=null)).limit(15).toList();
+    }
+    /** Todas las parejas de preguntas de una sola respuesta: primero las que tienen datos suficientes y, en cada grupo, de más a menos relacionadas. */
+    private Associations associations(Map<String,Object> logical){
+        var questions=ReportCrossComposer.choices(logical).stream().filter(field->Boolean.TRUE.equals(field.get("eligible"))).toList();
+        var pairs=new ArrayList<Association>();
+        for(int i=0;i<questions.size();i++)for(int j=i+1;j<questions.size();j++)
+            pairs.add(association(logical,questions.get(i),questions.get(j)));
+        pairs.sort(Comparator.comparing(Association::reliable).reversed()
+                .thenComparing(Association::v,Comparator.nullsLast(Comparator.reverseOrder())));
+        return new Associations(questions.stream().map(field->Map.of("id",field.get("id"),"label",(Object)field.get("label").toString().replaceAll("\\s+"," ").strip())).toList(),
+                pairs,strongest(pairs));
+    }
+    @SuppressWarnings("unchecked")
+    private Association association(Map<String,Object> logical,Map<String,Object> first,Map<String,Object> second){
+        String row=(String)first.get("id"),column=(String)second.get("id");
+        if(((Number)first.get("options")).intValue()*((Number)second.get("options")).intValue()>2500)
+            return new Association(row,column,null,0,false,"Sin calcular: supera 2500 celdas");
+        var result=crosses.calculate(logical,new GenericCrossService.Spec(row,column,.05,false,"","",false));
+        var table=ReportCrossComposer.assumeIndependence((Map<String,Object>)result.get("table"),true);
+        var v=(Double)table.get("cramers_v");
+        boolean reliable=v!=null&&!Boolean.TRUE.equals(table.get("exploratory"));
+        String note=reliable?"Datos suficientes":v!=null?"Poco fiable: pocos datos":switch((String)table.get("status")){
+            case "SIN_DATOS" -> "Sin calcular: nadie respondió ambas preguntas";
+            case "SIN_VARIACION" -> "Sin calcular: todos eligieron lo mismo en una de ellas";
+            default -> "Sin calcular";
+        };
+        return new Association(row,column,v,((Number)table.get("n")).longValue(),reliable,note);
+    }
     public record AnalysisOption(String id,String title,String createdAt) {}
     public record Attachment(String id,String crossId,String title,ReportCustomization.Advanced tabulation,Presentation presentation) {}
 
@@ -252,8 +299,10 @@ public class ResultConsultations {
     }
     private String comment(Query query){return query.presentation()==null?"":Objects.toString(query.presentation().comment(),"");}
     public boolean allowsIndependence(Snapshot frame){
-        var matrix=(List<?>)frame.logical().get("matrix");
-        return frame.versionIds().size()==1&&matrix.stream().map(row->((Map<?,?>)row).get("origin")).distinct().limit(2).count()<=1;
+        return frame.versionIds().size()==1&&singleOrigin(frame.logical());
+    }
+    private static boolean singleOrigin(Map<String,Object> logical){
+        return ((List<?>)logical.get("matrix")).stream().map(row->((Map<?,?>)row).get("origin")).distinct().limit(2).count()<=1;
     }
     public Map<String,Object> crossPresentation(Snapshot frame,Query query,Map<String,Object> result){
         var style=query.presentation();

@@ -62,30 +62,37 @@ final class WordDocument {
         }
         body.append("</w:tbl><w:p/>");
     }
-    record Series(String name,List<?> values){}
+    /** Colores de los grupos, en orden fijo; los mismos del gráfico web. */
+    static final List<String> PALETTE=List.of("257DE0","F47230","00B894","F2A600","EE7FAC","008A17","6A4CE2","EC4647");
+    /** Sin color, Word usa los suyos. «dash» solo se aplica a las líneas. */
+    record Series(String name,List<?> values,String color,boolean dash){
+        Series(String name,List<?> values){this(name,values,null,false);}
+    }
     void chart(String title,String kind,List<?> labels,List<Series> series)throws IOException{
-        orientation(labels.size()>=8||title.length()>100||kind.startsWith("scatter"));
+        boolean curve=kind.equals("curve"),scatter=curve||kind.startsWith("scatter");
+        orientation(!curve&&(labels.size()>=8||title.length()>100||scatter));
         if(labels.isEmpty()||series.isEmpty()||series.stream().flatMap(s->s.values().stream()).noneMatch(Number.class::isInstance)){paragraph("Sin datos suficientes para representar: "+title);return;}
         int id=++charts;String name="chart"+id;
-        var workbook=new ArrayList<List<Object>>();var headers=new ArrayList<Object>();headers.add(kind.startsWith("scatter")?"X":"Categoría");series.forEach(s->headers.add(s.name()));workbook.add(headers);
-        for(int i=0;i<labels.size();i++){var row=new ArrayList<Object>();row.add(labels.get(i)==null?"":labels.get(i));for(var s:series)row.add(i<s.values().size()&&s.values().get(i)!=null?s.values().get(i):"");workbook.add(row);}
+        var workbook=new ArrayList<List<Object>>();var headers=new ArrayList<Object>();headers.add(scatter?"X":"Categoría");series.forEach(s->headers.add(s.name()));workbook.add(headers);
+        for(int i=0;i<labels.size();i++){var row=new ArrayList<Object>();row.add(labels.get(i)==null?"":labels.get(i));for(var s:series)row.add(i<s.values().size()?s.values().get(i):null);workbook.add(row);}
         parts.put("word/embeddings/"+name+".xlsx",ReportExport.xlsx(workbook));
         parts.put("word/charts/"+name+".xml",bytes(chartXml(title,kind,labels,series)));
         parts.put("word/charts/_rels/"+name+".xml.rels",bytes(rels("<Relationship Id=\"rId1\" Type=\""+R+"package\" Target=\"../embeddings/"+name+".xlsx\"/>")));
         body.append("<w:p><w:pPr><w:keepLines/></w:pPr><w:r><w:drawing><wp:inline distT=\"0\" distB=\"0\" distL=\"0\" distR=\"0\"><wp:extent cx=\"").append(landscape?9075420:5943600).append("\" cy=\"").append(landscape?4800600:3657600).append("\"/><wp:docPr id=\"").append(id).append("\" name=\"").append(x(title)).append("\"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart r:id=\"chart").append(id).append("\"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>");
     }
     private static String chartXml(String title,String kind,List<?> labels,List<Series> series){
-        boolean pie=kind.equals("pie")||kind.equals("donut"),scatter=kind.equals("scatter")||kind.equals("scatterLine"),radar=kind.equals("radar");
+        boolean pie=kind.equals("pie")||kind.equals("donut"),curve=kind.equals("curve"),scatter=curve||kind.equals("scatter")||kind.equals("scatterLine"),radar=kind.equals("radar");
         String tag=pie?(kind.equals("pie")?"pieChart":"doughnutChart"):scatter?"scatterChart":radar?"radarChart":kind.equals("line")?"lineChart":kind.equals("area")?"areaChart":"barChart";
         var out=new StringBuilder("<c:chartSpace xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\""+R.substring(0,R.length()-1)+"\"><c:lang val=\"es-BO\"/><c:chart><c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>");
         out.append(x(title)).append("</a:t></a:r></a:p></c:rich></c:tx><c:overlay val=\"0\"/></c:title><c:autoTitleDeleted val=\"0\"/><c:plotArea><c:layout/><c:").append(tag).append('>');
         if(tag.equals("barChart"))out.append("<c:barDir val=\"").append(kind.equals("bars")?"bar":"col").append("\"/><c:grouping val=\"").append(kind.equals("stacked")?"stacked":"clustered").append("\"/>");
         if(tag.equals("lineChart")||tag.equals("areaChart"))out.append("<c:grouping val=\"standard\"/>");
-        if(scatter)out.append("<c:scatterStyle val=\"").append(kind.equals("scatterLine")?"lineMarker":"marker").append("\"/>");if(radar)out.append("<c:radarStyle val=\"marker\"/>");
+        if(scatter)out.append("<c:scatterStyle val=\"").append(curve||kind.equals("scatterLine")?"lineMarker":"marker").append("\"/>");if(radar)out.append("<c:radarStyle val=\"marker\"/>");
         out.append("<c:varyColors val=\"").append(series.size()==1&&!scatter&&!radar?1:0).append("\"/>");
         for(int s=0;s<(pie?1:series.size());s++){
             var item=series.get(s);out.append("<c:ser><c:idx val=\"").append(s).append("\"/><c:order val=\"").append(s).append("\"/><c:tx><c:strRef><c:f>'Resultados'!$").append(ReportExport.column(s+2)).append("$1</c:f><c:strCache><c:ptCount val=\"1\"/><c:pt idx=\"0\"><c:v>").append(x(item.name())).append("</c:v></c:pt></c:strCache></c:strRef></c:tx>");
-            if(scatter)out.append("<c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/></c:marker>");
+            if(item.color()!=null)out.append(color(item,scatter));
+            if(scatter)out.append(curve?"<c:marker><c:symbol val=\"none\"/></c:marker>":"<c:marker><c:symbol val=\"circle\"/><c:size val=\"5\"/></c:marker>");
             if(scatter)out.append("<c:xVal>").append(reference(labels,1,true)).append("</c:xVal><c:yVal>").append(reference(item.values(),s+2,true)).append("</c:yVal>");
             else out.append("<c:cat>").append(reference(labels,1,false)).append("</c:cat><c:val>").append(reference(item.values(),s+2,true)).append("</c:val>");
             out.append("</c:ser>");
@@ -95,6 +102,10 @@ final class WordDocument {
         if(!pie)out.append("<c:axId val=\"10\"/><c:axId val=\"20\"/>");out.append("</c:").append(tag).append('>');
         if(!pie){out.append(axis(10,20,scatter,false,kind.equals("bars")?"l":"b"));out.append(axis(20,10,true,radar,kind.equals("bars")?"b":"l"));}
         out.append("</c:plotArea><c:legend><c:legendPos val=\"b\"/><c:layout/><c:overlay val=\"0\"/></c:legend><c:plotVisOnly val=\"1\"/><c:dispBlanksAs val=\"gap\"/></c:chart><c:externalData r:id=\"rId1\"><c:autoUpdate val=\"0\"/></c:externalData></c:chartSpace>");return out.toString();
+    }
+    private static String color(Series item,boolean line){
+        String fill="<a:solidFill><a:srgbClr val=\""+item.color()+"\"/></a:solidFill>";
+        return "<c:spPr>"+(line?"<a:ln w=\"28575\">"+fill+(item.dash()?"<a:prstDash val=\"dash\"/>":"")+"</a:ln>":fill)+"</c:spPr>";
     }
     private static String axis(int id,int other,boolean numeric,boolean radar,String position){
         String tag=numeric?"valAx":"catAx";

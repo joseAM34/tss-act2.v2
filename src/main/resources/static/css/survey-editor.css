@@ -18,6 +18,7 @@
 .question-option-row button { flex-shrink: 0; }
 @media (max-width: 600px) { .draft-grid { grid-template-columns: 1fr; gap: 0; } }
 .general-chart { height: 320px; min-width: 0; }
+.general-chart[data-tabulation-metric="frequency"] { height: 420px; }
 .report-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 .draft-editor li, .draft-editor .draft-checkbox span { overflow-wrap: anywhere; }
 

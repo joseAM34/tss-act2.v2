@@ -22,6 +22,18 @@ class ChiSquareDetailsTest {
         var empty=ChiSquareDetails.describe(StatisticalMath.contingency(new long[][]{{0,0},{0,0}},true,false,.05));assertThat(empty.get("diagnostic_sum")).isNull();assertThat(empty.get("uncalculated_cells")).isEqualTo(4);assertThat(cells(empty)).allSatisfy(c->assertThat(c.get("pearson_residual")).isNull());
         var withZero=ChiSquareDetails.describe(StatisticalMath.contingency(new long[][]{{10,10},{10,10},{0,0}},true,false,.05));assertThat(withZero.get("uncalculated_cells")).isEqualTo(2);assertThat(withZero.get("diagnostic_sum")).isEqualTo(0.);assertThat(withZero.get("decision").toString()).contains("No se rechaza H₀","no demuestra independencia");assertThat(cells(withZero).getLast().get("contribution")).isNull();
     }
+    @Test @SuppressWarnings("unchecked") void curveShowsTheExecutedTestAndIsEmptyWhenItDidNotRun(){
+        var table=StatisticalMath.contingency(new long[][]{{10,20},{20,10}},true,false,.05);var curve=ChiSquareDetails.curve(table);
+        assertThat(curve).containsEntry("df",1).containsEntry("beyond",false).containsEntry("statistic",table.get("chi_square"));
+        assertThat((Double)curve.get("critical")).isCloseTo(3.841458820694,within(1e-9));
+        var points=(List<List<Double>>)curve.get("points");
+        assertThat(points).allSatisfy(point->assertThat(point).allMatch(Double::isFinite)).isSortedAccordingTo(Comparator.comparing(point->point.getFirst()));
+        assertThat(points).anySatisfy(point->assertThat(point.getFirst()).isEqualTo(curve.get("critical")));
+        // Densidad conocida de χ² con dos grados de libertad: e^(−x/2) / 2.
+        for(var point:(List<List<Double>>)ChiSquareDetails.curve(2,3,.05).get("points"))assertThat(point.get(1)).isCloseTo(Math.exp(-point.getFirst()/2)/2,within(1e-12));
+        assertThat(ChiSquareDetails.curve(4,200,.05)).containsEntry("beyond",true).satisfies(far->assertThat((Double)far.get("limit")).isLessThan(30));
+        assertThat(ChiSquareDetails.curve(StatisticalMath.contingency(new long[][]{{10,20},{20,10}},false,false,.05))).isEmpty();
+    }
     @Test void criticalComparisonUsesRecordedAlphaAndNeverInfersFromBlockedTests(){
         var valid=ChiSquareDetails.comparison(StatisticalMath.contingency(new long[][]{{10,20},{20,10}},true,false,.05));
         assertThat((Double)valid.get("critical")).isCloseTo(3.841458820694,within(1e-9));

@@ -71,11 +71,116 @@ class ResponseSimulationIntegrationTest {
                 rs->{answers.computeIfAbsent(rs.getString(1),k->new ArrayList<>()).add(rs.getString(2));},response);
         return answers;
     }
-    String realResponse(String v,String work){
+    String realResponse(String v,String work){return realResponse(v,work,30);}
+    String realResponse(String v,String work,int age){
         var submitted=new LinkedMultiValueMap<String,String>();submitted.add("trabaja",work);submitted.add(work.equals("SI")?"sector":"motivo",work.equals("SI")?"PUB":"Sin oferta");
-        submitted.add("herramientas","X");submitted.add("edad","30");submitted.add("consent","SI");
+        submitted.add("herramientas","X");submitted.add("edad",""+age);submitted.add("consent","SI");
         var validation=new SurveyValidator().validate(publications.get(v).content().definition(),submitted);assertThat(validation.errors()).isEmpty();
         return responses.savePublic(v,UUID.randomUUID().toString(),validation);
+    }
+
+    /** La vista previa muestra los mismos números que usa el lote, dice dónde se repiten y no guarda nada. */
+    @Test void previewMatchesTheBatchAndSavesNothing() throws Exception {
+        String v=publish();var settings=GeneratorSettings.multiplicative(1,11,1009);
+        var preview=simulations.preview(slug(v),v,300,settings);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM response_simulation WHERE version_id=?",Integer.class,v)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_response WHERE publication_version_id=?",Integer.class,v)).isZero();
+        assertThat(preview.starts()).hasSize(300).isSorted().startsWith(1L);
+        assertThat(preview.numbers()).hasSize((int)preview.used());
+        assertThat(preview.numbers()[0]).isEqualTo(0.0109);                       // 11 / 1009
+        assertThat(preview.period()).isEqualTo(1008);assertThat(preview.repeatsFrom()).isEqualTo(1009);
+        assertThat(preview.numbers()[1008]).isEqualTo(preview.numbers()[0]);
+        long submission=preview.starts().stream().filter(start->start<=1009).count();
+        assertThat(preview.summary()).contains("Los 300 envíos usarán "+preview.used()+" números r")
+                .contains("se repite cada 1008 números: desde el número 1009 (envío "+submission+")");
+        String batch=simulate(v,300,settings);
+        var saved=jdbc.queryForMap("SELECT numbers_used,period_detected FROM response_simulation WHERE id=?",batch);
+        assertThat(((Number)saved.get("NUMBERS_USED")).longValue()).isEqualTo(preview.used());
+        assertThat(((Number)saved.get("PERIOD_DETECTED")).longValue()).isEqualTo(preview.period());
+
+        // La bondad de ajuste cuenta exactamente las respuestas que guarda el lote.
+        assertThat(preview.fit().getFirst().n()).isEqualTo(preview.used());
+        var questions=publications.get(v).content().definition().questions().stream().filter(q->Set.of("radio","select").contains(q.type())&&q.options().size()>1).toList();
+        assertThat(preview.fit()).hasSize(questions.size()+1);
+        for(int i=0;i<questions.size();i++){
+            var q=questions.get(i);var fit=preview.fit().get(i+1);
+            assertThat(fit.observed()).containsExactlyElementsOf(q.options().stream().map(option->jdbc.queryForObject("SELECT COUNT(*) FROM survey_answer a JOIN response_simulation_member m ON m.response_id=a.response_id WHERE m.simulation_id=? AND a.question_id=? AND a.answer_value=?",Long.class,batch,q.id(),option.value())).toList());
+        }
+        assertThat(preview.fitSummary()).startsWith("De ").contains("No se comprueban las preguntas de selección múltiple");
+
+        String url=base(v)+"/vista-previa";
+        mvc.perform(get(url).param("version",code(v)).param("count","50").param("generator","MIXTO").param("seed","12345").param("multiplier","9301").param("increment","49297").param("modulus","233280"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(jsonPath("$.count").value(50)).andExpect(jsonPath("$.starts.length()").value(50))
+                .andExpect(jsonPath("$.repeatsFrom").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.summary").value(containsString("La secuencia no se repite en este lote.")));
+        mvc.perform(get(url).param("version",code(v)).param("count","2").param("generator","RANDOM").param("seed",""))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.seed").isNumber());
+        for(var invalid:List.of(Map.of("count","501","expected","entre 1 y 500"),Map.of("count","x","expected","cantidad de envíos")))
+            mvc.perform(get(url).param("version",code(v)).param("count",invalid.get("count")).param("generator","RANDOM").param("seed","1"))
+                    .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.error").value(containsString(invalid.get("expected"))));
+        mvc.perform(get(url).param("version",code(v)).param("count","2").param("generator","RANDOM").with(anonymous())).andExpect(status().is3xxRedirection());
+        mvc.perform(get(url).param("version",code(v)).param("count","2").param("generator","RANDOM").with(user("otro").roles("USER"))).andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM response_simulation WHERE version_id=?",Integer.class,v)).isEqualTo(1);
+    }
+
+    /** Los escenarios parten de las respuestas recibidas, sin las simuladas, y no guardan nada. */
+    @Test void scenariosStartFromReceivedAnswersAndSaveNothing() throws Exception {
+        String v=publish(),url=base(v)+"/escenarios";
+        mvc.perform(get(url).param("version",code(v))).andExpect(status().isOk()).andExpect(jsonPath("$.questions.length()").value(0));
+        int age=20;for(String work:List.of("SI","SI","SI","NO"))realResponse(v,work,age++);
+        simulate(v,20,GeneratorSettings.random(7,false));
+        int saved=jdbc.queryForObject("SELECT COUNT(*) FROM survey_response WHERE publication_version_id=?",Integer.class,v);
+        mvc.perform(get(url).param("version",code(v))).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(jsonPath("$.questions.length()").value(2))
+                .andExpect(jsonPath("$.questions[0].id").value("trabaja")).andExpect(jsonPath("$.questions[0].n").value(4))
+                .andExpect(jsonPath("$.questions[0].options[0].count").value(3)).andExpect(jsonPath("$.questions[0].options[0].percentage").value(75.0))
+                .andExpect(jsonPath("$.questions[1].id").value("sector")).andExpect(jsonPath("$.questions[1].n").value(3));
+        // Una coma en el nombre no separa el valor; el porcentaje admite coma decimal.
+        mvc.perform(get(url+"/calcular").param("version",code(v)).param("question","trabaja").param("count","100").param("generator","MIXTO")
+                .param("seed","12345").param("multiplier","9301").param("increment","49297").param("modulus","233280")
+                .param("name1","Crisis, versión 1").param("p1","20,5","79.5").param("name2","").param("p2","75","25"))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+                .andExpect(jsonPath("$.repetitions").value(1000)).andExpect(jsonPath("$.series.length()").value(3))
+                .andExpect(jsonPath("$.series[0].name").value("Hoy")).andExpect(jsonPath("$.series[1].name").value("Crisis, versión 1"))
+                .andExpect(jsonPath("$.series[1].outcomes[0].change").value("BAJA")).andExpect(jsonPath("$.series[1].outcomes[1].change").value("SUBE"))
+                .andExpect(jsonPath("$.series[2].name").value("Escenario 2")).andExpect(jsonPath("$.series[2].outcomes[0].change").value("IGUAL"))
+                .andExpect(jsonPath("$.examples.length()").value(10));
+        for(var invalid:List.of(Map.of("p","10","question","trabaja","expected","deben sumar 100"),Map.of("p","x","question","trabaja","expected","Revisa los porcentajes"),Map.of("p","50","question","herramientas","expected","Elige una pregunta")))
+            mvc.perform(get(url+"/calcular").param("version",code(v)).param("question",invalid.get("question")).param("count","10").param("generator","RANDOM").param("seed","1")
+                    .param("p1",invalid.get("p"),"50")).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.error").value(containsString(invalid.get("expected"))));
+        for(String path:List.of(url,url+"/calcular")){
+            mvc.perform(get(path).param("version",code(v)).with(anonymous())).andExpect(status().is3xxRedirection());
+            mvc.perform(get(path).param("version",code(v)).with(user("otro").roles("USER"))).andExpect(status().isForbidden());
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM survey_response WHERE publication_version_id=?",Integer.class,v)).isEqualTo(saved);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM response_simulation WHERE version_id=?",Integer.class,v)).isEqualTo(1);
+    }
+
+    /** Los ficticios importados sirven de «Hoy» cuando no hay recibidas; nunca se mezclan con ellas ni con lo simulado. */
+    @Test void scenariosUseImportedFictitiousAnswersWithoutMixingThem() throws Exception {
+        String v=publish(),url=base(v)+"/escenarios";
+        simulate(v,20,GeneratorSettings.random(7,false));
+        mvc.perform(get(url).param("version",code(v))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value(org.hamcrest.Matchers.nullValue())).andExpect(jsonPath("$.available.length()").value(0)).andExpect(jsonPath("$.questions.length()").value(0));
+        int age=20;for(String work:List.of("SI","SI","NO","NO","NO"))wrangling.classify(realResponse(v,work,age++),"SINTETICO","Datos de prueba",ACTOR);
+        mvc.perform(get(url).param("version",code(v))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("FICTICIAS")).andExpect(jsonPath("$.available.length()").value(1)).andExpect(jsonPath("$.available[0].submissions").value(5))
+                .andExpect(jsonPath("$.questions[0].n").value(5)).andExpect(jsonPath("$.questions[0].options[0].count").value(2));
+        // Con una respuesta recibida manda esa; las ficticias quedan como opción aparte.
+        realResponse(v,"SI",40);
+        mvc.perform(get(url).param("version",code(v))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("RECIBIDAS")).andExpect(jsonPath("$.available.length()").value(2)).andExpect(jsonPath("$.questions[0].n").value(1));
+        mvc.perform(get(url).param("version",code(v)).param("source","FICTICIAS")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("FICTICIAS")).andExpect(jsonPath("$.questions[0].n").value(5));
+        for(var expected:Map.of("",1,"RECIBIDAS",1,"FICTICIAS",5).entrySet())
+            mvc.perform(get(url+"/calcular").param("version",code(v)).param("source",expected.getKey()).param("question","trabaja").param("count","10").param("generator","RANDOM").param("seed","1").param("p1","10","90"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.question.n").value(expected.getValue()));
+        for(String path:List.of(url,url+"/calcular"))
+            mvc.perform(get(path).param("version",code(v)).param("source","OTRA").param("count","10").param("generator","RANDOM").param("seed","1"))
+                    .andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.error").value(containsString("de qué respuestas parte")));
+        String other=publish();realResponse(other,"SI");
+        mvc.perform(get(base(other)+"/escenarios").param("version",code(other)).param("source","FICTICIAS")).andExpect(status().isUnprocessableContent()).andExpect(jsonPath("$.error").value(containsString("Ya no hay respuestas")));
     }
 
     @Test void tabGeneratesSubmissionsThatFollowSkipsAndAreClassifiedSynthetic() throws Exception {
@@ -83,7 +188,9 @@ class ResponseSimulationIntegrationTest {
         mvc.perform(get(base(v)).param("version",code(v))).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Generar envíos simulados")))
                 .andExpect(content().string(containsString("/js/workspace-simulation.js")))
-                .andExpect(content().string(containsString("value=\"16384\"")))
+                .andExpect(content().string(containsString("Escenarios: ¿qué pasaría si…?")))
+                .andExpect(content().string(containsString("id=\"simulation-seed\""))).andExpect(content().string(containsString("id=\"scenario-seed\"")))
+                .andExpect(content().string(containsString("value=\"233280\"")))
                 .andExpect(content().string(containsString("Aún no hay lotes simulados.")))
                 .andExpect(content().string(containsString(">Simular</a>")));
         String request=UUID.randomUUID().toString();

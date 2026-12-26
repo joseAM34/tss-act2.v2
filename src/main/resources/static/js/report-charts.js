@@ -22,10 +22,43 @@ const ReportChartOptions={
     const category={type:'category',data:labels,axisLabel:{rotate:style==='bars'?0:25,width:100,overflow:'truncate'}},numeric={type:'value',name:v.numeric?v.unit:'Envíos',...(v.numeric?{axisLabel:{formatter:value=>Number(value).toFixed(2)}}:{}),minInterval:v.numeric?0:1};
     return {...base,tooltip:{trigger:'axis',renderMode:'richText',...(v.numeric?{valueFormatter:value=>Number(value).toFixed(2)}:{})},grid:{containLabel:true,left:15,right:20,bottom:80},xAxis:style==='bars'?numeric:category,yAxis:style==='bars'?category:numeric,series:[{type:'bar',colorBy:v.numeric?'series':'data',data:values}]};
   },
-  advanced(a,metric='frequency'){
+  // Orden fijo, comprobado para daltonismo; por eso hay como máximo ocho grupos.
+  palette:['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'],
+  // Un color por grupo: las columnas de la tabulación o, si pasan de ocho categorías, otra dimensión que quepa.
+  tabulationGroups(a){
+    const axis=a.dimensions.length<2?undefined:[1,0,2,3].find(i=>a.dimensions[i]?.options.length<=8);
+    if(axis===undefined)return null;
+    const {label,options}=a.dimensions[axis],labels=new Map(),counts=new Map(),others=values=>values.filter((_,i)=>i!==axis);
+    for(const cell of a.cells){
+      const key=JSON.stringify(others(cell.codes));
+      if(!labels.has(key))labels.set(key,others(cell.labels).join(' / '));
+      counts.set(cell.codes[axis]+'|'+key,cell.frequency);
+    }
+    return {color:label,labels:[...labels.values()],names:options.map(option=>option.label),
+      values:options.map(option=>[...labels.keys()].map(key=>counts.get(String(option.value)+'|'+key)??null))};
+  },
+  // La leyenda se reparte en las filas que necesita; si pasan de cuatro, se recorre con flechas.
+  groupLegend(names,width,top){
+    const short=name=>name.length>40?name.slice(0,39).trimEnd()+'…':name;
+    let rows=1,used=0;for(const name of names){const item=short(name).length*7+45;if(used&&used+item>width-10){rows++;used=0;}used+=item;}
+    const scroll=rows>4;
+    return {bottom:top+(scroll?1:rows)*24,option:{type:scroll?'scroll':'plain',top,left:'center',formatter:short}};
+  },
+  advanced(a,metric='frequency',width=640){
     if(a.type==='tabulation'&&metric==='mean'){
       const groups=new Map();for(const c of a.cells){const key=JSON.stringify(c.codes.slice(1));if(!groups.has(key))groups.set(key,{name:c.labels.slice(1).join(' / ')||a.numeric.label,type:'scatter',symbolSize:12,dimensions:['Categoría','Media','Base numérica'],data:[]});groups.get(key).data.push([c.labels[0],c.mean,c.numeric_n]);}
       return {animation:false,aria:{enabled:true},tooltip:{trigger:'axis',renderMode:'richText',valueFormatter:value=>Array.isArray(value)?[value[0],value[1]==null?'Sin base':Number(value[1]).toFixed(2),value[2]].join(' / '):value},legend:{type:'scroll',bottom:0},grid:{containLabel:true,left:20,right:20,bottom:100},xAxis:{type:'category',name:wrapChartAxis(a.dimensions[0].label),data:a.dimensions[0].options.map(o=>o.label),axisLabel:{rotate:25,width:100,overflow:'truncate'}},yAxis:{type:'value',name:'Media ('+(a.numeric.unit||'unidad declarada')+')'},series:[...groups.values()]};
+    }
+    const groups=a.type==='tabulation'?this.tabulationGroups(a):null;
+    if(groups){
+      // Cada barra necesita unos 13 px y cada etiqueta unos 45; si no caben, se desliza.
+      const crowd=Math.max(groups.labels.length*groups.names.length*13,groups.labels.length*45)/width,scroll=crowd>1;
+      const title=wrapChartAxis('Color: '+groups.color,Math.max(30,Math.floor(width/7.5))),legend=this.groupLegend(groups.names,width,6+title.split('\n').length*18);
+      return {animation:false,aria:{enabled:true},color:this.palette,tooltip:{trigger:'axis',renderMode:'richText',confine:true,axisPointer:{type:'shadow'}},
+        title:{text:title,left:'center',top:0,padding:0,textStyle:{fontSize:13,lineHeight:18,fontWeight:600,color:'#17324d'}},legend:legend.option,
+        grid:{containLabel:true,left:70,right:20,top:legend.bottom+30,bottom:scroll?70:30},...(scroll?{dataZoom:[{type:'slider',bottom:10,start:0,end:Math.max(5,100/crowd)}]}:{}),
+        xAxis:{type:'category',data:groups.labels,axisLabel:{rotate:25,interval:scroll?'auto':0,width:110,overflow:'truncate'}},yAxis:{type:'value',name:'Frecuencia de envíos',nameTextStyle:{align:'left'},minInterval:1},
+        series:groups.names.map((name,i)=>({name,type:'bar',barMaxWidth:46,barGap:'8%',itemStyle:{borderRadius:[4,4,0,0]},data:groups.values[i]}))};
     }
     if(a.type==='tabulation')return {animation:false,aria:{enabled:true},tooltip:{trigger:'axis',renderMode:'richText'},grid:{containLabel:true,left:20,right:20,bottom:100},dataZoom:[{type:'slider',start:0,end:Math.min(100,20/a.cells.length*100)}],xAxis:{type:'category',data:a.cells.map(c=>c.labels.join(' / ')),axisLabel:{rotate:25,width:110,overflow:'truncate'}},yAxis:{type:'value',name:'Frecuencia de envíos',minInterval:1},series:[{type:'bar',data:a.cells.map(c=>c.frequency)}]};
     const base={animation:false,aria:{enabled:true},tooltip:{renderMode:'richText',valueFormatter:value=>Array.isArray(value)?value.map((n,i)=>a.type==='scatter'&&i===2?String(n):Number(n).toFixed(2)).join(', '):Number(value).toFixed(2)}};
@@ -56,7 +89,7 @@ if(typeof window!=='undefined')window.ReportCharts=(main,content,report)=>{
   exports.push({element,chart,title:(saved.display_title||`${c.row_label} × ${c.column_label}`)+' · '+ReportChartOptions.labels[style],note:`Conteos observados. Pares: ${c.table.n}; excluidos: ${c.excluded_pairs}; total: ${c.total_submissions}. Chi-cuadrado: ${c.table.status}. Protocolo: ${c.protocol}. Huella del cruce: ${saved.result_hash}. Bases y diagnóstico en la tabla del reporte.`});
  });
  main.querySelectorAll('[data-report-advanced]').forEach(element=>{
-  const a=content.advanced_charts[Number(element.dataset.reportAdvanced)],chart=echarts.init(element);chart.setOption(ReportChartOptions.advanced(a,element.dataset.tabulationMetric));charts.push(chart);
+  const a=content.advanced_charts[Number(element.dataset.reportAdvanced)],chart=echarts.init(element);chart.setOption(ReportChartOptions.advanced(a,element.dataset.tabulationMetric,element.clientWidth||undefined));charts.push(chart);
   const bases=a.type==='tabulation'?'Envíos con categorías válidas: '+a.eligible_submissions+'; excluidos: '+a.excluded_submissions+'; menciones: '+a.assignments:a.type==='radar'?a.criteria.map(c=>c.label+': acuerdo '+c.numerator+'/'+c.base+'; No sabe '+c.no_sabe).join('; '):'Pares con valor: '+a.n+'; excluidos: '+a.excluded;
   exports.push({element,chart,title:a.title+(a.type==='tabulation'?' · '+(element.dataset.tabulationMetric==='mean'?'Media por combinación':'Frecuencia de envíos'):''),note:a.method+' '+bases});
  });

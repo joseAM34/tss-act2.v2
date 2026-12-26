@@ -13,7 +13,9 @@ public final class ReportWordExport {
     private static List<?> row(Object... values){return Arrays.asList(values);}
     private static boolean yes(Object o){return Boolean.TRUE.equals(o);}
     private static List<String> graphs(Map<String,Object> item,String defaultGraph){return item.containsKey("report_graphs")?list(item.get("report_graphs")).stream().map(Object::toString).toList():List.of(defaultGraph);}
-    public static byte[] docx(Map<String,Object> report)throws IOException{
+    public static byte[] docx(Map<String,Object> report)throws IOException{return docx(report,null);}
+    /** «associations» se calcula desde el mismo conjunto congelado del reporte; null para no incluir esa parte. */
+    public static byte[] docx(Map<String,Object> report,ResultConsultations.Associations associations)throws IOException{
         var doc=new WordDocument();var content=map(report.get("content"));var template=map(content.get("template"));var analysis=map(content.get("analysis"));var result=map(content.getOrDefault("display_result",analysis.get("result")));var context=map(content.get("context"));
         doc.heading(template.get("title"),1);doc.paragraph(template.get("introduction"));
         doc.paragraph("Corte: "+s(context.get("cutoff_utc"))+" · Recepción: "+Objects.toString(context.get("from_date"),"sin inicio")+" a "+Objects.toString(context.get("until_date"),"sin final")+" · "+s(context.get("timezone")));
@@ -29,7 +31,8 @@ public final class ReportWordExport {
                     for(var stratum:maps(result.get("strata"))){doc.heading("Resultados separados por origen: "+s(stratum.get("origin")),2);doc.paragraph("Envíos: "+s(stratum.get("submission_count")));for(var v:maps(stratum.get("variables"))){doc.heading(v.get("label"),3);base(doc,v);distribution(doc,v);profile(doc,v);}}
                     for(var advanced:maps(content.get("advanced_charts")))advanced(doc,advanced,yes(template.get("charts")));
                 }
-                case "CRUCES"->{doc.heading("Cruces seleccionados",2);for(var cross:maps(content.getOrDefault("display_crosses",content.get("crosses"))))cross(doc,cross,yes(template.get("charts")));}
+                case "CRUCES"->{doc.heading("Cruces seleccionados",2);for(var cross:maps(content.getOrDefault("display_crosses",content.get("crosses"))))cross(doc,cross,yes(template.get("charts")));
+                    if(associations!=null&&!Boolean.FALSE.equals(map(content.get("presentation")).get("tables")))associations(doc,associations);}
                 case "COMENTARIOS"->{doc.heading("Comentarios e interpretación",2);doc.paragraph("Texto administrativo; las cifras proceden de fuentes calculadas.");doc.paragraph(content.get("comment"));}
                 default->{}
             }
@@ -129,6 +132,7 @@ public final class ReportWordExport {
             doc.paragraph(comparison.get("comparison"));
         }else doc.paragraph("Comparación no disponible: la prueba no se ha ejecutado.");
         doc.paragraph(comparison.get("message"));
+        if(charts)curve(doc,table);
 
         doc.heading("Hipótesis de chi-cuadrado de Pearson",4);doc.paragraph(detail.get("h0"));doc.paragraph(detail.get("h1"));
         var columns=maps(c.get("column_options"));var rows=maps(c.get("row_options"));
@@ -152,6 +156,32 @@ public final class ReportWordExport {
             var series=new ArrayList<WordDocument.Series>();var observed=list(table.get("observed"));for(int col=0;col<columns.size();col++){var values=new ArrayList<Object>();for(Object r:observed)values.add(list(r).get(col));series.add(new WordDocument.Series(s(columns.get(col).get("label")),values));}doc.heading(ReportCustomization.label(rep),4);doc.chart(title,rep,rows.stream().map(r->r.get("label")).toList(),series);
         }
     }
+    private static String two(Object value){return WordDocument.tableValue(value).toString();}
+    /** Curva nativa y editable. Las líneas verticales son dos puntos con la misma X. */
+    private static void curve(WordDocument doc,Map<String,Object> table)throws IOException{
+        var curve=bo.edu.umss.mercado.statistics.ChiSquareDetails.curve(table);if(curve.isEmpty())return;
+        double critical=(Double)curve.get("critical"),peak=(Double)curve.get("peak");boolean beyond=yes(curve.get("beyond"));
+        var xs=new ArrayList<Object>();var density=new ArrayList<Object>();var rejection=new ArrayList<Object>();var limit=new ArrayList<Object>();var result=new ArrayList<Object>();
+        for(Object point:list(curve.get("points"))){double x=((Number)list(point).get(0)).doubleValue();Object y=list(point).get(1);xs.add(x);density.add(y);rejection.add(x>=critical?y:null);limit.add(null);result.add(null);}
+        for(double y:new double[]{0,peak}){xs.add(critical);density.add(null);rejection.add(null);limit.add(y);result.add(null);}
+        for(double y:new double[]{0,peak}){xs.add(beyond?curve.get("limit"):curve.get("statistic"));density.add(null);rejection.add(null);limit.add(null);result.add(y);}
+        doc.heading("Curva de chi-cuadrado",4);
+        doc.paragraph("Si el χ² calculado queda a la derecha del crítico, dentro de la zona de rechazo, hay evidencia de relación entre las dos preguntas. Si queda antes, no alcanza para afirmarlo."+(beyond?" Aquí el χ² calculado es mucho mayor que la escala y se dibuja en el borde derecho.":""));
+        doc.chart("Curva de chi-cuadrado (gl = "+curve.get("df")+")","curve",xs,List.of(new WordDocument.Series("Curva χ² si no hubiera relación",density,"126F67",false),new WordDocument.Series("Zona de rechazo (α = "+two(curve.get("alpha"))+")",rejection,"F47230",false),
+                new WordDocument.Series("χ² crítico = "+two(critical),limit,"BF6A14",true),new WordDocument.Series("χ² calculado = "+two(curve.get("statistic"))+(beyond?" (queda más a la derecha)":""),result,"17324D",false)));
+    }
+    private static void associations(WordDocument doc,ResultConsultations.Associations found){
+        doc.heading("Relaciones más fuertes entre preguntas",3);
+        if(found.questions().isEmpty()){doc.paragraph("No se calculan: el conjunto mezcla versiones u orígenes de los envíos, o no tiene preguntas de una sola respuesta.");return;}
+        long reliable=found.pairs().stream().filter(ResultConsultations.Association::reliable).count();
+        doc.paragraph("Se compararon "+found.questions().size()+" preguntas de una sola respuesta, "+found.pairs().size()+" pares. Pares con datos suficientes (todas las frecuencias esperadas son 5 o más): "+reliable+".");
+        if(found.strongest().isEmpty()){doc.paragraph("Ningún par llega a una relación de 0,10.");return;}
+        doc.paragraph("La V de Cramér va de 0 (sin relación) a 1 (muy relacionadas). Primero van los pares con datos suficientes y una relación de 0,10 o más; después, los poco fiables. Se asume que las observaciones son independientes, sin haberlo comprobado en la recolección. Al comparar tantos pares, algunos parecen relacionados solo por casualidad; relación no significa causa.");
+        var labels=new HashMap<Object,Object>();found.questions().forEach(question->labels.put(question.get("id"),question.get("label")));
+        var rows=new ArrayList<List<?>>();rows.add(row("Pregunta","Relacionada con","V de Cramér","Envíos con ambas respuestas","Confianza"));
+        for(var pair:found.strongest())rows.add(row(labels.get(pair.row()),labels.get(pair.column()),pair.v(),pair.n(),pair.note()));
+        doc.table(rows);
+    }
     private static List<List<?>> matrix(List<Map<String,Object>> rows,List<Map<String,Object>> columns,List<?> matrix){var out=new ArrayList<List<?>>();var header=new ArrayList<Object>();header.add("Filas / columnas");columns.forEach(c->header.add(c.get("label")));out.add(header);for(int r=0;r<rows.size();r++){var row=new ArrayList<Object>();row.add(rows.get(r).get("label"));if(r<matrix.size())row.addAll(list(matrix.get(r)));out.add(row);}return out;}
     private static void advanced(WordDocument doc,Map<String,Object> a,boolean charts)throws IOException{
         doc.heading(a.get("title"),3);doc.paragraph(a.get("comment"));doc.paragraph(a.get("method"));
@@ -164,7 +194,16 @@ public final class ReportWordExport {
             var rows=new ArrayList<List<?>>();var header=new ArrayList<Object>();for(var d:maps(a.get("dimensions")))header.add(d.get("label"));header.addAll(row("Frecuencia de envíos","% envíos válidos","% menciones"));if(numeric)header.addAll(row("Base numérica","Sin valor numérico","Media ("+map(a.get("numeric")).get("unit")+")"));rows.add(header);
             var labels=new ArrayList<Object>();var values=new ArrayList<Object>();for(var c:maps(a.get("cells"))){var r=new ArrayList<Object>(list(c.get("labels")));labels.add(String.join(" / ",r.stream().map(Object::toString).toList()));values.add(c.get("frequency"));r.addAll(row(c.get("frequency"),c.get("submission_percentage"),c.get("mention_percentage")));if(numeric)r.addAll(row(c.get("numeric_n"),c.get("numeric_excluded"),c.get("mean")));rows.add(r);}doc.table(rows);
             doc.paragraph("Estados excluidos (pueden coincidir en un mismo envío): "+a.get("exclusions")+" · Estados numéricos: "+a.get("numeric_exclusions"));
-            if(charts&&yes(a.get("available")))doc.chart(s(a.get("title")),"bar",labels,List.of(new WordDocument.Series("Frecuencia de envíos",values)));
+            if(charts&&yes(a.get("available"))){
+                var groups=MultivariableTabulation.groups(a);
+                if(groups.isEmpty())doc.chart(s(a.get("title")),"bar",labels,List.of(new WordDocument.Series("Frecuencia de envíos",values)));
+                else{
+                    var colored=new ArrayList<WordDocument.Series>();
+                    for(int i=0;i<groups.get().names().size();i++)colored.add(new WordDocument.Series(groups.get().names().get(i),groups.get().values().get(i),WordDocument.PALETTE.get(i),false));
+                    doc.paragraph("En el gráfico, cada color es una respuesta de «"+groups.get().color()+"» y la altura es la cantidad de envíos.");
+                    doc.chart(s(a.get("title")),"grouped",groups.get().labels(),colored);
+                }
+            }
             if(charts&&yes(a.get("available"))&&numeric)doc.chart(s(a.get("title"))+" · Media ("+map(a.get("numeric")).get("unit")+")","bar",labels,List.of(new WordDocument.Series("Media",maps(a.get("cells")).stream().map(c->c.get("mean")).toList())));
             for(var stratum:maps(a.get("strata"))){var projected=new LinkedHashMap<>(map(stratum.get("result")));projected.put("title","Resultados separados por origen: "+stratum.get("origin"));projected.put("comment","");advanced(doc,projected,false);}
         }

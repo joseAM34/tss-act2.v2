@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"><body>
+<!-- Campos del generador de números r. «prefix» distingue los id de cada formulario; «values» trae los valores iniciales. -->
+<th:block th:fragment="fields(prefix, values)">
+        <div class="form-control"><label th:for="${prefix + '-generator'}">Generador</label>
+          <select th:id="${prefix + '-generator'}" name="generator" data-simulation-generator>
+            <option value="MIXTO" th:selected="${values.generator == 'MIXTO'}" data-seed="12345" data-multiplier="9301" data-increment="49297" data-modulus="233280">Mixto: Xn+1 = (a·Xn + c) mod m</option>
+            <option value="MULTIPLICATIVO" th:selected="${values.generator == 'MULTIPLICATIVO'}" data-seed="12345" data-multiplier="16807" data-modulus="2147483647">Multiplicativo: Xn+1 = (a·Xn) mod m</option>
+            <option value="RANDOM" th:selected="${values.generator == 'RANDOM'}" data-seed="">Random de Java: nextDouble()</option>
+          </select><p class="field-hint">En los congruenciales r = Xn+1 / m. Al cambiar de generador se cargan sus valores de ejemplo.</p></div>
+        <fieldset class="simulation-parameters"><legend>Parámetros del generador</legend>
+          <div class="form-control"><label th:for="${prefix + '-seed'}">Semilla X₀</label><input th:id="${prefix + '-seed'}" name="seed" type="number" min="0" step="1" inputmode="numeric" th:value="${values.seed}"><p class="field-hint" data-simulation-random-hint>Con Random puedes dejarla vacía: el servidor asigna una y la registra.</p></div>
+          <div class="form-control" data-simulation-param="multiplier"><label th:for="${prefix + '-multiplier'}">Multiplicador a</label><input th:id="${prefix + '-multiplier'}" name="multiplier" type="number" min="1" step="1" inputmode="numeric" th:value="${values.multiplier}"></div>
+          <div class="form-control" data-simulation-param="increment"><label th:for="${prefix + '-increment'}">Incremento c (solo mixto)</label><input th:id="${prefix + '-increment'}" name="increment" type="number" min="0" step="1" inputmode="numeric" th:value="${values.increment}"></div>
+          <div class="form-control" data-simulation-param="modulus"><label th:for="${prefix + '-modulus'}">Módulo m</label><input th:id="${prefix + '-modulus'}" name="modulus" type="number" min="2" step="1" inputmode="numeric" th:value="${values.modulus}"><p class="field-hint">La semilla solo elige dónde empieza la secuencia. Cuánto tarda en repetirse depende de m, con a y c adecuados.</p></div>
+        </fieldset>
+</th:block>
+</body></html>

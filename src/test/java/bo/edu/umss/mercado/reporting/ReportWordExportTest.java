@@ -60,6 +60,40 @@ class ReportWordExportTest {
         var workbook=unzip(parts.get("word/embeddings/chart12.xlsx"));assertThat(xml(workbook,"xl/worksheets/sheet1.xml")).contains("r=\"AE2\"");
         Files.createDirectories(Path.of(".codex-tmp/word-export"));Files.write(Path.of(".codex-tmp/word-export/native-charts.docx"),bytes);
     }
+    @Test void executedCrossIncludesItsCurveAndTheReportListsTheStrongestRelations()throws Exception{
+        var options=List.of(m("label","Sí"),m("label","No"));
+        var table=bo.edu.umss.mercado.statistics.StatisticalMath.contingency(new long[][]{{20,10},{10,20}},true,false,.05);
+        var cross=m("result",m("row_label","Fila","column_label","Columna","row_options",options,"column_options",options,"table",table),"report_graphs",List.of("grouped"));
+        var content=m("template",m("title","Curva","charts",true,"sections",List.of("CRUCES")),"analysis",m("result",m()),"crosses",List.of(cross));
+        var reliable=new ResultConsultations.Association("a","b",.61,117,true,"Datos suficientes");var few=new ResultConsultations.Association("b","c",.9,8,false,"Poco fiable: pocos datos");
+        var none=new ResultConsultations.Association("a","c",.02,117,true,"Datos suficientes");
+        assertThat(ResultConsultations.strongest(List.of(reliable,none,few))).containsExactly(reliable,few);
+        var found=new ResultConsultations.Associations(List.of(Map.of("id","a","label","Primer empleo"),Map.of("id","b","label","Cantidad de empleos"),Map.of("id","c","label","Otra")),List.of(reliable,none,few),List.of(reliable,few));
+        byte[] bytes=ReportWordExport.docx(m("content",content),found);var parts=unzip(bytes);parseAll(parts);String document=xml(parts,"word/document.xml"),chart=xml(parts,"word/charts/chart1.xml");
+        assertThat(document).contains("Curva de chi-cuadrado","Relaciones más fuertes entre preguntas","Primer empleo","0.61","3 pares. Pares con datos suficientes (todas las frecuencias esperadas son 5 o más): 2.","Poco fiable: pocos datos");
+        assertThat(chart).contains("scatterChart","Zona de rechazo (α = 0.05)","χ² crítico = 3.84","χ² calculado = 6.67","<c:symbol val=\"none\"/>","<a:prstDash val=\"dash\"/>");
+        assertThat(xml(unzip(parts.get("word/embeddings/chart1.xlsx")),"xl/worksheets/sheet1.xml")).doesNotContain("<t xml:space=\"preserve\"></t>");
+        assertThat(xml(unzip(ReportWordExport.docx(m("content",content))),"word/document.xml")).doesNotContain("Relaciones más fuertes");
+        assertThat(xml(unzip(ReportWordExport.docx(m("content",content),new ResultConsultations.Associations(List.of(),List.of(),List.of()))),"word/document.xml")).contains("No se calculan: el conjunto mezcla");
+        content.put("template",m("title","Sin gráficos","charts",false,"sections",List.of("CRUCES")));
+        assertThat(xml(unzip(ReportWordExport.docx(m("content",content),found)),"word/document.xml")).doesNotContain("Curva de chi-cuadrado").contains("Relaciones más fuertes");
+        Files.createDirectories(Path.of(".codex-tmp/word-export"));Files.write(Path.of(".codex-tmp/word-export/curve.docx"),bytes);
+    }
+    @Test void tabulationBarsUseOneColorPerGroupWithTheSameCountsAsTheTable()throws Exception{
+        var yes=m("value","S","label","Sí");var no=m("value","N","label","No");var a=m("value","1","label","Alta");var b=m("value","2","label","Baja");
+        var cells=List.of(m("codes",List.of("1","S"),"labels",List.of("Alta","Sí"),"frequency",7),m("codes",List.of("1","N"),"labels",List.of("Alta","No"),"frequency",0),
+                m("codes",List.of("2","S"),"labels",List.of("Baja","Sí"),"frequency",3),m("codes",List.of("2","N"),"labels",List.of("Baja","No"),"frequency",5));
+        var tabulation=m("type","tabulation","title","Tabla de prueba","available",true,"dimensions",List.of(m("label","Nivel","options",List.of(a,b)),m("label","Trabaja","options",List.of(yes,no))),"cells",cells);
+        var groups=MultivariableTabulation.groups(tabulation).orElseThrow();
+        assertThat(groups).isEqualTo(new MultivariableTabulation.Groups("Trabaja",List.of("Alta","Baja"),List.of("Sí","No"),List.of(List.of(7,3),List.of(0,5))));
+        var content=m("template",m("title","Barras","charts",true,"sections",List.of("DESCRIPTIVOS")),"analysis",m("result",m()),"advanced_charts",List.of(tabulation));
+        var parts=unzip(ReportWordExport.docx(m("content",content)));parseAll(parts);
+        assertThat(xml(parts,"word/document.xml")).contains("cada color es una respuesta de «Trabaja»");
+        assertThat(xml(parts,"word/charts/chart1.xml")).contains("clustered","257DE0","F47230").doesNotContain("00B894");
+        var nine=java.util.stream.IntStream.range(0,9).mapToObj(i->m("value",""+i,"label","Opción "+i)).toList();
+        assertThat(MultivariableTabulation.groups(m("dimensions",List.of(m("label","A","options",nine),m("label","B","options",nine)),"cells",List.of()))).isEmpty();
+        assertThat(MultivariableTabulation.groups(m("dimensions",List.of(m("label","A","options",List.of(a,b))),"cells",List.of()))).isEmpty();
+    }
     @Test void respectsFrozenSelectionsAndKeepsCompoundTextCountsAndDiagnostics()throws Exception{
         var option=m("label","A & B","count",2,"respondent_base",3,"respondent_percent",66.67,"mention_base",2,"mention_percent",100);
         var text=m("label","Opinión","total",3,"answered",3,"missing",0,"not_applicable",0,"applicable_base",3,"response_percent",100,"distribution",List.of(option),"report_graphs",List.of("text-bars","text-pie","text-donut"),"report_text_content",true,"text_content",List.of("IA <y> inteligencia artificial"),"text_counts",m("base",3,"dictionary_scope","PRIVATE","dictionary_revision",7,"distribution",List.of(m("label","inteligencia artificial","count",2,"base",3))));

@@ -42,3 +42,34 @@
   .automatic-analysis-note{break-inside:avoid}
   .automatic-analysis h2{break-after:avoid}
 }
+.simulation-actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-block:1rem}
+.simulation-preview{margin-top:1.5rem;padding-top:1.25rem;border-top:1px solid var(--line)}
+.simulation-chart{width:100%;height:440px}
+.simulation-fit{margin-top:1.75rem;padding-top:1.25rem;border-top:1px solid var(--line)}
+.simulation-fit h5{margin:1rem 0 .25rem;font-size:1rem}
+.simulation-fit-chart{width:100%;min-height:128px}
+.simulation-fit .button{min-height:2rem;padding:.2rem .7rem}
+.simulation-fit tr[data-fit-result="NO_CUMPLE"] td:nth-child(5){color:#8a4a0b;font-weight:700}
+.simulation-numbers{max-height:22rem;overflow:auto;margin-top:.75rem;border:1px solid var(--line);border-radius:6px}
+.simulation-numbers td,.simulation-numbers th{padding-block:.4rem}
+.scenario-names{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1rem}
+.scenario-names fieldset{border:1px solid var(--line);border-radius:6px}
+.scenario-names fieldset[hidden]{display:none}
+.scenario-card .table-scroll,.scenario-card details{margin-block:1rem}
+.scenario-card h3{margin-bottom:.75rem}
+.scenario-card .scenario-fictitious{background:#fff6e5;border:1px solid #e3bd7b;border-radius:6px;padding:.6rem .9rem;color:#6f4300}
+.scenario-percentages input{width:6.5rem;min-height:2.4rem;padding:.3rem .5rem}
+.scenario-percentages td,.scenario-percentages th,.scenario-results td,.scenario-results th{padding-block:.5rem;vertical-align:top}
+.scenario-percentages tfoot td{font-weight:700}
+.scenario-percentages td:nth-child(2){white-space:nowrap}
+.scenario-card [data-scenario-add]{margin-top:1rem}
+.scenario-percentages [data-scenario-sum="mal"]{color:#a22e35}
+.scenario-results small{display:block;color:var(--muted)}
+.scenario-results small[data-scenario-change="SUBE"],.scenario-results small[data-scenario-change="BAJA"]{color:#8a4a0b;font-weight:700}
+.scenario-chart{width:100%;min-height:200px}
+@media(max-width:580px){
+  .scenario-percentages{min-width:0}
+  .scenario-percentages td,.scenario-percentages th{padding-inline:.35rem;font-size:.75rem}
+  .scenario-percentages td:nth-child(2){white-space:normal}
+  .scenario-percentages input{width:4.4rem}
+}

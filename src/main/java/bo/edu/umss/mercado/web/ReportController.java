@@ -220,7 +220,8 @@ public class ReportController {
     }
     @GetMapping("/{id}/reporte.docx")
     void word(@PathVariable String id,HttpServletResponse response) throws IOException {
-        var bytes=bo.edu.umss.mercado.reporting.ReportWordExport.docx(reports.get(id));
+        var report=reports.get(id);String prepared=(String)((Map<?,?>)report.get("content")).get("preparation_id");
+        var bytes=bo.edu.umss.mercado.reporting.ReportWordExport.docx(report,consultations.reportAssociations(prepared));
         response.setContentType("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
         response.setHeader("Cache-Control","no-store");
         response.setHeader("Content-Disposition","attachment; filename=\"reporte-"+id.replaceAll("[^A-Za-z0-9-]","_")+".docx\"");

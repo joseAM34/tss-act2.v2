@@ -75,6 +75,11 @@ public class WorkspaceResultsController {
         response.setHeader("Cache-Control","no-store");
         return Map.of("choices",consultations.compatibility(cached(slug,frameId,session),row,exploratory));
     }
+    @GetMapping("/consulta/asociaciones") @ResponseBody
+    ResultConsultations.Associations consultationAssociations(@PathVariable String slug,@RequestParam String frameId,HttpSession session,HttpServletResponse response){
+        response.setHeader("Cache-Control","no-store");
+        return consultations.associations(cached(slug,frameId,session));
+    }
     @GetMapping("/consulta/fuentes") @ResponseBody
     Map<String,Object> consultationSources(@PathVariable String slug,@RequestParam String frameId,@RequestParam String question,HttpSession session,HttpServletResponse response){
         response.setHeader("Cache-Control","no-store");
@@ -114,6 +119,8 @@ public class WorkspaceResultsController {
         consultations.remove(ids,actor.getName());
         return Map.of("saved",consultations.list(actor.getName()));
     }
+    @SuppressWarnings("unchecked")
+    private static Map<String,Object> shownTable(Map<String,Object> cross){return (Map<String,Object>)((Map<String,Object>)cross.get("result")).get("table");}
     @PostMapping("/consulta/{action:preview|save|adjuntar}") @ResponseBody
     Map<String,Object> consultationAction(@PathVariable String slug,@PathVariable String action,@RequestBody ConsultationRequest request,
             HttpSession session,Principal actor,HttpServletResponse response){
@@ -129,7 +136,7 @@ public class WorkspaceResultsController {
         if(action.equals("preview")){
             if(cross==null)return Map.of("result",result,"hash",hash);
             var context=new Context(Locale.forLanguageTag("es"),Map.of("c",cross,"index",0,"charts",true));
-            return Map.of("result",cross.get("result"),"hash",hash,
+            return Map.of("result",cross.get("result"),"hash",hash,"curve",bo.edu.umss.mercado.statistics.ChiSquareDetails.curve(shownTable(cross)),
                     "html",templates.process("fragments/report-results",Set.of("cross"),context));
         }
         if(!hash.equals(request.expectedHash()))

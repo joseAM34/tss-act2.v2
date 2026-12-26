@@ -79,11 +79,29 @@ public class SurveyWorkspaceController {
             model.addAttribute("simulationRequestId",java.util.UUID.randomUUID().toString());
             model.addAttribute("simulationMax",bo.edu.umss.mercado.simulation.ResponseSimulationService.MAX_RESPONSES);
             if(!model.containsAttribute("simulationForm")) model.addAttribute("simulationForm",SIMULATION_DEFAULTS);
+            model.addAttribute("simulationDefaults",SIMULATION_DEFAULTS);
         }
         return "workspace";
     }
-    /** Valores iniciales del formulario: los del generador mixto de los ejercicios de clase. */
-    private static final Map<String,String> SIMULATION_DEFAULTS=Map.of("count","50","generator","MIXTO","seed","23","multiplier","21","increment","13","modulus","16384");
+    /** Valores iniciales del formulario: mixto de ciclo completo (233280), más largo que los números que usa un lote de 500 envíos. */
+    private static final Map<String,String> SIMULATION_DEFAULTS=Map.of("count","50","generator","MIXTO","seed","12345","multiplier","9301","increment","49297","modulus","233280");
+    /** Números r que usaría el lote, para verlos antes de generar. No guarda nada. */
+    @GetMapping("/{slug}/simular/vista-previa")
+    org.springframework.http.ResponseEntity<Object> previewSimulation(@PathVariable String slug,@RequestParam String version,
+                    @RequestParam(defaultValue="") String count,@RequestParam(defaultValue="") String generator,@RequestParam(defaultValue="") String seed,
+                    @RequestParam(defaultValue="") String multiplier,@RequestParam(defaultValue="") String increment,@RequestParam(defaultValue="") String modulus) {
+        var w=simulationWorkspace(slug,version);
+        try {
+            var settings=bo.edu.umss.mercado.simulation.GeneratorSettings.read(generator,seed,multiplier,increment,modulus,simulations::assignedSeed);
+            return org.springframework.http.ResponseEntity.ok().header("Cache-Control","no-store").body(simulations.preview(slug,w.selected().id(),simulationCount(count),settings));
+        } catch(bo.edu.umss.mercado.simulation.SimulationInputException ex) {
+            return org.springframework.http.ResponseEntity.status(422).header("Cache-Control","no-store").body(Map.of("error",ex.getMessage()));
+        }
+    }
+    private static int simulationCount(String count) {
+        try { return Integer.parseInt(count.trim()); }
+        catch(NumberFormatException ex) { throw new bo.edu.umss.mercado.simulation.SimulationInputException("Revise el dato: cantidad de envíos. Debe ser un número entero."); }
+    }
     @PostMapping("/{slug}/simular")
     String simulate(@PathVariable String slug,@RequestParam String version,@RequestParam(defaultValue="") String requestId,
                     @RequestParam(defaultValue="") String count,@RequestParam(defaultValue="") String generator,@RequestParam(defaultValue="") String seed,
@@ -91,9 +109,7 @@ public class SurveyWorkspaceController {
                     Principal actor,org.springframework.web.servlet.mvc.support.RedirectAttributes redirect) {
         var w=simulationWorkspace(slug,version);
         try {
-            int n;
-            try { n=Integer.parseInt(count.trim()); }
-            catch(NumberFormatException ex) { throw new bo.edu.umss.mercado.simulation.SimulationInputException("Revise el dato: cantidad de envíos. Debe ser un número entero."); }
+            int n=simulationCount(count);
             var settings=bo.edu.umss.mercado.simulation.GeneratorSettings.read(generator,seed,multiplier,increment,modulus,simulations::assignedSeed);
             simulations.simulate(slug,w.selected().id(),requestId,n,settings,actor.getName());
             redirect.addFlashAttribute("simulationMessage",(n==1?"Se generó 1 envío simulado":"Se generaron "+n+" envíos simulados")+" con "+settings.description()+". Quedaron clasificados como sintéticos.");

@@ -1,4 +1,40 @@
 'use strict';
+const associationNumber=new Intl.NumberFormat('es-BO',{minimumFractionDigits:2,maximumFractionDigits:2});
+// El servidor calcula la V de Cramér de cada par; aquí solo se dibuja, en los dos sentidos (fila × columna).
+function associationMapOption({questions,pairs},labelWidth=275){
+  const position=new Map(questions.map((question,index)=>[question.id,index]));
+  const name=index=>(index+1)+' · '+questions[index].label;
+  const lines=text=>text.replace(/(.{1,60})(\s+|$)/g,'$1\n').trim();
+  const axis={type:'category',axisTick:{show:false},axisLine:{show:false}};
+  return {animation:false,aria:{enabled:true},
+    tooltip:{renderMode:'richText',confine:true,formatter:({data:{value:[x,y],pair}})=>[lines(name(y)),'×',lines(name(x)),'',
+      'Relación (V de Cramér): '+associationNumber.format(pair.v),pair.n+' envíos con ambas respuestas',pair.note].join('\n')},
+    grid:{left:labelWidth+15,right:10,top:28,bottom:54,show:true,borderWidth:0,backgroundColor:'#e3e7e5'},
+    xAxis:{...axis,position:'top',data:questions.map((_,index)=>String(index+1)),axisLabel:{interval:0,color:'#17324d'}},
+    yAxis:{...axis,inverse:true,data:questions.map((_,index)=>name(index)),axisLabel:{interval:0,width:labelWidth,overflow:'truncate',color:'#17324d'}},
+    visualMap:{min:0,max:1,precision:2,orient:'horizontal',left:'center',bottom:4,itemHeight:180,text:['1 · muy relacionadas','sin relación · 0'],
+      inRange:{color:['#eef6f3','#86bdb3','#126f67','#07302c']}},
+    series:[{type:'heatmap',itemStyle:{borderColor:'#fff',borderWidth:1},emphasis:{itemStyle:{borderColor:'#bf6a14',borderWidth:2}},
+      label:{show:true,fontWeight:700,formatter:({data})=>data.pair.reliable?'✓':''},
+      data:pairs.filter(pair=>pair.v!=null).flatMap(pair=>{
+        const row=position.get(pair.row),column=position.get(pair.column),label={color:pair.v>.4?'#fff':'#17324d'};
+        return [[column,row],[row,column]].map(cell=>({value:[...cell,pair.v],pair,label}));
+      })}]};
+}
+// El servidor calcula los puntos de la curva, el valor crítico y el calculado; aquí solo se dibujan.
+function chiCurveOption({points,critical,statistic,alpha,limit,peak,beyond},narrow=false){
+  const number=value=>associationNumber.format(value),at=beyond?limit:statistic;
+  const line=(name,x,color,type)=>({name,type:'line',symbol:'none',data:[[x,0],[x,peak]],color,lineStyle:{color,width:3,type}});
+  const names={curve:'Curva χ² si no hubiera relación',zone:'Zona de rechazo (α = '+number(alpha)+')',critical:'χ² crítico = '+number(critical),
+    statistic:'χ² calculado = '+number(statistic)+(beyond?' (queda más a la derecha)':'')};
+  return {animation:false,aria:{enabled:true},legend:{top:0,left:'center',textStyle:{color:'#17324d'}},
+    grid:{left:34,right:24,top:narrow?100:58,bottom:36,containLabel:true},
+    xAxis:{type:'value',min:0,max:limit,name:'Valor de χ²',nameLocation:'middle',nameGap:28,splitLine:{show:false},axisLabel:{showMaxLabel:false,color:'#5c6a72'}},
+    yAxis:{type:'value',min:0,max:peak*1.05,name:'Densidad',nameLocation:'middle',nameGap:12,axisLabel:{show:false},axisTick:{show:false},splitLine:{show:false}},
+    series:[{name:names.curve,type:'line',symbol:'none',data:points,color:'#126f67',lineStyle:{color:'#126f67',width:2}},
+      {name:names.zone,type:'line',symbol:'none',data:points.filter(([x])=>x>=critical),color:'#f47230',lineStyle:{color:'#f47230',width:2},areaStyle:{color:'#f47230',opacity:.45}},
+      line(names.critical,critical,'#bf6a14','dashed'),line(names.statistic,at,'#17324d','solid')]};
+}
 function mountResultsConsultation(root) {
   if(!root)return;
   const $=id=>root.querySelector('#consultation-'+id);
@@ -14,6 +50,7 @@ function mountResultsConsultation(root) {
   let previewTimer;
   const quickCuts=new Map();
   let editingRecipe=null,editingAttachment=null;
+  let mapOpen=false,mapView=null,mapRequest=0;
   const view={open:false,nonzero:true,group:true};
   const representations=[...root.querySelectorAll('input[name="representation"]')];
   const chosenRepresentations=()=>representations.filter(input=>input.checked).map(input=>input.value);
@@ -154,11 +191,12 @@ function mountResultsConsultation(root) {
     }
   }
   function renderQuestions(){
-    $('heading').textContent={cross:'Realizar comparación',scatter:'Dispersión',tabulation:'Realizar tabulación'}[type];
+    $('heading').textContent=mapOpen?'Mapa de asociaciones':{cross:'Realizar comparación',scatter:'Dispersión',tabulation:'Realizar tabulación'}[type];
+    $('map').hidden=!mapOpen;$('columns').hidden=mapOpen;
     $('axis-help').textContent={cross:'Selecciona las preguntas de filas y columnas.',scatter:'Selecciona dos magnitudes para los ejes X e Y.',
       tabulation:'Elige las preguntas de filas, columnas y capas. Puedes añadir una magnitud para el promedio.'}[type];
     $('mode').hidden=type==='tabulation';
-    $('mode').querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.consultationMode===type)));
+    $('mode').querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.consultationMode===(mapOpen?'map':type))));
     $('source').textContent=frame.title+' · Corte del '+new Intl.DateTimeFormat('es-BO',{dateStyle:'medium',timeStyle:'short',timeZone:'America/La_Paz'}).format(new Date(frame.cutoff));
     const list=$('questions');
     const focused=document.activeElement;
@@ -246,14 +284,28 @@ function mountResultsConsultation(root) {
     $('preview-button').disabled=busy||!canPreview();
     renderRepresentationTiles();syncIndependenceTile();
   }
-  function comparison(holder,{result,html}){
+  function curve(holder,data,exploratory){
+    const summary=holder.querySelector('.chi-comparison');
+    if(!summary||!data?.points)return null;
+    append(summary,'h4','Curva de chi-cuadrado');
+    append(summary,'p','Si la línea del χ² calculado cae en la zona naranja, hay evidencia de relación entre las dos preguntas. Si queda antes, no alcanza para afirmarlo.'
+      +(exploratory?' Aquí hay pocos datos: tómalo solo como referencia.':'')).className='field-hint';
+    const element=append(summary,'div');element.className='chi-curve';element.setAttribute('role','img');
+    element.setAttribute('aria-label','Curva de chi-cuadrado con '+data.df+' grados de libertad. χ² calculado '+associationNumber.format(data.statistic)+'; χ² crítico '+associationNumber.format(data.critical)+'.');
+    const chart=echarts.init(element),draw=()=>chart.setOption(chiCurveOption(data,element.clientWidth<480));
+    draw();return {resize:()=>{chart.resize();draw();},dispose:()=>chart.dispose()};
+  }
+  function comparison(holder,{result,html,curve:curveData}){
     holder.innerHTML=html;
     // As in the report editor: the comparison result goes right after the totals, before the long tables.
     const summary=holder.querySelector(".chi-comparison"),intro=[...holder.querySelectorAll("section > p")].find(p=>p.textContent.startsWith("Conteo;"));
     if(summary&&intro)intro.before(summary);
     root.dataset.crossExploratory=String(!!result?.table?.exploratory);
     holder.prepend(MultivariableTabulation.comparisonView(result,view));
-    dispose=window.ReportCharts(holder,{analysis:{result:{variables:[]}},crosses:[{result}]});
+    const charts=window.ReportCharts(holder,{analysis:{result:{variables:[]}},crosses:[{result}]}),drawn=curve(holder,curveData,result?.table?.exploratory);
+    const resize=()=>drawn?.resize();window.addEventListener('resize',resize);
+    dispose=()=>{window.removeEventListener('resize',resize);charts();drawn?.dispose();};
+    dispose.resize=()=>{charts.resize();resize();};
   }
   function scatter(holder,result){
     const section=append(holder,'section');section.className='review-card';
@@ -305,6 +357,62 @@ function mountResultsConsultation(root) {
       $('status').textContent='Vista previa de la consulta.';
     }catch(error){if(token===serial)$('status').textContent=error.message;}
     finally{if(token===serial){busy=false;$('preview-button').disabled=!canPreview();}}
+  }
+  function associationTable(holder,pairs,labels){
+    const table=append(append(holder,'div'),'table'),head=append(append(table,'thead'),'tr'),body=append(table,'tbody');
+    table.parentElement.className='association-table';
+    for(const label of ['Preguntas','Relación (0 a 1)','Envíos','Confianza','Cruce'])append(head,'th',label).scope='col';
+    for(const pair of pairs){
+      const row=append(body,'tr'),name=labels.get(pair.row)+' × '+labels.get(pair.column);
+      append(row,'td',name);
+      append(row,'td',pair.v==null?'—':associationNumber.format(pair.v));append(row,'td',pair.n);append(row,'td',pair.note);
+      const open=append(append(row,'td'),'button','Abrir');
+      open.type='button';open.className='button button-outline';open.setAttribute('aria-label','Abrir el cruce '+name);
+      open.addEventListener('click',()=>openPair(pair.row,pair.column));
+    }
+  }
+  function closeMapView(){
+    mapRequest++;mapView?.dispose();mapView=null;$('map-content').replaceChildren();$('map-status').textContent='';
+  }
+  function drawMap(data,frameId){
+    const holder=$('map-content'),labels=new Map(data.questions.map((question,index)=>[question.id,(index+1)+' · '+question.label]));
+    const related=data.pairs.filter(pair=>pair.v!=null),reliable=related.filter(pair=>pair.reliable).length;
+    $('map-status').textContent=data.questions.length+' preguntas · '+data.pairs.length+' pares · '+reliable+' con datos suficientes.';
+    if(!related.length){append(holder,'p','Todavía no hay respuestas suficientes para comparar preguntas.');return {frameId,resize(){},dispose(){}};}
+    append(holder,'p','✓ = datos suficientes. Sin ✓ = poco fiable, porque hay pocos datos (alguna frecuencia esperada es menor de 5). Gris = sin calcular o la misma pregunta.').className='field-hint';
+    const element=append(append(holder,'div'),'div');
+    element.parentElement.className='association-scroll';element.className='association-chart';
+    element.style.height=(data.questions.length*26+90)+'px';element.style.maxWidth=(data.questions.length*70+300)+'px';
+    element.setAttribute('role','img');element.setAttribute('aria-label','Mapa de asociaciones entre '+data.questions.length+' preguntas. Los mismos valores están en la tabla.');
+    const chart=echarts.init(element),resize=()=>chart.resize();
+    chart.setOption(associationMapOption(data,holder.clientWidth>0&&holder.clientWidth<600?130:275));
+    chart.on('click',({data:{value:[column,row]}})=>openPair(data.questions[row].id,data.questions[column].id));
+    window.addEventListener('resize',resize);
+    append(holder,'h3','Las relaciones más fuertes');
+    append(holder,'p','Primero las que tienen datos suficientes y una relación de 0,10 o más; después, las poco fiables. Al comparar tantos pares, algunos parecen relacionados solo por casualidad. Abre el cruce antes de sacar una conclusión; relación no significa causa.');
+    associationTable(holder,data.strongest,labels);
+    const details=append(holder,'details');append(details,'summary','Ver todos los pares en una tabla');
+    associationTable(details,data.pairs,labels);
+    return {frameId,resize,dispose(){window.removeEventListener('resize',resize);chart.dispose();}};
+  }
+  async function openMap(){
+    if(mapOpen&&mapView)return;
+    mapOpen=true;renderQuestions();
+    if(mapView?.frameId===frame.id){mapView.resize();return;}
+    closeMapView();
+    const token=mapRequest,active=frame,status=$('map-status');
+    if(!active.allowsIndependence){
+      status.textContent='Estos datos mezclan versiones u orígenes. Elige una sola versión y un solo origen de los envíos para ver el mapa.';return;
+    }
+    status.textContent='Calculando…';
+    try{
+      const data=await request(active.slug,'asociaciones',{params:{frameId:active.id}});
+      if(token===mapRequest)mapView=drawMap(data,active.id);
+    }catch(error){if(token===mapRequest)status.textContent=error.message;}
+  }
+  function openPair(row,column){
+    startQuery('cross',[row,column]);void preview();
+    $('mode').scrollIntoView({block:'start'});
   }
   function renderSaved(){
     const list=$('saved');list.replaceChildren();
@@ -464,11 +572,17 @@ function mountResultsConsultation(root) {
   $('title').addEventListener('input',schedulePreview);
   for(const button of $('mode').querySelectorAll('[data-consultation-mode]')){
     button.addEventListener('click',()=>{
-      if(type===button.dataset.consultationMode)return;
-      type=button.dataset.consultationMode;selection=[];cuts=Object.create(null);mean=null;quickCuts.clear();editingRecipe=null;editingAttachment=null;
-      $('report').textContent='Añadir al análisis';
-      $('title').value='';$('comment').value='';invalidate();renderQuestions();
+      const mode=button.dataset.consultationMode;
+      if(mode==='map')void openMap();
+      else if(type!==mode)startQuery(mode,[]);
+      else if(mapOpen){mapOpen=false;renderQuestions();dispose?.resize?.();}
     });
+  }
+  function startQuery(mode,questions){
+    mapOpen=false;
+    type=mode;selection=questions;cuts=Object.create(null);mean=null;quickCuts.clear();editingRecipe=null;editingAttachment=null;
+    $('report').textContent='Añadir al análisis';
+    $('title').value='';$('comment').value='';invalidate();renderQuestions();
   }
   $('comment').addEventListener('input',schedulePreview);
   $('search').addEventListener('input',renderQuestions);
@@ -558,6 +672,7 @@ function mountResultsConsultation(root) {
   });
   for(const button of root.querySelectorAll('[data-close]'))button.addEventListener('click',()=>$(button.dataset.close.slice('consultation-'.length)).close());
   renderQuestions();renderSaved();
-  return {frameId:frame.id,resize:()=>dispose?.resize?.(),dispose:invalidate};
+  return {frameId:frame.id,resize:()=>{dispose?.resize?.();mapView?.resize();},dispose:()=>{invalidate();closeMapView();}};
 }
-mountResultsConsultation(document.querySelector('[data-consultation]'));
+if(typeof module!=='undefined')module.exports={associationMapOption,chiCurveOption};
+if(typeof document!=='undefined')mountResultsConsultation(document.querySelector('[data-consultation]'));

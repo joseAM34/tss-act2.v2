@@ -20,7 +20,7 @@
     <form th:if="${resultsMode != 'total'}" th:action="@{/admin/espacio/{slug}/resultados/cortes(slug=${workspace.slug})}" method="post" data-results-save class="cut-save"><input type="hidden" name="frameId"><label>Nombre del corte<input name="name" maxlength="200" th:value="${resultCut == null ? '' : resultCut.name}"></label><button class="button button-outline" type="submit" disabled th:text="${resultCut == null ? 'Guardar corte' : 'Guardar como nuevo corte'}"></button><p data-save-status role="status"></p></form>
     <nav class="result-section-tabs" aria-label="Vistas de resultados">
       <button type="button" aria-pressed="true" data-results-consultation="univariate">Univariado</button>
-      <button type="button" aria-pressed="false" data-results-consultation="cross" disabled>Cruces</button>
+      <button type="button" aria-pressed="false" data-results-consultation="cross" disabled>Relacionamiento</button>
       <button type="button" aria-pressed="false" data-results-consultation="tabulation" disabled>Tabulaciones</button>
     </nav>
   </section>
@@ -44,7 +44,7 @@
   <details class="review-card" th:if="${resultsMode == 'total'}"><summary>Análisis anteriores y configuración avanzada</summary><p>Los conjuntos anteriores mantienen sus fuentes y protocolo. No cambian los datos cargados en esta pantalla.</p><ul class="workspace-links"><li th:each="a : ${savedAnalyses}"><a th:href="${a.path}" th:text="${a.title}"></a><small th:text="${a.date}"></small></li><li th:each="p : ${prepared}"><a th:href="${p.path}" th:text="${p.title}"></a><small th:text="${p.date}"></small></li></ul><a class="text-link" th:href="@{/admin/preparacion(versionId=${workspace.selected.id})}">Configurar unidades y análisis por un solo origen →</a></details>
   <noscript><p>Activa JavaScript para consultar los datos y alternar sus representaciones. Los envíos individuales siguen disponibles desde Ver envíos.</p></noscript>
   <link rel="stylesheet" th:href="@{/css/report-customizer.css}"><link rel="stylesheet" th:href="@{/css/report-presentation.css}"><link rel="stylesheet" th:href="@{/css/workspace-results.css}">
-  <script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script><script defer th:src="@{/js/report-charts.js}"></script><script defer th:src="@{/js/report-session.js}"></script>
+  <script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script><script defer th:src="@{/js/report-charts.js(v='2')}"></script><script defer th:src="@{/js/report-session.js}"></script>
   <script defer th:src="@{/js/multivariable-tabulation.js(v='6')}"></script><script defer th:src="@{/js/report-cross-cuts.js(v='5')}"></script>
-  <script defer th:src="@{/js/results-consultation.js(v='6')}"></script><script defer th:src="@{/js/workspace-results.js(v='4')}"></script>
+  <script defer th:src="@{/js/results-consultation.js(v='8')}"></script><script defer th:src="@{/js/workspace-results.js(v='4')}"></script>
 </div></body></html>

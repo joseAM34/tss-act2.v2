@@ -26,6 +26,7 @@
 .result-section-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:20px}
 .result-section-tabs button{min-height:48px;padding:8px;border:1px solid var(--line);border-radius:6px;background:white;color:var(--navy);font:inherit;font-weight:600;cursor:pointer}
 .result-section-tabs button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:white}
+@media(max-width:480px){.result-section-tabs{grid-template-columns:repeat(3,auto);gap:6px}.result-section-tabs button{padding:8px 4px;font-size:.78rem}}
 [data-results-consultation-panel]{margin-block:16px}
 .result-question-section{margin:0 0 4px;font-size:.75rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#5b6b7b)}
 /* Filtro de envíos según su origen (todos, sin sintéticos, solo sintéticos). */

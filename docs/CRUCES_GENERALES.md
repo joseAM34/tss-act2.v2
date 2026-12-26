@@ -30,6 +30,37 @@ Si no corresponde ejecutar, se conserva el diagnóstico y p, decisión y V de Cr
 
 Cada cruce constituye un contraste individual. No se declara ajuste global de multiplicidad entre cruces exploratorios. Registrar una declaración administrativa de independencia no prueba su validez ni otorga aprobación institucional; la evidencia requiere revisión metodológica.
 
+## Mapa de asociaciones
+
+En **Resultados → Relacionamiento → Mapa de asociaciones** se ven de una vez todos los pares de preguntas de una sola respuesta. Las mismas preguntas van en filas y columnas, y un cuadro más oscuro indica una relación más fuerte, de 0 a 1 (V de Cramér). Un clic abre ese par en «Cruce categórico».
+
+- `GET /admin/espacio/{slug}/resultados/consulta/asociaciones?frameId=…` devuelve las preguntas y los pares sobre los datos ya cargados. Requiere ADMIN, no se guarda en caché y no escribe en la base.
+- Cada valor sale de `GenericCrossService.calculate` y `StatisticalMath.contingency`, los mismos del cruce, así que coincide con el que muestra «Cruce categórico». Se usa el supuesto de independencia del ejercicio, no comprobado en campo.
+- **✓ datos suficientes:** todas las frecuencias esperadas son 5 o más. Los demás pares se marcan «Poco fiable: pocos datos».
+- **Gris:** la misma pregunta, o un par que no se puede calcular porque nadie respondió ambas preguntas, todos eligieron lo mismo en una de ellas o supera 2500 celdas.
+- Debajo hay una lista de hasta 15 pares: primero los que tienen datos suficientes y una relación de 0,10 o más; después, los poco fiables. Una tabla aparte muestra todos.
+- No entran textos, números ni selección múltiple. Con versiones u orígenes mezclados pide elegir uno.
+- Al comparar cientos de pares, algunos parecen relacionados por casualidad. El mapa no aplica un ajuste por esa cantidad ni afirma significancia; la revisión se hace en el cruce.
+
+## Curva de chi-cuadrado
+
+Debajo de la conclusión, la vista previa de «Cruce categórico» dibuja la curva de chi-cuadrado con los grados de libertad de la tabla, la zona de rechazo, el valor crítico y el χ² calculado. Si la línea del calculado cae en la zona naranja, hay evidencia de relación; si queda antes, no alcanza para afirmarlo.
+
+- `ChiSquareDetails.curve` calcula los puntos en el servidor. El navegador solo los dibuja y la tabla «Resumen de chi-cuadrado» contiene las mismas cifras.
+- Si el χ² calculado es mucho mayor que la escala, su línea se dibuja en el borde derecho y la leyenda dice «queda más a la derecha».
+- Sin valor p no hay curva. En una comparación exploratoria se avisa que hay pocos datos.
+- La curva aparece en la vista previa del cruce y en el Word. No aparece en la vista web del reporte ni en Excel.
+
+## Tabulaciones con un color por grupo
+
+El gráfico de frecuencias de una tabulación de dos a cuatro preguntas usa barras agrupadas: cada color es una respuesta de una de las preguntas y el título indica cuál. Se toma la segunda pregunta; si tiene más de ocho respuestas, la primera que tenga ocho o menos. Si ninguna cumple, queda una sola serie. Los colores se comprobaron para daltonismo. La tabla no cambia.
+
+## En el Word del reporte
+
+El Word incluye la curva de cada cruce con prueba calculada, las barras por grupo de cada tabulación y la lista «Relaciones más fuertes entre preguntas», con hasta 15 pares y el mismo orden del mapa. Los gráficos son nativos y se pueden editar.
+
+La curva y la lista se calculan al exportar, desde el mismo conjunto congelado del reporte. No cambian el contenido guardado ni su huella, así que también salen en reportes anteriores. La lista no se calcula si el conjunto mezcla versiones u orígenes y se omite si el reporte no incluye tablas.
+
 ## Conservación y archivos
 
 V12 añade `survey_general_cross` con conjunto fuente, actor, fecha, especificación y huella, resultado y huella. No modifica V1–V11 ni formatos anteriores. Al abrir se verifica el conjunto congelado, ambas huellas y la correspondencia del cálculo. Cambios posteriores en respuestas, origen o versión activa no alteran cruces guardados.

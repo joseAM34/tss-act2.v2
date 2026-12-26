@@ -11,7 +11,7 @@ import java.util.Random;
  */
 public final class RandomSequence {
     /** Estados recordados para detectar el ciclo; con más números el ciclo deja de buscarse. */
-    private static final int CYCLE_MEMORY = 200_000;
+    static final int CYCLE_MEMORY = 200_000;
 
     private final GeneratorSettings settings;
     private final Random random;
@@ -19,6 +19,7 @@ public final class RandomSequence {
     private long state;
     private long used;
     private Long period;
+    private Long repeatsFrom;
 
     private RandomSequence(GeneratorSettings settings) {
         this.settings = settings;
@@ -40,7 +41,10 @@ public final class RandomSequence {
         state = Math.floorMod(settings.increment() == null ? product : product + settings.increment(), modulus);
         if (period == null && seen.size() < CYCLE_MEMORY) {
             Long first = seen.putIfAbsent(state, used);
-            if (first != null) period = used - first;
+            if (first != null) {
+                period = used - first;
+                repeatsFrom = Math.max(first, 1) + period;
+            }
         }
         return (double) state / modulus;
     }
@@ -59,5 +63,13 @@ public final class RandomSequence {
     /** Longitud del ciclo si la secuencia congruencial ya repitió un estado; null si no lo repitió o es Random. */
     public Long period() {
         return period;
+    }
+
+    /**
+     * Posición (desde 1) del primer número que repite a otro anterior: desde ahí, el número n es igual al n − período.
+     * Null mientras no se detecte el ciclo. Puede ser used() + 1, si el ciclo se cerró justo en el último número.
+     */
+    public Long repeatsFrom() {
+        return repeatsFrom;
     }
 }

@@ -192,6 +192,70 @@ class WorkspaceResultsIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.queries.length()").value(1));
         assertThat(CanonicalJson.hash(reports.get(existing))).isEqualTo(preserved);
     }
+    @Test @SuppressWarnings("unchecked") void associationMapUsesTheSameValueAsEachCrossAndOnlySingleAnswerQuestions() throws Exception{
+        String version=drafts.create("Mapa ficticio","Datos sintéticos",ACTOR);
+        drafts.section(version,0,null,"Datos",ACTOR);
+        String section=drafts.get(version).sections().getFirst().id();
+        var yesNo=List.of(new Question.Option("SI","Sí"),new Question.Option("NO","No"));
+        var questions=List.of(new Question("a","Datos","Pregunta A","radio",false,yesNo,null,null,0,1,"",null,null),
+                new Question("b","Datos","Pregunta B","select",false,yesNo,null,null,0,1,"",null,null),
+                new Question("c","Datos","Pregunta\nC","radio",false,yesNo,null,null,0,1,"",null,null),
+                new Question("fija","Datos","Pregunta fija","radio",false,yesNo,null,null,0,1,"",null,null),
+                new Question("varias","Datos","Varias respuestas","checkbox",false,yesNo,null,null,0,2,"",null,null),
+                new Question("edad","Datos","Edad","number",false,List.of(),null,null,0,1,"",0,100));
+        for(int i=0;i<questions.size();i++)drafts.question(version,i+1,section,questions.get(i),true,ACTOR);
+        publications.publish(version,questions.size()+1,ACTOR);
+        String first="";
+        for(int i=0;i<60;i++){
+            var values=new LinkedMultiValueMap<String,String>();
+            values.set("consent","SI");values.set("fija","SI");values.set("edad",String.valueOf(20+i));
+            values.set("a",i%2==0?"SI":"NO");
+            values.set("b",i%2==0^i>=54?"SI":"NO");
+            if(i<8)values.set("c",i%2==0?"SI":"NO");
+            first=responses.savePublished(version,UUID.randomUUID().toString(),validator.validate(publications.get(version).content().definition(),values));
+        }
+        var session=new MockHttpSession();
+        String frame=load(version,session,false).get("frameId").toString(),endpoint=path(version)+"/consulta";
+        mvc.perform(get(endpoint+"/asociaciones").session(session).param("frameId",frame).with(user("viewer").roles("USER"))).andExpect(status().isForbidden());
+        var map=json(mvc.perform(get(endpoint+"/asociaciones").session(session).param("frameId",frame)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control",containsString("no-store")))
+                .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat((List<Map<String,Object>>)map.get("questions")).extracting(q->q.get("id")).containsExactly("a","b","c","fija");
+        assertThat((List<Map<String,Object>>)map.get("questions")).extracting(q->q.get("label")).contains("Pregunta C");
+        var pairs=(List<Map<String,Object>>)map.get("pairs");
+        assertThat(pairs).hasSize(6);
+        assertThat(pairs.getFirst()).containsEntry("row","a").containsEntry("column","b").containsEntry("n",60).containsEntry("reliable",true);
+        assertThat((Double)pairs.getFirst().get("v")).isCloseTo(.8,org.assertj.core.data.Offset.offset(1e-9));
+        // Con ocho envíos la relación parece perfecta, pero va después de la que tiene datos suficientes.
+        assertThat(pairs.get(1)).containsEntry("v",1.).containsEntry("n",8).containsEntry("reliable",false).containsEntry("note","Poco fiable: pocos datos");
+        assertThat(pairs.subList(3,6)).allSatisfy(pair->assertThat(pair).containsEntry("column","fija").containsEntry("v",null)
+                .containsEntry("note","Sin calcular: todos eligieron lo mismo en una de ellas"));
+        for(var pair:pairs){
+            var query=new ResultConsultations.Query("cross","Par",List.of(pair.get("row").toString(),pair.get("column").toString()),null,null,
+                    new ResultConsultations.Presentation("",List.of("table"),true,true,true,true));
+            var cross=json(mvc.perform(post(endpoint+"/preview").session(session).with(csrf()).contentType("application/json")
+                    .content(CanonicalJson.json(Map.of("frameId",frame,"query",query)))).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            var table=(Map<String,Object>)((Map<String,Object>)cross.get("result")).get("table");
+            assertThat(table.get("cramers_v")).isEqualTo(pair.get("v"));
+            if(pair.get("v")==null)assertThat((Map<String,Object>)cross.get("curve")).isEmpty();
+            else assertThat((Map<String,Object>)cross.get("curve")).containsEntry("statistic",table.get("chi_square")).containsEntry("df",table.get("df"));
+        }
+        assertThat((List<Map<String,Object>>)map.get("strongest")).isEqualTo(pairs.subList(0,3));
+        // El Word del reporte repite la lista desde su conjunto congelado.
+        var snapshot=results.load(publications.get(version).slug(),List.of(version),"","",ACTOR);String analysis=results.materialize(snapshot,ACTOR);
+        var config=ReportCustomization.defaults(analyses.get(analysis),List.of());
+        String report=reports.generateCustomized(config,CanonicalJson.hash(reports.preview(config,ACTOR)),ACTOR);
+        byte[] word=mvc.perform(get("/admin/reportes/"+report+"/reporte.docx")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        String document="";
+        try(var zip=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(word))){
+            for(java.util.zip.ZipEntry entry;(entry=zip.getNextEntry())!=null;)if(entry.getName().equals("word/document.xml"))document=new String(zip.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+        }
+        assertThat(document).contains("Relaciones más fuertes entre preguntas","Se compararon 4 preguntas de una sola respuesta, 6 pares. Pares con datos suficientes (todas las frecuencias esperadas son 5 o más): 1.","Poco fiable: pocos datos");
+        wrangling.classify(first,"REAL","Origen ficticio revisado",ACTOR);
+        String mixed=load(version,session,true).get("frameId").toString();
+        mvc.perform(get(endpoint+"/asociaciones").session(session).param("frameId",mixed)).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("un solo origen")));
+    }
     @Test void workspaceScatterUsesTwoFrozenNumericAxes() throws Exception{
         String version=drafts.create("Dispersión ficticia","Datos sintéticos",ACTOR);
         drafts.section(version,0,null,"Datos",ACTOR);

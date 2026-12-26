@@ -551,3 +551,42 @@ Por indicación del usuario, la simulación genera respuestas de las encuestas, 
 - **Resultados:** selector de origen en Resultados (todos, sin sintéticos, solo sintéticos). Se aplica en el servidor y queda en el campo `origin` del conjunto; «Todos» deja el conjunto igual que antes.
 - **Duplicados (ajuste a CP-C4-38):** los envíos simulados no participan en el rechazo de envíos idénticos ni en el aviso de posibles duplicados. Así un envío real nunca se rechaza por coincidir con uno simulado.
 - No implica aprobación metodológica ni institucional. Falta confirmar con el docente si esta simulación cubre la experimentación por simulación del alcance.
+
+## 2026-12-25 — Visualizar los números r y valores por defecto con ciclo largo
+
+Por indicación del usuario, la pestaña **Simular** muestra los números r antes de generar, para ver si la secuencia se repite. Detalle en `docs/SIMULACION.md`.
+
+- **Visualizar números** es informativo: no guarda envíos ni impide generar un lote cuya secuencia se repite.
+- El servidor calcula los números, el envío que usa cada uno y desde dónde se repiten; el navegador solo los dibuja (detalle arriba, todo el lote abajo) y ofrece una tabla del tramo elegido.
+- **Valores por defecto:** mixto X₀ = 12345, a = 9301, c = 49297, m = 233280; multiplicativo X₀ = 12345, a = 16807, m = 2147483647. Reemplazan a 23/21/13/16384 y 1/11/1009, cuyo ciclo era más corto que un lote grande. Los lotes ya generados conservan sus parámetros.
+- No cambia el modelo de probabilidades iguales ni la clasificación SINTETICO, y no implica aprobación metodológica ni institucional.
+
+## 2026-12-26 — «Relacionamiento» y mapa de asociaciones
+
+Por indicación del usuario, la pestaña **Cruces** de Resultados pasa a llamarse **Relacionamiento** y suma un tercer botón, **Mapa de asociaciones**, junto a «Cruce categórico» y «Dispersión». Detalle en `docs/CRUCES_GENERALES.md`.
+
+- Solo cambia el nombre de la pestaña. En los reportes la sección sigue siendo «Cruces seleccionados» y los datos guardados no cambian.
+- El servidor calcula la V de Cramér de cada par con el mismo cálculo del cruce, bajo el supuesto de independencia del ejercicio; el navegador solo la dibuja. No guarda nada.
+- Solo entran preguntas de una sola respuesta. Con versiones u orígenes mezclados no se calcula, igual que chi-cuadrado en el cruce.
+- La lista pone primero los pares con datos suficientes y una relación de 0,10 o más. Con pocos envíos la V de Cramér sale alta por casualidad: en una prueba con los datos de titulados, los valores más altos correspondían a pares de 11 a 16 envíos.
+- El mapa sirve para elegir qué cruce revisar. No declara asociaciones significativas ni ajusta por la cantidad de pares, y no implica aprobación metodológica ni institucional.
+
+## 2026-12-26 — Gráficos de chi-cuadrado, tabulación y bondad de ajuste
+
+Por indicación del usuario se agregan gráficos a las pantallas que ya existían, sin apartados nuevos. Detalle en `docs/CRUCES_GENERALES.md` y `docs/SIMULACION.md`.
+
+- **Cruce categórico:** curva de chi-cuadrado con el valor crítico, el calculado y la zona de rechazo.
+- **Tabulaciones:** barras con un color por grupo, también en los reportes. Como máximo ocho colores, comprobados para daltonismo.
+- **Simular:** bondad de ajuste de los números r y de cada pregunta de una sola respuesta contra el reparto parejo del modelo.
+- **Word del reporte:** curva, barras por grupo y las relaciones más fuertes, calculadas al exportar desde el conjunto congelado. El contenido guardado y su huella no cambian.
+- El servidor calcula todas las cifras y las tablas equivalentes se conservan. No hay migraciones nuevas ni aprobación metodológica o institucional.
+
+## 2026-12-26 — Escenarios de simulación (RF13)
+
+Por indicación del usuario, la pestaña **Simular** suma la sección **Escenarios: ¿qué pasaría si…?**. Detalle, regla y límites en `docs/SIMULACION.md`.
+
+- Parte de los porcentajes recibidos de una pregunta y los compara con los que supone el administrador, con 1000 repeticiones y los mismos números r.
+- Los porcentajes del escenario son un supuesto escrito por el administrador, no un dato observado ni una predicción. No se obtienen cantidades de puestos (D15).
+- «Hoy» parte de las respuestas recibidas. Si no hay, usa los envíos ficticios importados (`SINTETICO` que no salieron de Simular) y lo avisa; con las dos procedencias se elige cuál y no se mezclan. Así funciona también en la copia de entrega, que solo trae datos ficticios.
+- Solo lee: no guarda envíos ni escenarios, no cambia la regla de probabilidades iguales de los lotes y no agrega migraciones.
+- No implica aprobación metodológica ni institucional. Falta confirmar con el docente si este modelo cubre la experimentación por simulación del alcance.

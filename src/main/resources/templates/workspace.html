@@ -105,26 +105,82 @@
       <p th:text="${workspace.title + ' · ' + workspace.selected.code}"></p>
       <p>Cada envío se responde pregunta por pregunta, en el orden de la versión y respetando los saltos: una pregunta que no aplica queda sin respuesta. En las preguntas con opciones todas las opciones tienen la misma probabilidad. Los números enteros se eligen entre el mínimo y el máximo de la pregunta. Los textos opcionales quedan vacíos y los obligatorios reciben «Respuesta simulada». Si la versión rechaza una combinación, se genera otra con los números siguientes.</p>
       <p>Los envíos se guardan como envíos de esta versión y quedan clasificados como <strong>sintéticos</strong>, con el lote, el generador y su semilla. En Resultados puedes incluirlos, excluirlos o ver solo los simulados.</p>
-      <form class="data-form simulation-form" method="post" th:action="@{/admin/espacio/{slug}/simular(slug=${workspace.slug})}" data-simulation-form>
+      <form class="data-form simulation-form" method="post" th:action="@{/admin/espacio/{slug}/simular(slug=${workspace.slug})}" th:attr="data-preview-url=@{/admin/espacio/{slug}/simular/vista-previa(slug=${workspace.slug})}" data-simulation-form>
         <input type="hidden" name="version" th:value="${workspace.selected.code}">
         <input type="hidden" name="requestId" th:value="${simulationRequestId}">
         <div class="form-control"><label for="simulation-count">Cantidad de envíos</label><input id="simulation-count" name="count" type="number" min="1" th:max="${simulationMax}" step="1" required th:value="${simulationForm.count}"><p class="field-hint" th:text="${'Entre 1 y ' + simulationMax + ' por lote.'}"></p></div>
-        <div class="form-control"><label for="simulation-generator">Generador</label>
-          <select id="simulation-generator" name="generator" data-simulation-generator>
-            <option value="MIXTO" th:selected="${simulationForm.generator == 'MIXTO'}" data-seed="23" data-multiplier="21" data-increment="13" data-modulus="16384">Mixto: Xn+1 = (a·Xn + c) mod m</option>
-            <option value="MULTIPLICATIVO" th:selected="${simulationForm.generator == 'MULTIPLICATIVO'}" data-seed="1" data-multiplier="11" data-modulus="1009">Multiplicativo: Xn+1 = (a·Xn) mod m</option>
-            <option value="RANDOM" th:selected="${simulationForm.generator == 'RANDOM'}" data-seed="">Random de Java: nextDouble()</option>
-          </select><p class="field-hint">En los congruenciales r = Xn+1 / m. Al cambiar de generador se cargan sus valores de ejemplo.</p></div>
-        <fieldset class="simulation-parameters"><legend>Parámetros del generador</legend>
-          <div class="form-control"><label for="simulation-seed">Semilla X₀</label><input id="simulation-seed" name="seed" type="number" min="0" step="1" inputmode="numeric" th:value="${simulationForm.seed}"><p class="field-hint" data-simulation-random-hint>Con Random puedes dejarla vacía: el servidor asigna una y la registra.</p></div>
-          <div class="form-control" data-simulation-param="multiplier"><label for="simulation-multiplier">Multiplicador a</label><input id="simulation-multiplier" name="multiplier" type="number" min="1" step="1" inputmode="numeric" th:value="${simulationForm.multiplier}"></div>
-          <div class="form-control" data-simulation-param="increment"><label for="simulation-increment">Incremento c (solo mixto)</label><input id="simulation-increment" name="increment" type="number" min="0" step="1" inputmode="numeric" th:value="${simulationForm.increment}"></div>
-          <div class="form-control" data-simulation-param="modulus"><label for="simulation-modulus">Módulo m</label><input id="simulation-modulus" name="modulus" type="number" min="2" step="1" inputmode="numeric" th:value="${simulationForm.modulus}"></div>
-        </fieldset>
-        <button class="button button-primary" type="submit">Generar envíos simulados</button>
+        <th:block th:replace="~{fragments/simulation-generator :: fields('simulation', ${simulationForm})}"></th:block>
+        <div class="simulation-actions">
+          <button class="button button-outline" type="button" data-simulation-preview-button hidden>Visualizar números</button>
+          <button class="button button-primary" type="submit">Generar envíos simulados</button>
+        </div>
       </form>
+      <div class="simulation-preview" data-simulation-preview hidden>
+        <h3>Números que usará el lote</h3>
+        <p data-preview-status role="status" aria-live="polite"></p>
+        <div data-preview-result hidden>
+          <p class="field-hint">Arriba, el detalle del tramo elegido. Abajo, todos los números del lote: mueve o estira la ventana para cambiar el tramo. Visualizar no guarda ningún envío.</p>
+          <div class="simulation-actions" data-preview-jumps hidden>
+            <button class="button button-outline" type="button" data-preview-start>Ver el inicio</button>
+            <button class="button button-outline" type="button" data-preview-repeat>Ver dónde se repite</button>
+          </div>
+          <div class="simulation-chart" data-preview-chart role="img" aria-label="Números r del lote en el orden en que se usan"></div>
+          <details><summary>Ver los números del tramo en una tabla</summary><div class="simulation-numbers" tabindex="0" role="region" aria-label="Números del tramo elegido"><table><caption data-preview-caption></caption><thead><tr><th scope="col">Número (n)</th><th scope="col">Envío</th><th scope="col">r</th><th scope="col">Repite al número</th></tr></thead><tbody data-preview-rows></tbody></table></div></details>
+          <section class="simulation-fit" aria-labelledby="simulation-fit-title">
+            <h4 id="simulation-fit-title">Bondad de ajuste: ¿las respuestas salen repartidas como se pidió?</h4>
+            <p class="field-hint">Se pidió la misma probabilidad para cada opción. La prueba chi-cuadrado compara lo que sale con lo esperado: si el χ² calculado no pasa del crítico, el reparto salió parejo.</p>
+            <p data-preview-fit-summary></p>
+            <h5 data-preview-fit-name></h5>
+            <div class="simulation-fit-chart" data-preview-fit-chart role="img"></div>
+            <div class="simulation-numbers" tabindex="0" role="region" aria-label="Resultados de la bondad de ajuste"><table><caption>Prueba para cada pregunta de una sola respuesta (α = 0,05)</caption><thead><tr><th scope="col">Qué se comprueba</th><th scope="col">Cantidad (n)</th><th scope="col">χ² calculado</th><th scope="col">χ² crítico</th><th scope="col">Resultado</th><th scope="col">Gráfico</th></tr></thead><tbody data-preview-fit-rows></tbody></table></div>
+          </section>
+        </div>
+      </div>
     </section>
     <div class="workspace-notice" th:if="${publication != null and publication.status == 'CERRADA'}"><strong>Esta versión está cerrada</strong><p>No admite nuevos envíos, tampoco simulados. Puedes revisar o eliminar sus lotes.</p></div>
+    <section class="review-card scenario-card" th:unless="${workspace.legacy}" th:attr="data-url=@{/admin/espacio/{slug}/simular/escenarios(slug=${workspace.slug})}" data-scenarios hidden>
+      <h2>Escenarios: ¿qué pasaría si…?</h2>
+      <p>Elige una pregunta. «Hoy» muestra cómo se repartieron las respuestas recibidas, sin contar las que generaste en Simular. En el escenario cambias esos porcentajes según lo que supones que pasaría.</p>
+      <p>La herramienta genera las respuestas 1000 veces para «Hoy» y para cada escenario, y dice si la diferencia se nota o puede ser azar. No guarda ni cambia ningún envío. El resultado depende de tu supuesto: no es una predicción.</p>
+      <form class="data-form simulation-form" data-scenario-form novalidate hidden>
+        <input type="hidden" name="version" th:value="${workspace.selected.code}">
+        <div class="form-control" data-scenario-source-box hidden><label for="scenario-source">Respuestas de «Hoy»</label><select id="scenario-source" name="source" data-scenario-source></select></div>
+        <p class="alert scenario-fictitious" data-scenario-fictitious hidden><strong>Datos ficticios.</strong> «Hoy» parte de envíos de prueba importados. Sirve para mostrar cómo funciona y no describe a personas ni empresas reales.</p>
+        <div class="form-control"><label for="scenario-question">Pregunta</label><select id="scenario-question" name="question" data-scenario-question></select><p class="field-hint">Preguntas de una sola respuesta que ya tienen respuestas.</p></div>
+        <div class="scenario-names">
+          <fieldset data-scenario="1"><legend>Escenario 1</legend>
+            <div class="form-control"><label for="scenario-name-1">Nombre</label><input id="scenario-name-1" name="name1" maxlength="40" placeholder="Ejemplo: Crisis"></div>
+            <div class="form-control"><label for="scenario-reason-1">¿Por qué cambiarían las respuestas?</label><input id="scenario-reason-1" maxlength="200" placeholder="Ejemplo: sin crecimiento, la mitad no contrataría" data-scenario-reason="1"></div>
+          </fieldset>
+          <fieldset data-scenario="2" hidden><legend>Escenario 2</legend>
+            <div class="form-control"><label for="scenario-name-2">Nombre</label><input id="scenario-name-2" name="name2" maxlength="40" placeholder="Ejemplo: Crecimiento"></div>
+            <div class="form-control"><label for="scenario-reason-2">¿Por qué cambiarían las respuestas?</label><input id="scenario-reason-2" maxlength="200" placeholder="Ejemplo: hay más proyectos nuevos" data-scenario-reason="2"></div>
+            <button class="button button-outline" type="button" data-scenario-remove>Quitar este escenario</button>
+          </fieldset>
+        </div>
+        <button class="button button-outline" type="button" data-scenario-add>Agregar otro escenario</button>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Porcentajes de cada escenario"><table class="scenario-percentages"><caption>Porcentaje de cada respuesta. Cada escenario debe sumar 100.</caption><thead data-scenario-head></thead><tbody data-scenario-options></tbody><tfoot data-scenario-totals></tfoot></table></div>
+        <div class="form-control"><label for="scenario-count">Respuestas por simulación</label><input id="scenario-count" name="count" type="number" min="1" th:max="${simulationMax}" step="1" inputmode="numeric"><p class="field-hint" th:text="${'Al elegir la pregunta se carga su cantidad de respuestas. Entre 1 y ' + simulationMax + '.'}"></p></div>
+        <details><summary>Generador de números r</summary>
+        <th:block th:replace="~{fragments/simulation-generator :: fields('scenario', ${simulationDefaults})}"></th:block>
+        </details>
+        <div class="simulation-actions"><button class="button button-primary" type="submit">Simular escenarios</button></div>
+      </form>
+      <p data-scenario-status role="status" aria-live="polite">Cargando las preguntas…</p>
+      <div class="simulation-preview" data-scenario-result hidden>
+        <h3 data-scenario-title tabindex="-1"></h3>
+        <div data-scenario-conclusions></div>
+        <div class="scenario-chart" data-scenario-chart role="img"></div>
+        <p class="field-hint">La barra es el promedio de las 1000 simulaciones. La línea negra es el rango: ahí cayeron 95 de cada 100 simulaciones. Si dos rangos no se cruzan, el cambio se nota.</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Resultado de cada escenario"><table class="scenario-results"><caption data-scenario-caption></caption><thead data-scenario-result-head></thead><tbody data-scenario-result-rows></tbody></table></div>
+        <details><summary>Cómo se generó cada respuesta</summary>
+          <p>Cada respuesta usa un número r entre 0 y 1. El tramo de una respuesta mide lo mismo que su porcentaje: si r cae en ese tramo, sale esa respuesta. Es el método de la transformada inversa.</p>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Tramos de cada respuesta"><table><caption>Tramos de r</caption><thead data-scenario-limit-head></thead><tbody data-scenario-limits></tbody></table></div>
+          <div class="table-scroll" tabindex="0" role="region" aria-label="Primeros números r"><table><caption>Primeros números r y la respuesta que sale con cada uno</caption><thead data-scenario-example-head></thead><tbody data-scenario-examples></tbody></table></div>
+          <p class="field-hint" data-scenario-numbers></p>
+        </details>
+      </div>
+    </section>
     <section class="review-card" th:unless="${workspace.legacy}"><h2>Lotes simulados de esta versión</h2>
       <p class="workspace-empty" th:if="${#lists.isEmpty(simulationBatches)}">Aún no hay lotes simulados.</p>
       <div class="table-scroll" th:unless="${#lists.isEmpty(simulationBatches)}"><table class="simulation-batches"><caption>Cada lote conserva su generador y parámetros; con los mismos valores y esta versión se obtienen los mismos envíos.</caption>
@@ -140,7 +196,7 @@
         </tr></tbody>
       </table></div>
     </section>
-    <script defer th:src="@{/js/workspace-simulation.js}"></script>
+    <script defer th:src="@{/js/workspace-simulation.js(v='3')}"></script><script defer th:src="@{/js/workspace-scenarios.js(v='3')}"></script><script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script>
   </div>
 
   <section class="review-card" th:if="${workspaceSection == 'reportes' and !workspace.selected.draft}"><h2>Reportes de esta versión</h2><p th:if="${workspace.legacy}">El generador de reportes generales trabaja con versiones publicadas desde el editor. Los análisis del protocolo UMSS siguen disponibles en Resultados.</p><div th:unless="${workspace.legacy}"><form th:action="@{/admin/espacio/{slug}/resultados/reporte-total(slug=${workspace.slug})}" method="post"><input type="hidden" name="version" th:value="${workspace.selected.code}"><button class="button button-primary" type="submit">Reporte del total actual</button><p>Utiliza los datos cargados en esta sesi?n. Actualiza desde Resultados si necesitas incorporar nuevos env?os.</p></form><ul class="workspace-links"><li th:each="r : ${savedReports}"><a th:href="${r.path}" th:text="${r.title + ' →'}"></a><small th:text="${r.date + ' · Hora de Bolivia'}"></small></li></ul><p class="workspace-empty" th:if="${#lists.isEmpty(savedReports)}">Todavía no hay reportes guardados para esta versión.</p><h3>Crear desde un análisis</h3><ul class="workspace-links"><li th:each="a : ${savedAnalyses}"><a th:href="@{/admin/reportes/nuevo(analysisId=${#strings.substringAfter(a.path,'/admin/analisis-general/')})}" th:text="${'Crear reporte · ' + a.date}"></a><a class="text-link" th:href="@{/admin/espacio/{slug}/reportes/analisis/{id}/eliminar(slug=${workspace.slug},id=${#strings.substringAfter(a.path,'/admin/analisis-general/')},version=${workspace.selected.code})}" th:aria-label="${'Eliminar análisis del ' + a.date}">Eliminar</a></li></ul><p class="workspace-empty" th:if="${#lists.isEmpty(savedAnalyses)}">Primero prepara los datos y guarda un análisis desde Resultados.</p><div class="download-links"><a class="button button-outline" th:href="@{/admin/reportes/plantillas/nueva(workspaceVersionId=${workspace.selected.id})}">Crear plantilla de reporte</a></div></div><details><summary>Plantillas y formatos</summary><p>Las plantillas de reporte definen la presentación y se comparten entre encuestas. El reporte conserva fuentes y corte. PDF e imágenes corresponden al paso 6.</p><a class="text-link" th:href="@{/admin/reportes}">Abrir biblioteca compartida de plantillas →</a></details></section>

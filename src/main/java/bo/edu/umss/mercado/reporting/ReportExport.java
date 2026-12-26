@@ -114,7 +114,8 @@ public final class ReportExport {
             for(var row:rows) {
                 sheet.append("<row r=\"").append(++n).append("\">"); int col=0;
                 for(Object value:row) {
-                    sheet.append("<c r=\"").append(column(++col)).append(n).append("\"");
+                    col++;if(value==null)continue; // celda vacía: un texto vacío se dibujaría como cero en los gráficos
+                    sheet.append("<c r=\"").append(column(col)).append(n).append("\"");
                     if(value instanceof Number) sheet.append("><v>").append(value).append("</v></c>");
                     else sheet.append(" t=\"inlineStr\"><is><t xml:space=\"preserve\">").append(xml(value.toString())).append("</t></is></c>");
                 }

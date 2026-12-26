@@ -89,13 +89,16 @@ public class ReportCrossComposer {
             String id=(String)choice.get("id");if(id.equals(pair.row())||!Boolean.TRUE.equals(choice.get("eligible"))||((Number)base.get("options")).intValue()*((Number)choice.get("options")).intValue()>2500)continue;
             var result=crosses.calculate(logical,new GenericCrossService.Spec(pair.row(),id,.05,false,"","",false));
             var table=(Map<String,Object>)result.get("table");
-            if(Boolean.TRUE.equals(pair.assumeIndependent())){
-                var observed=(List<List<Number>>)table.get("observed");
-                table=StatisticalMath.contingency(observed.stream().map(r->r.stream().mapToLong(Number::longValue).toArray()).toArray(long[][]::new),true,false,.05,Boolean.TRUE.equals(pair.exploratorySmallCounts()));
-            }
+            if(Boolean.TRUE.equals(pair.assumeIndependent()))table=assumeIndependence(table,Boolean.TRUE.equals(pair.exploratorySmallCounts()));
             output.add(Map.of("id",id,"executed",table.get("p")!=null,"status",table.get("status"),"reason",table.get("reason"),"belowFive",table.get("below_five_count"),"exploratory",Boolean.TRUE.equals(table.get("exploratory"))));
         }
         return output;
+    }
+    /** La misma tabla con el supuesto de independencia del ejercicio. */
+    @SuppressWarnings("unchecked")
+    static Map<String,Object> assumeIndependence(Map<String,Object> table,boolean exploratory){
+        var observed=(List<List<Number>>)table.get("observed");
+        return StatisticalMath.contingency(observed.stream().map(r->r.stream().mapToLong(Number::longValue).toArray()).toArray(long[][]::new),true,false,.05,exploratory);
     }
     @Transactional(readOnly=true)
     public Map<String,Object> preview(Pair pair){
