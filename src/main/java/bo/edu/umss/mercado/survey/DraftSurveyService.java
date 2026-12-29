@@ -323,6 +323,23 @@ public class DraftSurveyService {
         save(withStructure(extended, sections, items), revision, actor, "AMPLIAR_IMPORTACION");
     }
 
+    /** Replaces the questions with the ones of a source file, keeping each one in its section. */
+    @Transactional
+    public void sourceForImport(String id, long revision, List<Question> questions, String note, String actor) {
+        Draft d = get(id);
+        var items = new ArrayList<Item>();
+        for (Question q : questions) {
+            String section = d.items().stream().filter(i -> i.question().id().equals(q.id())).map(Item::sectionId).findFirst()
+                    .or(() -> d.sections().stream().filter(s -> s.title().equals(q.section())).map(Section::id).findFirst())
+                    .orElseThrow(() -> new IllegalArgumentException("Una pregunta del archivo no tiene sección en la encuesta."));
+            items.add(new Item(section, q));
+        }
+        var sections = d.sections().stream().filter(s -> items.stream().anyMatch(i -> i.sectionId().equals(s.id()))).toList();
+        Draft source = new Draft(d.id(), d.surveyId(), d.slug(), d.title(), withNote(d.description(), note), d.revision(), d.sourceSlug(),
+                d.sourceVersion(), d.sections(), d.items(), d.versionCode());
+        save(withStructure(source, sections, items), revision, actor, "PREGUNTAS_DEL_ARCHIVO");
+    }
+
     private void save(Draft d, long expected, String actor, String operation) {
         var state=jdbc.queryForMap("SELECT * FROM survey WHERE id=? FOR UPDATE",d.surveyId());
         if(Boolean.TRUE.equals(state.get("archived")))throw new ResponseStatusException(HttpStatus.CONFLICT,"Restaura la encuesta archivada antes de editarla.");

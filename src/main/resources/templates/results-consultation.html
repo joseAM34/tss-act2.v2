@@ -56,10 +56,13 @@
         <div id="consultation-cross-options" hidden>
           <h3>Representaciones</h3>
           <div id="consultation-representation-tiles" class="report-representations"></div>
+          <h3>Pruebas de relación</h3>
           <div class="cross-independence-control">
             <button type="button" class="button button-outline" id="consultation-independence-tile" data-cross-independence aria-pressed="false">Independencia</button>
-            <p class="field-hint">Activado por defecto, como en el reporte. Supuesto de independencia de las observaciones para este ejercicio, no comprobado en campo. Se registra en la consulta; la aplicabilidad sigue dependiendo de las condiciones del cruce. Las esperadas menores de 5 se indican en naranja como comparación exploratoria.</p>
-            <label class="draft-checkbox"><input type="checkbox" id="consultation-exploratory" disabled> Permitir prueba exploratoria con esperadas menores de 5</label>
+            <button type="button" class="button button-outline" id="consultation-shuffle-tile" data-cross-shuffle aria-pressed="false">Barajado</button>
+            <p class="field-hint" id="consultation-independence-help">Independencia (chi-cuadrado): compara lo observado con lo que se esperaría si no hubiera relación. Supone que cada envío es independiente de los demás; no se comprobó en campo. En naranja: hay esperadas menores de 5 y el resultado es solo de referencia.</p>
+            <p class="field-hint" id="consultation-shuffle-help">Barajado: mezcla al azar las mismas respuestas 10.000 veces para ver si la relación puede ser casualidad. Sirve también cuando hay esperadas menores de 5.</p>
+            <label class="draft-checkbox" id="consultation-exploratory-option"><input type="checkbox" id="consultation-exploratory" disabled> Permitir prueba exploratoria con esperadas menores de 5</label>
             <p id="consultation-mixed-strata" class="field-hint" hidden>Este corte combina estratos. Para evaluar chi-cuadrado selecciona una versión y un origen.</p>
           </div>
           <div hidden data-consultation-state>
@@ -113,11 +116,11 @@
   </dialog>
   <link rel="stylesheet" th:href="@{/css/report-customizer.css}">
   <script defer th:src="@{/vendor/echarts-6.0.0.min.js}"></script>
-  <script defer th:src="@{/js/variable-names.js}"></script>
-  <script defer th:src="@{/js/report-charts.js(v='4')}"></script>
-  <script defer th:src="@{/js/multivariable-tabulation.js(v='7')}"></script>
+  <script defer th:src="@{/js/variable-names.js(v='2')}"></script>
+  <script defer th:src="@{/js/report-charts.js(v='6')}"></script>
+  <script defer th:src="@{/js/multivariable-tabulation.js(v='8')}"></script>
   <script defer th:src="@{/js/report-cross-cuts.js(v='3')}"></script>
-  <script defer th:src="@{/js/results-consultation.js(v='9')}"></script>
+  <script defer th:src="@{/js/results-consultation.js(v='16')}"></script>
 </main>
 <textarea th:replace="~{fragments/variable-names :: data}"></textarea>
 <footer th:replace="~{fragments/layout :: footer}"></footer>

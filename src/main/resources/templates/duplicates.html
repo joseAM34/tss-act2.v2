@@ -3,53 +3,49 @@
 <body><header th:replace="~{fragments/layout :: header('admin')}"></header><div th:replace="~{fragments/layout :: adminBar}"></div>
 <main class="container page-main draft-editor" id="contenido"><a class="back-link" th:href="@{/admin}">← Panel de gestión</a>
 <h1>Envíos duplicados</h1>
-<p class="page-intro">Un envío público con exactamente las mismas respuestas que otro de la misma encuesta se rechaza
-  automáticamente y no se guarda. Aquí aparecen los envíos que coinciden en un dato de contacto o en casi todas sus
-  respuestas: una coincidencia no demuestra que sea la misma persona o empresa, así que revisa ambos envíos y decide.</p>
-<p class="page-intro">Si confirmas un duplicado, el envío que elijas deja de contar en los resultados y reportes que se
-  calculen desde ese momento. Ninguna decisión borra respuestas, los reportes ya generados no cambian y puedes
-  cambiar de decisión más adelante.</p>
+<p class="page-intro">Aquí aparecen los envíos de una misma encuesta que comparten correo, teléfono, LinkedIn, usuario o nombre, o que
+  tienen casi todas sus respuestas iguales. Coincidir no demuestra que sea la misma persona o empresa: compara sus datos y decide.</p>
+<p class="page-intro">El envío que no cuenta sale de los resultados y reportes que se calculen desde ese momento. Ninguna decisión borra
+  respuestas, los reportes ya generados no cambian y puedes cambiar de decisión cuando quieras.</p>
 <div class="alert alert-success" th:if="${message != null}" role="status" th:text="${message}"></div>
+<form method="post" th:action="@{/admin/duplicados/buscar}" class="draft-actions"><button class="button button-outline" type="submit">Buscar repetidos en los envíos guardados</button></form>
+
 <section class="review-card">
-  <h2 th:text="${pending.size() + ' coincidencias pendientes'}"></h2>
-  <p th:if="${#lists.isEmpty(pending)}">No hay coincidencias pendientes de revisión.</p>
-  <article class="import-coincidence-row" th:each="d : ${pending}" data-duplicate-review>
-    <h3 th:text="${d.surveyTitle + (d.version.isEmpty() ? '' : ' · ' + d.version)}"></h3>
-    <p>Campos coincidentes:</p>
-    <ul><li th:each="s : ${d.signals}"><strong th:text="${s.field}"></strong>: <mark th:text="${s.value}"></mark></li></ul>
-    <p>
-      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.responseId})}" th:text="${'Envío nuevo · ' + #temporals.format(d.submittedAt, 'yyyy-MM-dd HH:mm') + ' (hora de Bolivia)'}"></a>
-      ·
-      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.matchedResponseId})}" th:text="${'Envío anterior · ' + #temporals.format(d.matchedSubmittedAt, 'yyyy-MM-dd HH:mm') + ' (hora de Bolivia)'}"></a>
-    </p>
-    <form method="post" th:action="@{/admin/duplicados/{id}(id=${d.id})}">
-      <button class="button button-outline" type="submit" name="decision" value="DUPLICADO_NUEVO">Duplicado: no contar el envío nuevo</button>
-      <button class="button button-outline" type="submit" name="decision" value="DUPLICADO_ANTERIOR">Duplicado: no contar el envío anterior</button>
-      <button class="button button-outline" type="submit" name="decision" value="DISTINTOS">Son envíos distintos</button>
-    </form>
-  </article>
+  <h2 th:text="${groups.pendingTotal == 0 ? 'Nada por revisar' : (groups.pendingTotal == 1 ? '1 grupo por revisar' : groups.pendingTotal + ' grupos por revisar')}"></h2>
+  <p th:if="${groups.pendingTotal == 0}">No hay envíos repetidos pendientes. Los formularios públicos y los archivos importados se comprueban al llegar.</p>
+  <p th:if="${groups.pendingTotal > groups.pending.size()}" th:text="${'Se muestran ' + groups.pending.size() + '; los demás aparecen al resolver estos.'}"></p>
+  <th:block th:each="g, i : ${groups.pending}"><article th:replace="~{:: group(${g}, ${i.count <= 6})}"></article></th:block>
 </section>
-<section class="review-card" th:unless="${#lists.isEmpty(reviewed)}" data-duplicate-reviewed>
-  <h2 th:text="${reviewed.size() + ' coincidencias revisadas'}"></h2>
+<section class="review-card" th:if="${groups.reviewedTotal > 0}" data-duplicate-reviewed>
+  <h2 th:text="${groups.reviewedTotal == 1 ? '1 grupo revisado' : groups.reviewedTotal + ' grupos revisados'}"></h2>
   <p>Cambiar una decisión la registra como nueva revisión, con tu usuario y la hora; la anterior se conserva.</p>
-  <article class="import-coincidence-row" th:each="d : ${reviewed}">
-    <h3 th:text="${d.surveyTitle + (d.version.isEmpty() ? '' : ' · ' + d.version)}"></h3>
-    <p><strong th:text="${d.status == 'DUPLICADO' ? (d.previousExcluded() ? 'Duplicado: no cuenta el envío anterior' : 'Duplicado: no cuenta el envío nuevo') : 'Envíos distintos: ambos cuentan'}"></strong>
-      <small th:text="${' · ' + d.reviewedBy + ' · ' + #temporals.format(d.reviewedAt, 'yyyy-MM-dd HH:mm') + ' (hora de Bolivia)'}"></small></p>
-    <ul><li th:each="s : ${d.signals}"><strong th:text="${s.field}"></strong>: <mark th:text="${s.value}"></mark></li></ul>
-    <p>
-      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.responseId})}" th:text="${'Envío nuevo · ' + #temporals.format(d.submittedAt, 'yyyy-MM-dd HH:mm')}"></a>
-      ·
-      <a class="text-link" th:href="@{/admin/respuestas/{id}(id=${d.matchedResponseId})}" th:text="${'Envío anterior · ' + #temporals.format(d.matchedSubmittedAt, 'yyyy-MM-dd HH:mm')}"></a>
-    </p>
-    <form method="post" th:action="@{/admin/duplicados/{id}(id=${d.id})}">
-      <button class="button button-outline" type="submit" name="decision" value="DUPLICADO_NUEVO"
-              th:unless="${d.status == 'DUPLICADO' and !d.previousExcluded()}">No contar el envío nuevo</button>
-      <button class="button button-outline" type="submit" name="decision" value="DUPLICADO_ANTERIOR"
-              th:unless="${d.status == 'DUPLICADO' and d.previousExcluded()}">No contar el envío anterior</button>
-      <button class="button button-outline" type="submit" name="decision" value="DISTINTOS"
-              th:unless="${d.status == 'DISTINTOS'}">Son envíos distintos</button>
-    </form>
-  </article>
+  <th:block th:each="g : ${groups.reviewed}"><article th:replace="~{:: group(${g}, false)}"></article></th:block>
 </section>
+
+<th:block th:if="${false}">
+<article class="duplicate-group" th:fragment="group(g, open)" data-duplicate-review>
+  <h3 th:text="${g.size() + ' envíos con ' + (g.fields().size() == 1 ? 'la misma coincidencia: ' : 'estas coincidencias: ') + #strings.listJoin(g.fields(), ', ')}"></h3>
+  <p th:text="${g.surveyTitle}"></p>
+  <ul><li th:each="s : ${g.signals}"><strong th:text="${s.field}"></strong>: <mark th:text="${s.value}"></mark></li></ul>
+  <p th:unless="${g.pending}"><strong th:text="${g.comparison.counted() == g.size() ? 'Envíos distintos: todos cuentan' : g.comparison.counted() + ' de ' + g.size() + ' envíos cuentan'}"></strong>
+    <small th:if="${g.reviewedAt != null}" th:text="${' · ' + g.reviewedBy + ' · ' + #temporals.format(g.reviewedAt, 'dd/MM/yyyy HH:mm') + ' (hora de Bolivia)'}"></small></p>
+  <details th:replace="~{fragments/submission-comparison :: table(${g.comparison}, ${open})}"></details>
+  <form method="post" th:action="@{/admin/duplicados/grupo}" class="duplicate-decision">
+    <input type="hidden" name="envio" th:each="m : ${g.comparison.members}" th:value="${m.responseId}">
+    <fieldset>
+      <legend>¿Qué hacer con estos envíos?</legend>
+      <label th:if="${g.comparison.mostRecent() != null}"><input type="radio" name="modo" value="RECIENTE" required>
+        <span>Contar solo el más reciente <small th:text="${g.comparison.mostRecent().title() + ' · ' + g.comparison.mostRecent().shownDate()}"></small></span></label>
+      <label><input type="radio" name="modo" value="TODOS" required> <span>Contar todos: son envíos distintos</span></label>
+      <label><input type="radio" name="modo" value="ELEGIR" required> <span>Elegir cuáles cuentan</span></label>
+      <div class="duplicate-choose">
+        <label th:each="m : ${g.comparison.members}"><input type="checkbox" name="cuenta" th:value="${m.responseId}" th:checked="${m.counts}">
+          <span th:text="${m.title() + ' · ' + m.shownDate()}"></span></label>
+        <p>Los que queden sin marcar no cuentan en los resultados. Debe contar al menos uno.</p>
+      </div>
+    </fieldset>
+    <button class="button button-primary" type="submit" th:text="${g.pending ? 'Guardar decisión' : 'Cambiar decisión'}"></button>
+  </form>
+</article>
+</th:block>
 </main><footer th:replace="~{fragments/layout :: footer}"></footer></body></html>

@@ -2,6 +2,7 @@ package bo.edu.umss.mercado.reporting;
 
 import bo.edu.umss.mercado.data.CanonicalJson;
 import bo.edu.umss.mercado.statistics.GenericCrossService;
+import bo.edu.umss.mercado.statistics.ShuffleContrast;
 import bo.edu.umss.mercado.statistics.WorkspaceResultsService;
 import bo.edu.umss.mercado.statistics.WorkspaceResultsService.Snapshot;
 import bo.edu.umss.mercado.survey.Question;
@@ -93,46 +94,62 @@ public class ResultConsultations {
         if(!allowsIndependence(frame))return List.of();
         return composer.compatibility(frame.logical(),new ReportCrossComposer.Pair(null,row,null,null,true,exploratory));
     }
-    /** Intensidad de relación entre dos preguntas: la misma V de Cramér que muestra su cruce. Sin valor, la nota dice por qué. */
-    public record Association(String row,String column,Double v,long n,boolean reliable,String note) {}
+    /**
+     * Intensidad de relación entre dos preguntas: la misma V de Cramér que muestra su cruce. Sin valor, la nota dice por qué.
+     * {@code p} es la probabilidad de la prueba por barajado; solo la calcula el mapa en pantalla.
+     */
+    public record Association(String row,String column,Double v,long n,boolean reliable,String note,@JsonInclude(JsonInclude.Include.NON_NULL) Double p) {
+        public Association(String row,String column,Double v,long n,boolean reliable,String note){this(row,column,v,n,reliable,note,null);}
+        boolean related(){return p!=null&&p<ShuffleContrast.ALPHA;}
+    }
     /** Preguntas comparadas, todas sus parejas y las más fuertes. Sin preguntas si los envíos mezclan versiones u orígenes. */
     public record Associations(List<Map<String,Object>> questions,List<Association> pairs,List<Association> strongest) {}
     public Associations associations(Snapshot frame){
         if(!allowsIndependence(frame))
             throw new IllegalArgumentException("El mapa necesita una sola versión y un solo origen de los envíos.");
-        return associations(frame.logical());
+        return associations(frame.logical(),true);
     }
-    /** Las mismas relaciones, calculadas desde el conjunto congelado de un reporte. */
+    /** Las mismas relaciones, calculadas desde el conjunto congelado de un reporte; los reportes todavía no incluyen el barajado. */
     public Associations reportAssociations(String preparationId){
         var logical=crosses.source(preparationId);
         boolean mixed=logical.get("source_versions") instanceof List<?> versions&&versions.size()!=1||!singleOrigin(logical);
-        return mixed?new Associations(List.of(),List.of(),List.of()):associations(logical);
+        return mixed?new Associations(List.of(),List.of(),List.of()):associations(logical,false);
     }
     /** Hasta quince: primero las que tienen datos suficientes y una relación de 0,10 o más; después, las poco fiables. */
     static List<Association> strongest(List<Association> pairs){
         return java.util.stream.Stream.concat(pairs.stream().filter(pair->pair.reliable()&&pair.v()>=.1),
                 pairs.stream().filter(pair->!pair.reliable()&&pair.v()!=null)).limit(15).toList();
     }
-    /** Todas las parejas de preguntas de una sola respuesta: primero las que tienen datos suficientes y, en cada grupo, de más a menos relacionadas. */
-    private Associations associations(Map<String,Object> logical){
+    /** Hasta quince que el barajado no atribuye a la casualidad y con una relación de 0,10 o más, en el orden recibido. */
+    static List<Association> strongestShuffled(List<Association> pairs){
+        return pairs.stream().filter(pair->pair.related()&&pair.v()>=.1).limit(15).toList();
+    }
+    /**
+     * Todas las parejas de preguntas de una sola respuesta. Con barajado, primero las más difíciles de atribuir a la casualidad:
+     * así una relación que parece perfecta con muy pocos envíos no pasa adelante. Sin él, primero las que tienen datos
+     * suficientes. Si empatan, de más a menos relacionadas.
+     */
+    private Associations associations(Map<String,Object> logical,boolean shuffled){
         var questions=ReportCrossComposer.choices(logical).stream().filter(field->Boolean.TRUE.equals(field.get("eligible"))).toList();
         var pairs=new ArrayList<Association>();
         for(int i=0;i<questions.size();i++)for(int j=i+1;j<questions.size();j++)
-            pairs.add(association(logical,questions.get(i),questions.get(j)));
-        pairs.sort(Comparator.comparing(Association::reliable).reversed()
+            pairs.add(association(logical,questions.get(i),questions.get(j),shuffled));
+        pairs.sort((shuffled?Comparator.comparing(Association::p,Comparator.nullsLast(Comparator.<Double>naturalOrder()))
+                :Comparator.comparing(Association::reliable).reversed())
                 .thenComparing(Association::v,Comparator.nullsLast(Comparator.reverseOrder())));
         return new Associations(questions.stream().map(field->{
             String question=field.get("label").toString().replaceAll("\\s+"," ").strip();
             return Map.of("id",field.get("id"),"label",(Object)VariableNames.of(question),"question",question);
         }).toList(),
-                pairs,strongest(pairs));
+                pairs,shuffled?strongestShuffled(pairs):strongest(pairs));
     }
     @SuppressWarnings("unchecked")
-    private Association association(Map<String,Object> logical,Map<String,Object> first,Map<String,Object> second){
+    private Association association(Map<String,Object> logical,Map<String,Object> first,Map<String,Object> second,boolean shuffled){
         String row=(String)first.get("id"),column=(String)second.get("id");
         if(((Number)first.get("options")).intValue()*((Number)second.get("options")).intValue()>2500)
             return new Association(row,column,null,0,false,"Sin calcular: supera 2500 celdas");
-        var result=crosses.calculate(logical,new GenericCrossService.Spec(row,column,.05,false,"","",false));
+        var spec=new GenericCrossService.Spec(row,column,.05,false,"","",false);
+        var result=crosses.calculate(logical,spec);
         var table=ReportCrossComposer.assumeIndependence((Map<String,Object>)result.get("table"),true);
         var v=(Double)table.get("cramers_v");
         boolean reliable=v!=null&&!Boolean.TRUE.equals(table.get("exploratory"));
@@ -141,7 +158,8 @@ public class ResultConsultations {
             case "SIN_VARIACION" -> "Sin calcular: todos eligieron lo mismo en una de ellas";
             default -> "Sin calcular";
         };
-        return new Association(row,column,v,((Number)table.get("n")).longValue(),reliable,note);
+        Double p=shuffled&&v!=null?(Double)ShuffleContrast.categories(crosses.selections(logical,spec),ShuffleContrast.MAP_SHUFFLES).get("p"):null;
+        return new Association(row,column,v,((Number)table.get("n")).longValue(),reliable,note,p);
     }
     public record AnalysisOption(String id,String title,String createdAt) {}
     public record Attachment(String id,String crossId,String title,ReportCustomization.Advanced tabulation,Presentation presentation) {}
@@ -325,6 +343,18 @@ public class ResultConsultations {
             case "scatter" -> reports.consultationScatter(frame.logical(),tabulation(query));
             default -> reports.consultationTabulation(frame.logical(),tabulation(query));
         };
+    }
+    /** Puntos por envío (una o dos categorías y una magnitud) y letras de una tabulación. */
+    public Map<String,Object> extras(Snapshot frame,Query query){
+        return reports.consultationExtras(frame.logical(),tabulation(query));
+    }
+    /** Pruebas entre las preguntas de una tabulación; solo las pide Relacionamiento. */
+    public Map<String,Object> relation(Snapshot frame,Query query){
+        return reports.consultationRelation(frame.logical(),tabulation(query),allowsIndependence(frame));
+    }
+    /** Prueba por barajado de un cruce. Vacía si el corte mezcla versiones u orígenes. */
+    public Map<String,Object> shuffle(Snapshot frame,Query query){
+        return allowsIndependence(frame)?ShuffleContrast.categories(crosses.selections(frame.logical(),crossSpec(frame,query)),ShuffleContrast.SHUFFLES):Map.of();
     }
     public List<Map<String,Object>> list(String actor){
         return jdbc.query("SELECT id,name,definition_json FROM consultation_recipe WHERE actor=? ORDER BY created_at DESC,id LIMIT 100",

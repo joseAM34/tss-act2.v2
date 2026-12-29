@@ -54,13 +54,17 @@ public class ImportCatalogService {
     public Precheck precheck(String batchId, CsvImportService.Mapping shown) {
         var batch = imports.batch(batchId);
         var version = publications.get(batch.versionId());
-        // The pre-review reads choices with the lenient mixed rules and without consent, so only format differences remain.
-        var mapping = new CsvImportService.Mapping(shown.columns(), -2, CsvImportService.HISTORICAL_VALUE, shown.dateColumn(), shown.externalIdColumn(),
-                shown.optionMode(), Set.of("AUTO", "JSON").contains(shown.multipleSeparator()) ? "MIXTO_V1" : shown.multipleSeparator(),
-                false, "", CsvImportService.HISTORICAL_ACK);
+        var mapping = lenient(shown);
         var rows = imports.rows(batch, mapping, version);
         var definition = version.content().definition();
         return new Precheck(proposals(definition, mapping, rows), textConversions(definition, mapping, rows));
+    }
+
+    /** Reads choices with the lenient mixed rules and without consent, so only format differences remain. */
+    static CsvImportService.Mapping lenient(CsvImportService.Mapping shown) {
+        return new CsvImportService.Mapping(shown.columns(), -2, CsvImportService.HISTORICAL_VALUE, shown.dateColumn(), shown.externalIdColumn(),
+                shown.optionMode(), Set.of("AUTO", "JSON").contains(shown.multipleSeparator()) ? "MIXTO_V1" : shown.multipleSeparator(),
+                false, "", CsvImportService.HISTORICAL_ACK);
     }
 
     static List<Proposal> proposals(bo.edu.umss.mercado.survey.SurveyDefinition definition, CsvImportService.Mapping mapping, List<CsvImportService.Row> rows) {

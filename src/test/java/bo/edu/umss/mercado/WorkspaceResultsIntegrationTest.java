@@ -113,8 +113,19 @@ class WorkspaceResultsIntegrationTest {
         mvc.perform(post(endpoint+"/preview").session(session).contentType("application/json").content(body)).andExpect(status().isForbidden());
         var before=jdbc.queryForObject("SELECT COUNT(*) FROM survey_preparation_run",Long.class);
         var preview=json(mvc.perform(post(endpoint+"/preview").session(session).with(csrf()).contentType("application/json").content(body))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.result.mean").value(3.5)).andReturn().getResponse()
+                .andExpect(status().isOk()).andExpect(jsonPath("$.result.mean").value(3.5))
+                .andExpect(jsonPath("$.points.points[*].value").value(org.hamcrest.Matchers.contains(2.0,5.0)))
+                .andExpect(jsonPath("$.points.means[0][?(@.n == 2)].mean").value(3.5)).andExpect(jsonPath("$.result.points").doesNotExist())
+                .andExpect(jsonPath("$.relation").doesNotExist())
+                .andExpect(jsonPath("$.letters[*].letter").value(org.hamcrest.Matchers.contains("X","Y")))
+                .andExpect(jsonPath("$.letters[1].role").value("columnas y promedio")).andReturn().getResponse()
                 .getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+        // Relacionamiento pide las pruebas aparte: con una cantidad compara los grupos y no arma el cubo.
+        var amounts=new ResultConsultations.Query("tabulation","Duración por grupo",List.of("q1","duracion"),null,null,null);
+        mvc.perform(post(endpoint+"/preview").session(session).with(csrf()).contentType("application/json")
+                .content(CanonicalJson.json(Map.of("frameId",frame,"query",amounts,"relation",true))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.relation.available").value(true)).andExpect(jsonPath("$.relation.cube").doesNotExist())
+                .andExpect(jsonPath("$.relation.magnitude.status").exists()).andExpect(jsonPath("$.points").doesNotExist());
         var recipe=json(mvc.perform(post(endpoint+"/save").session(session).with(csrf()).contentType("application/json")
                 .content(CanonicalJson.json(Map.of("frameId",frame,"query",query,"name","Mi configuración"))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
@@ -226,7 +237,9 @@ class WorkspaceResultsIntegrationTest {
         assertThat(pairs).hasSize(6);
         assertThat(pairs.getFirst()).containsEntry("row","a").containsEntry("column","b").containsEntry("n",60).containsEntry("reliable",true);
         assertThat((Double)pairs.getFirst().get("v")).isCloseTo(.8,org.assertj.core.data.Offset.offset(1e-9));
-        // Con ocho envíos la relación parece perfecta, pero va después de la que tiene datos suficientes.
+        // Con ocho envíos la relación parece perfecta, pero va después de la que es más difícil de atribuir a la casualidad.
+        assertThat((Double)pairs.getFirst().get("p")).isLessThan(.001);
+        assertThat((Double)pairs.get(1).get("p")).isBetween(.01,.05);
         assertThat(pairs.get(1)).containsEntry("v",1.).containsEntry("n",8).containsEntry("reliable",false).containsEntry("note","Poco fiable: pocos datos");
         assertThat(pairs.subList(3,6)).allSatisfy(pair->assertThat(pair).containsEntry("column","fija").containsEntry("v",null)
                 .containsEntry("note","Sin calcular: todos eligieron lo mismo en una de ellas"));
@@ -239,6 +252,15 @@ class WorkspaceResultsIntegrationTest {
             assertThat(table.get("cramers_v")).isEqualTo(pair.get("v"));
             if(pair.get("v")==null)assertThat((Map<String,Object>)cross.get("curve")).isEmpty();
             else assertThat((Map<String,Object>)cross.get("curve")).containsEntry("statistic",table.get("chi_square")).containsEntry("df",table.get("df"));
+            // El barajado usa el mismo χ² del cruce y va aparte: no entra en el resultado ni en su huella.
+            var shuffle=(Map<String,Object>)cross.get("shuffle");
+            assertThat(table).doesNotContainKey("shuffle");
+            if(pair.get("v")==null)assertThat(shuffle).containsEntry("status","SIN_VARIACION");
+            else{
+                assertThat(shuffle).containsEntry("shuffles",10_000).containsEntry("n",pair.get("n"));
+                assertThat((Double)shuffle.get("statistic")).isCloseTo((Double)table.get("chi_square"),org.assertj.core.data.Offset.offset(1e-9));
+                assertThat((Double)shuffle.get("p")).isCloseTo((Double)pair.get("p"),org.assertj.core.data.Offset.offset(.02));
+            }
         }
         assertThat((List<Map<String,Object>>)map.get("strongest")).isEqualTo(pairs.subList(0,3));
         // El Word del reporte repite la lista desde su conjunto congelado.

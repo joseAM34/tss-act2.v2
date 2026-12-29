@@ -151,6 +151,24 @@ public class GenericCrossService {
         return result;
     }
 
+    /** Opciones elegidas por cada envío en las filas y en las columnas del cruce, con los mismos envíos que cuenta {@link #calculate}. */
+    @SuppressWarnings("unchecked")
+    public List<ShuffleContrast.Dimension> selections(Map<String, Object> logical, Spec spec) {
+        var dictionary = (List<Map<String, Object>>) logical.get("dictionary");
+        var rowCodes = axisOptions(axisField(dictionary, spec.rowQuestion(), spec.rowAxis()), spec.rowAxis()).stream().map(o -> o.get("value")).toList();
+        var columnCodes = axisOptions(axisField(dictionary, spec.columnQuestion(), spec.columnAxis()), spec.columnAxis()).stream().map(o -> o.get("value")).toList();
+        var rows = new ArrayList<List<Integer>>(); var columns = new ArrayList<List<Integer>>();
+        var matrix = (List<Map<String, Object>>) logical.get("matrix");
+        for (int i = 0; i < matrix.size(); i++) {
+            var states = (Map<String, String>) matrix.get(i).get("states"); var values = (Map<String, Object>) matrix.get(i).get("values");
+            var row = positions(spec.rowAxis(), i, states.get(spec.rowQuestion()), rowCodes, values.get(spec.rowQuestion()));
+            var column = positions(spec.columnAxis(), i, states.get(spec.columnQuestion()), columnCodes, values.get(spec.columnQuestion()));
+            if (row == null || column == null || row.isEmpty() || column.isEmpty()) continue;
+            rows.add(row); columns.add(column);
+        }
+        return List.of(new ShuffleContrast.Dimension(rowCodes.size(), rows), new ShuffleContrast.Dimension(columnCodes.size(), columns));
+    }
+
     private Map<String, Object> axisField(List<Map<String, Object>> dictionary, String id, Axis axis) {
         return dictionary.stream().filter(q -> id.equals(q.get("question_id")) && (axis != null || eligible(q)))
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("Define los cortes para las preguntas que requieran configuración."));

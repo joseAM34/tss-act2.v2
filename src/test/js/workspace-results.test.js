@@ -3,18 +3,19 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {createResultsCoordinator,resultRepresentations}=require('../../main/resources/static/js/workspace-results.js');
 const {textRepresentationAvailability,opensReviewedThemes}=require('../../main/resources/static/js/workspace-results.js');
 const {numericDictionaryLabel,responseExportFilename,responseExportAction}=require('../../main/resources/static/js/workspace-results.js');
-const {associationMapOption,chiCurveOption}=require('../../main/resources/static/js/results-consultation.js');
-test('el mapa de asociaciones dibuja cada par en los dos sentidos, marca los que tienen datos suficientes y deja en gris los no calculados',()=>{
+const {associationMapOption,chiCurveOption,shuffleOption}=require('../../main/resources/static/js/results-consultation.js');
+test('el mapa de asociaciones dibuja cada par en los dos sentidos, marca los que el barajado no atribuye a la casualidad y deja en gris los no calculados',()=>{
   const option=associationMapOption({questions:[{id:'a',label:'A'},{id:'b',label:'B'},{id:'c',label:'C'}],pairs:[
-    {row:'a',column:'c',v:.8,n:40,reliable:true,note:'Datos suficientes'},
-    {row:'a',column:'b',v:.2,n:8,reliable:false,note:'Poco fiable: pocos datos'},
+    {row:'a',column:'c',v:.8,n:40,reliable:false,note:'Poco fiable: pocos datos',p:.0005},
+    {row:'a',column:'b',v:.2,n:8,reliable:true,note:'Datos suficientes',p:.412},
     {row:'b',column:'c',v:null,n:0,reliable:false,note:'Sin calcular'}]});
   const [series]=option.series;
   assert.deepEqual(series.data.map(cell=>cell.value),[[2,0,.8],[0,2,.8],[1,0,.2],[0,1,.2]]);
   assert.deepEqual(series.data.map(data=>series.label.formatter({data})),['✓','✓','','']);
   assert.deepEqual([option.visualMap.min,option.visualMap.max],[0,1]);
   assert.deepEqual(option.yAxis.data,['1 · A','2 · B','3 · C']);
-  assert.match(option.tooltip.formatter({data:series.data[2]}),/1 · A\n×\n2 · B[^]*0,20\n8 envíos con ambas respuestas\nPoco fiable/);
+  assert.match(option.tooltip.formatter({data:series.data[2]}),/1 · A\n×\n2 · B[^]*0,20\n8 envíos con ambas respuestas\nBarajado: p = 0,412 · puede ser casualidad\nChi-cuadrado: Datos suficientes/);
+  assert.match(option.tooltip.formatter({data:series.data[0]}),/Barajado: p menor que 0,001 · no parece casualidad/);
 });
 test('la curva de chi-cuadrado pinta la zona desde el valor crítico y marca el calculado, o lo lleva al borde si no entra',()=>{
   const data={points:[[0,.5],[2,.18],[5.99,.02],[8,.01]],critical:5.99,statistic:7.5,alpha:.05,limit:14,peak:.5,beyond:false};
@@ -78,4 +79,21 @@ test('Coincidencias admite cantidades convertidas y conserva el bloqueo sensible
  assert.equal(textRepresentationAvailability(data).matches,true);
  assert.equal(textRepresentationAvailability(data)['match-pie'],false);
  assert.equal(textRepresentationAvailability({...data,sensitive:true}).matches,false);
+});
+test('el gráfico del barajado marca las mezclas que igualan o superan a la relación real',()=>{
+  const data={bins:[5,10,4,1],limit:8,statistic:5,reached:3,beyond:false};
+  const [all,over,real]=shuffleOption(data).series;
+  assert.deepEqual(all.data,[[0,5],[2,5],[2,10],[4,10],[4,4],[5,4]]);
+  assert.deepEqual(over.data,[[5,4],[6,4],[6,1],[8,1]]);
+  assert.deepEqual(real.data,[[5,0],[5,10]]);assert.match(real.name,/χ² real = 5,00/);assert.match(over.name,/3$/);
+  const [,none,far]=shuffleOption({...data,statistic:90,reached:0,beyond:true},'H').series;
+  assert.deepEqual(none.data,[]);assert.equal(shuffleOption({...data,statistic:90,beyond:true}).series[0].data.length,8);assert.deepEqual(far.data[0],[8,0]);assert.match(far.name,/H real = 90,00 \(queda más a la derecha\)/);
+});
+
+test('las piezas del cruce que Relacionamiento reordena siguen en los fragmentos de los reportes',()=>{
+  const read=name=>require('node:fs').readFileSync(require('node:path').join(__dirname,'../../main/resources/templates/fragments',name),'utf8');
+  for(const [file,pieces] of [['report-results.html',['<p>Conteo;',"'Esperada: '",'cross-technical',"'Estados de pares: '",'Huella del cruce',"'Pertenencias a celdas: '"]],
+    ['chi-square-details.html',['class="chi-square-details"','<caption>Matriz de frecuencias observadas','<caption>Tabla de frecuencias esperadas','class="chi-comparison"','class="chi-conclusion"']],
+    ['statistical-help.html',['<strong>¿Se puede ejecutar chi-cuadrado?']]])
+    for(const piece of pieces)assert.ok(read(file).includes(piece),file+' ya no tiene «'+piece+'»');
 });

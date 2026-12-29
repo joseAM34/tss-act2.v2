@@ -1,5 +1,6 @@
 package bo.edu.umss.mercado.web;
 
+import bo.edu.umss.mercado.response.DuplicateReviewService;
 import bo.edu.umss.mercado.survey.SurveyWorkspaceService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -14,14 +15,15 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 public class SurveyWorkspaceAdvice {
     private final SurveyWorkspaceService workspaces;
     private final JdbcTemplate jdbc;
-    public SurveyWorkspaceAdvice(SurveyWorkspaceService workspaces,JdbcTemplate jdbc) { this.workspaces=workspaces;this.jdbc=jdbc; }
+    private final DuplicateReviewService duplicates;
+    public SurveyWorkspaceAdvice(SurveyWorkspaceService workspaces,JdbcTemplate jdbc,DuplicateReviewService duplicates) { this.workspaces=workspaces;this.jdbc=jdbc;this.duplicates=duplicates; }
     @ModelAttribute("adminPresetTools")
     boolean adminPresetTools(HttpServletRequest request, Model model) {
         String path=request.getRequestURI().substring(request.getContextPath().length());
         if (request.isUserInRole("ADMIN") && (path.equals("/admin") || path.startsWith("/admin/"))
                 && !path.equals("/admin/sincronizacion/revision")) {
             model.addAttribute("changeRevision", jdbc.queryForObject("SELECT revision FROM app_change_revision WHERE id = 1", String.class));
-            model.addAttribute("pendingDuplicates", jdbc.queryForObject("SELECT COUNT(*) FROM response_duplicate_review WHERE status = 'PENDIENTE'", Long.class));
+            model.addAttribute("pendingDuplicates", duplicates.pendingGroupCount());
         }
         return request.isUserInRole("ADMIN") && (path.equals("/admin") || path.startsWith("/admin/"));
     }

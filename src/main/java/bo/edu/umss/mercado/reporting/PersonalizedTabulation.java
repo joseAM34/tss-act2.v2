@@ -7,8 +7,14 @@ import java.util.stream.IntStream;
 final class PersonalizedTabulation {
     private PersonalizedTabulation() {}
 
+    /** Datos y variables listos para tabular, con los cortes ya aplicados. */
+    record Prepared(Map<String,Object> source,List<String> questions,boolean sharedMean) {
+        Map<String,Object> calculate(){return MultivariableTabulation.calculate(source,questions,sharedMean);}
+        Map<String,Object> points(){return MultivariableTabulation.points(source,questions);}
+    }
+
     @SuppressWarnings("unchecked")
-    static Map<String,Object> calculate(Map<String,Object> source, ReportCustomization.Advanced setting,
+    static Prepared prepare(Map<String,Object> source, ReportCustomization.Advanced setting,
                                          Map<String,Object> logical,
                                          java.util.function.BiFunction<String,ReportCrossCuts.Cut,Axis> resolve) {
         var questions=setting.questions();
@@ -77,7 +83,7 @@ final class PersonalizedTabulation {
         var prepared=new LinkedHashMap<>(source);
         prepared.put("dictionary",dictionary);
         prepared.put("rows",rows);
-        return MultivariableTabulation.calculate(prepared,dimensions,sharedMean);
+        return new Prepared(prepared,dimensions,sharedMean);
     }
 
 }

@@ -1,6 +1,6 @@
 # Tabulación cruzada de dos a cuatro variables
 
-Autorizada por el usuario el 16 de noviembre de 2026. Se incorpora en **Personalizar reporte → Tabulaciones cruzadas**. Este incremento es descriptivo; la nueva inferencia chi-cuadrado multivariable queda para otro incremento. Los cruces bivariados y sus diagnósticos existentes se conservan.
+Autorizada por el usuario el 16 de noviembre de 2026. Se incorpora en **Personalizar reporte → Tabulaciones cruzadas**. El resultado de la tabulación es descriptivo. Desde el 29 de diciembre de 2026, **Resultados → Tabulaciones** añade aparte la relación entre las preguntas (ver más abajo). Los cruces bivariados y sus diagnósticos existentes se conservan.
 
 ## Configuración y límites
 
@@ -26,6 +26,13 @@ Los cortes totales conservan, además del descriptivo total, tabulaciones y base
 
 La pantalla tiene acceso propio desde Personalizar, controles a la izquierda y vista previa independiente a la derecha, que se actualiza al elegir las variables. La tabla larga conserva todas las combinaciones; las matrices por capas muestran frecuencias observadas. El reporte incluye barras de frecuencias y, si hay magnitud, puntos de medias por categoría y series de color para las demás categorías. La tabla permite verificar las bases de cada punto. No son puntos individuales ni una regresión.
 
+En **Resultados → Tabulaciones** (28 de diciembre de 2026) la vista previa añade dos gráficos:
+
+- **Barras agrupadas o apiladas.** Un botón cambia entre las dos. Las cifras y los colores son los mismos; en las apiladas la cantidad va dentro del tramo si cabe.
+- **Puntos: cada punto es un envío.** Aparece con una o dos categorías y una magnitud. La primera categoría va abajo, la segunda da el color y la magnitud es la altura. Los puntos iguales se abren hacia los lados para que se vean todos. La línea y el número debajo de cada categoría son su promedio. Desde el cuarto grupo cambia también la forma del punto.
+
+`POST …/resultados/consulta/preview` devuelve los puntos aparte del resultado (`points`): categoría, color, valor y cantidad, ordenados por categoría y valor, sin identificadores ni orden de recepción. El promedio por categoría lo calcula el servidor. No entran en la huella, no se guardan y no salen en los reportes, en Word ni en Excel; `calculate` y el protocolo no cambian. Con selección múltiple un envío puede aparecer en más de un punto, y la pantalla lo avisa.
+
 Las definiciones se conservan como `Advanced(type="tabulation", questions=[...])`, aprovechando la configuración de reportes y plantillas existente. Se pueden editar, quitar o excluir. El respaldo local contiene únicamente identificadores de preguntas, títulos, comentarios y elecciones, incluidos los del editor de tabulación; no contiene matrices, respuestas ni credenciales. El límite anterior de cien elementos avanzados continúa aplicándose. No hay migración de esquema.
 
 `POST /admin/reportes/personalizar/preparar` añade una fuente `TABULACION_MULTIVARIABLE_V1` con diccionario elegible, celdas codificadas/numéricas, estados, origen y contexto, vinculada al análisis y su huella. Se excluyen contactos, nombres identificativos y textos originales. La huella SHA-256 se comprueba antes de entregar la fuente al Web Worker. La consulta `metadataOnly=true` conserva su respuesta ligera y no descarga esa matriz.
@@ -33,6 +40,22 @@ Las definiciones se conservan como `Advanced(type="tabulation", questions=[...])
 La fuente y los cálculos viven en memoria de la pestaña, sujetos al límite de preparación existente de 24 MB. Tras descargarlos se pueden crear otras combinaciones sin red ni nuevos POST. Cerrar la pestaña conserva la definición respaldada, pero exige preparar nuevamente los datos para reconstruir sus cálculos. No se promete persistencia offline de respuestas cifradas en este incremento.
 
 Generar/registrar requiere servidor y la sesión ADMIN con CSRF. El servidor reconstruye el cálculo desde el conjunto congelado y las revisiones numéricas verificadas; el navegador compara su tabulación con la revisión devuelta. Una diferencia bloquea el envío y conserva el borrador. El registro también verifica la huella esperada. Los reportes guardados se verifican desde sus fuentes/revisiones congeladas y no cambian al recibir nuevas encuestas. CSV/Excel conservan la proyección completa; Word conserva las tablas, bases, estados y medias, con gráficos editables de frecuencias y medias.
+
+## Letras X, Y, Z y W
+
+**Resultados → Tabulaciones** sirve para ver los datos: tablas, promedios y gráficos. X son las filas, Y las columnas, Z las capas y W un cubo por opción. Si hay una magnitud para el promedio, toma la letra que sigue. Las letras aparecen en la guía, en las tablas y en los gráficos de esta pantalla. Los reportes todavía no las usan.
+
+Con tres o cuatro categorías se ve **un valor de Z a la vez**, y uno de W: una tabla de combinaciones, una de frecuencias y sus gráficos, todo en 2D. Z se cambia con una barra deslizante o sus flechas, y W con botones. Al cambiar de valor:
+
+- Los gráficos conservan la misma escala, para poder comparar un valor con otro.
+- Los porcentajes no se recalculan: siguen siendo sobre todos los envíos válidos, no sobre los que se ven. La pantalla lo aclara.
+- Los valores de Z o de W sin ningún envío no se recorren. La pantalla los nombra, para distinguir un cero de una omisión.
+
+Es solo la forma de mostrarlo: el cálculo, lo que se guarda y los reportes conservan todas las combinaciones.
+
+Si todos los envíos tienen el mismo origen, la pantalla lo nombra una vez y no repite las tablas «separadas por origen». Con dos o más orígenes sí las separa.
+
+Las pruebas de relación (chi-cuadrado y barajado) están en **Relacionamiento**, también para tres y cuatro preguntas. Ver `CRUCES_GENERALES.md`.
 
 ## Verificación reproducible
 

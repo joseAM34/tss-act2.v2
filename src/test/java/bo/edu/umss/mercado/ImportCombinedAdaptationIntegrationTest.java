@@ -111,7 +111,7 @@ class ImportCombinedAdaptationIntegrationTest {
         String page=mvc.perform(get("/admin/importaciones/"+batch)).andExpect(status().isOk())
                 .andExpect(content().string(containsString("Faltan columnas")))
                 .andExpect(content().string(containsString("Sobran columnas")))
-                .andExpect(content().string(containsString("Formato distinto")))
+                .andExpect(content().string(containsString("Formato incorrecto")))
                 .andExpect(content().string(containsString("Aplicar cambios seleccionados")))
                 .andReturn().getResponse().getContentAsString();
         assertThat(page.indexOf("data-import-adapt")).isLessThan(page.indexOf("data-csv-mapping"));

@@ -21,43 +21,39 @@
     <form th:action="@{/admin/importaciones/{id}/confirmar(id=${batch.id})}" method="post">
       <input type="hidden" name="revisionId" th:value="${preview.revisionId}"><input type="hidden" name="previewHash" th:value="${preview.hash}">
       <label class="draft-checkbox" th:if="${preview.overlaps > 0}"><input type="checkbox" name="overlapReviewed" value="true" required>Revisé los archivos o filas coincidentes.</label>
-      <section th:unless="${#lists.isEmpty(preview.coincidences)}" data-import-coincidences>
-        <button type="button" class="button button-outline" data-coincidences-open
-                th:text="${'Revisar coincidencias en ' + preview.coincidences.size() + ' filas'}"></button>
-        <dialog class="import-coincidences-dialog" aria-labelledby="coincidences-title">
-          <h3 id="coincidences-title">Datos personales coincidentes</h3>
-          <p>Pulsa × para omitir una fila o deja ambas para importarlas. Un nombre o correo coincidente puede corresponder a participaciones diferentes.</p>
-          <article class="import-coincidence-row" th:each="review : ${preview.coincidences}">
-            <div>
-            <strong th:text="${'Fila ' + review.row}"></strong>
-            <span th:text="${' · ' + #strings.listJoin(review.fields(), ', ')}"></span>
-            <details>
-            <summary th:text="${'Ver coincidencias (' + review.count + ')'}"></summary>
-            <ul>
-              <li th:each="match : ${review.examples}">
-                <strong th:if="${match.fileRow != null}" th:text="${'Fila ' + match.fileRow + ' del archivo'}"></strong>
-                <a th:if="${match.responseId != null}" th:href="@{/admin/respuestas/{id}(id=${match.responseId})}" target="_blank" rel="noopener">Ver envío registrado</a>
-                <span th:text="${' · ' + #strings.listJoin(match.signals, ', ')}"></span>
-              </li>
-            </ul>
-            <p th:if="${review.count > review.examples.size()}">Se muestran las primeras doce coincidencias.</p>
-            </details>
+      <section th:unless="${#lists.isEmpty(groups)}" data-import-duplicates>
+        <div class="workspace-notice"><strong th:text="${groups.size() == 1 ? 'Hay 1 grupo de envíos que parecen repetidos' : 'Hay ' + groups.size() + ' grupos de envíos que parecen repetidos'}"></strong>
+          <p>Comparten correo, teléfono, LinkedIn, usuario o nombre, o tienen casi todas sus respuestas iguales. Compara sus datos y elige qué hacer con cada grupo antes de importar. Coincidir no demuestra que sea la misma persona o empresa.</p>
+          <p>Lo que importes sin contar queda guardado, pero no entra en los resultados. Podrás cambiar la decisión en «Envíos duplicados».</p></div>
+        <article class="duplicate-group" th:each="view, i : ${groups}" th:with="n=${view.group.number}, choice=${choices['grupo.' + view.group.number]}" data-import-group>
+          <h3 th:text="${'Grupo ' + n + ' · ' + view.group.size() + ' envíos · coinciden en: ' + #strings.listJoin(view.group.signals, ', ')}"></h3>
+          <details th:replace="~{fragments/submission-comparison :: table(${view.comparison}, ${i.count <= 6})}"></details>
+          <fieldset class="duplicate-decision">
+            <legend th:text="${'¿Qué hacer con el grupo ' + n + '?'}"></legend>
+            <label th:if="${view.comparison.mostRecent() != null}"><input type="radio" th:name="${'grupo.' + n}" value="RECIENTE" th:checked="${choice == 'RECIENTE'}" required>
+              <span>Contar solo el más reciente <small th:text="${view.comparison.mostRecent().title() + ' · ' + view.comparison.mostRecent().shownDate() + '. Los demás se importan sin contar.'}"></small></span></label>
+            <label><input type="radio" th:name="${'grupo.' + n}" value="TODOS" th:checked="${choice == 'TODOS'}" required> <span>Contar todos: son envíos distintos</span></label>
+            <label><input type="radio" th:name="${'grupo.' + n}" value="ELEGIR" th:checked="${choice == 'ELEGIR'}" required> <span>Elegir envío por envío</span></label>
+            <div class="duplicate-choose">
+              <label th:each="m : ${view.comparison.members}" th:with="field=${m.stored() ? 'envio.' + m.responseId : 'fila.' + m.fileRow}, chosen=${choices[m.stored() ? 'envio.' + m.responseId : 'fila.' + m.fileRow]}">
+                <span th:text="${m.title() + ' · ' + m.shownDate() + (m.stored() ? ' · ya guardado' : '')}"></span>
+                <select th:name="${field}">
+                  <option value="CONTAR" th:selected="${chosen == null ? m.counts : chosen == 'CONTAR'}" th:text="${m.stored() ? 'Contar' : 'Importar y contar'}"></option>
+                  <option value="NO_CONTAR" th:selected="${chosen == null ? !m.counts : chosen == 'NO_CONTAR'}" th:text="${m.stored() ? 'No contar' : 'Importar sin contar'}"></option>
+                  <option value="OMITIR" th:unless="${m.stored()}" th:selected="${chosen == 'OMITIR'}">No importar</option>
+                </select></label>
             </div>
-            <input type="checkbox" name="skippedRows" th:value="${review.row}" hidden>
-            <button type="button" class="button button-outline" data-omit-row aria-pressed="false"
-                    th:aria-label="${'Omitir fila ' + review.row}" title="Omitir fila">×</button>
-          </article>
-          <button type="button" class="button button-primary" data-coincidences-apply>Aplicar selección</button>
-          <button type="button" class="button button-outline" data-coincidences-close>Volver</button>
-        </dialog>
-        <input type="hidden" name="coincidencesReviewed" value="false">
-        <p role="status" data-coincidences-status>Revisa las coincidencias antes de confirmar.</p>
+            <label><input type="radio" th:name="${'grupo.' + n}" value="DESPUES" th:checked="${choice == 'DESPUES'}" required>
+              <span>Decidir después <small>Se importan y cuentan por ahora; el aviso queda en «Envíos duplicados».</small></span></label>
+          </fieldset>
+        </article>
       </section>
-      <button class="button button-primary" type="submit" th:disabled="${!#lists.isEmpty(preview.coincidences)}"
-              th:text="${#lists.isEmpty(preview.coincidences) ? 'Confirmar importación completa' : 'Confirmar importación'}"></button>
+      <div class="draft-actions">
+        <button class="button button-primary" type="submit" th:text="${#lists.isEmpty(groups) ? 'Confirmar importación completa' : 'Confirmar importación'}"></button>
+        <button class="button button-outline" type="submit" name="decideLater" value="true" formnovalidate th:unless="${#lists.isEmpty(groups)}">Importar todo y decidir después</button>
+      </div>
     </form>
   </section>
   <details class="review-card"><summary>Ver valores normalizados y estados de las primeras veinte filas</summary><div class="table-scroll"><table><caption>Propuesta de lectura; una vista previa inválida no crea respuestas</caption><thead><tr><th>Fila</th><th>Valores</th><th>Estados</th><th>Fecha externa</th></tr></thead><tbody><tr th:each="r,i : ${preview.rows}" th:if="${i.index < 20}"><td th:text="${r.number}"></td><td class="report-prose" th:text="${r.validation.answers}"></td><td class="report-prose" th:text="${r.validation.states}"></td><td th:text="${r.externalDate == '' ? 'Sin interpretar / no proporcionada' : r.externalDate}"></td></tr></tbody></table></div><a class="text-link" th:href="@{/admin/importaciones/{id}/vista-previa.json(id=${batch.id},revisionId=${preview.revisionId})}">Vista previa completa JSON (privada)</a></details>
   <p th:unless="${preview.valid}">El lote se conserva para revisión. No se incorporan filas parciales.</p>
-  <script defer th:src="@{/js/import-coincidences.js(v='2')}"></script>
 </main><footer th:replace="~{fragments/layout :: footer}"></footer></body></html>

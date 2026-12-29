@@ -26,8 +26,19 @@
     if(chart.strata)copy.strata=chart.strata.map(stratum=>({...stratum,result:stratum.result&&named(stratum.result)}));
     return copy;
   }
+  // Letras X, Y, Z, W de una tabulación delante de cada pregunta, en tablas y gráficos. Se quitan de la copia para no repetirlas si se vuelve a pasar.
+  function lettered(chart,letters){
+    if(!letters)return chart;
+    const mark=(field,index)=>({...field,label:letters[index]+' · '+field.label}),dimensions=chart.dimensions||[];
+    const shared=chart.numeric?dimensions.findIndex(field=>field.id===chart.numeric.id+'#eje-promedio'):-1;
+    return {...chart,letters:undefined,dimensions:dimensions.map(mark),
+      numeric:chart.numeric&&mark(chart.numeric,shared<0?dimensions.length:shared),
+      layers:(chart.layers||[]).map(layer=>({...layer,label:dimensions.slice(2)
+        .reduce((text,field,index)=>text.replace(field.label+': ',letters[index+2]+' · '+field.label+': '),layer.label||'')})),
+      strata:(chart.strata||[]).map(stratum=>({...stratum,result:stratum.result&&lettered(stratum.result,letters)}))};
+  }
   /** Copia de una dispersión, radar o tabulación con nombres cortos y, aparte, las preguntas completas. */
-  const chart=value=>({...named(value),question_lines:lines([value.x_label,value.y_label,
+  const chart=value=>({...lettered(named(value),value.letters),question_lines:lines([value.x_label,value.y_label,
     ...[...(value.criteria||[]),...(value.dimensions||[]),...(value.numeric?[value.numeric]:[])].map(field=>field.label)])});
   const api={of,differs,lines,chart,use:entries=>{names=new Map(Object.entries(entries));}};
   if(typeof module!=='undefined')module.exports=api;

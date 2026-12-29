@@ -1,7 +1,12 @@
 package bo.edu.umss.mercado.importing;
 
 import bo.edu.umss.mercado.survey.DraftSurveyService;
+import bo.edu.umss.mercado.survey.OfficialSurveyTemplates;
+import bo.edu.umss.mercado.survey.PublishedSurvey;
+import bo.edu.umss.mercado.survey.Question;
+import bo.edu.umss.mercado.survey.SurveyDefinition;
 import bo.edu.umss.mercado.survey.SurveyPublicationService;
+import bo.edu.umss.mercado.survey.VariableNames;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,8 +26,151 @@ public class ImportAdaptationService {
     private final SurveyPublicationService publications;
     private final DraftSurveyService drafts;
     private final JdbcTemplate jdbc;
-    public ImportAdaptationService(CsvImportService imports, SurveyPublicationService publications, DraftSurveyService drafts, JdbcTemplate jdbc) {
-        this.imports = imports; this.publications = publications; this.drafts = drafts; this.jdbc = jdbc;
+    private final OfficialSurveyTemplates templates;
+    public ImportAdaptationService(CsvImportService imports, SurveyPublicationService publications, DraftSurveyService drafts, JdbcTemplate jdbc, OfficialSurveyTemplates templates) {
+        this.imports = imports; this.publications = publications; this.drafts = drafts; this.jdbc = jdbc; this.templates = templates;
+    }
+
+    /** Lote registrado y, si el archivo se llevó a otra versión, los códigos de la elegida y de la usada y qué cambia entre ellas. */
+    public record Placement(String batchId, String chosen, String used, List<String> changes) {
+        public Placement { changes = List.copyOf(changes); }
+        public boolean moved() { return !chosen.equals(used); }
+    }
+
+    /**
+     * Registra un archivo en la versión que tiene sus mismas preguntas. Las versiones para recibir respuestas nuevas de las
+     * dos encuestas oficiales piden algunos datos de otra forma (años y desempleo como números, preguntas añadidas), así que
+     * el archivo oficial no encaja en ellas: se usa la versión publicada con las preguntas del archivo o, si no existe, se
+     * publica una sin activarla. La versión elegida, su enlace y sus respuestas no cambian.
+     */
+    @Transactional
+    public Placement place(String versionId, String name, byte[] bytes, String delimiter, String platform, String actor) {
+        String separator = "AUTO".equals(delimiter) ? CsvFile.detectDelimiter(bytes) : delimiter;
+        // Bloquea la encuesta: dos subidas a la vez no publican dos versiones iguales.
+        var version = publications.lockForCapture(versionId);
+        String target = versionId;
+        var batch = new CsvImportService.Batch("", versionId, name, CsvFile.hash(bytes), separator, platform, CsvImportService.table(bytes, separator));
+        var questions = version.status().equals("PUBLICADA") && !importedHere(batch) ? sourceQuestions(batch, version) : Optional.<List<Question>>empty();
+        if (questions.isPresent()) target = published(version, questions.get(), batch)
+                .or(() -> hasDraft(version.surveyId()) ? Optional.empty() : Optional.of(publishSource(version, questions.get(), name, actor))).orElse(versionId);
+        String id = imports.upload(target, name, bytes, separator, platform, actor);
+        return new Placement(id, version.code(), publications.get(target).code(), target.equals(versionId) ? List.of() : changes(questions.orElseThrow(), version, batch));
+    }
+
+    /** Cambia a la versión con las preguntas del archivo un lote que ya estaba registrado en otra. */
+    @Transactional
+    public Placement useSource(String batchId, String actor) {
+        var batch = imports.batch(batchId);
+        var version = publications.lockForCapture(batch.versionId());
+        if (!version.status().equals("PUBLICADA")) throw new ResponseStatusException(HttpStatus.GONE, "La versión está cerrada.");
+        var questions = sourceQuestions(batch, version)
+                .orElseThrow(() -> new IllegalArgumentException("Este archivo no corresponde a las preguntas de la encuesta oficial. Revisa las columnas una por una."));
+        String target = published(version, questions, batch).orElse(null);
+        if (target == null) { requireNoDraft(version.surveyId()); target = publishSource(version, questions, batch.fileName(), actor); }
+        String id = imports.upload(target, batch.fileName(), imports.original(batchId), batch.delimiter(), batch.platform(), actor);
+        return new Placement(id, version.code(), publications.get(target).code(), changes(questions, version, batch));
+    }
+
+    /** Qué cambiaría al usar las preguntas del archivo; vacío si la versión del lote ya le sirve o no es una encuesta oficial. */
+    public List<String> sourceChanges(CsvImportService.Batch batch, SurveyPublicationService.Version version) {
+        if (!version.status().equals("PUBLICADA")) return List.of();
+        return sourceQuestions(batch, version).map(target -> changes(target, version, batch)).orElse(List.of());
+    }
+
+    /** Los campos que se guardan de otra forma y los que no se incluyen; lo que falta en el archivo lo muestra el panel. */
+    private static List<String> changes(List<Question> target, SurveyPublicationService.Version version, CsvImportService.Batch batch) {
+        var current = version.content().definition().questions();
+        var now = byId(current); var then = byId(target);
+        var proposal = propose(target, version, batch);
+        // El desempleo es el mismo dato pedido de otra forma: no se anuncia como un campo que se pierde.
+        boolean months = now.containsKey("meses_desempleado") && then.containsKey("tiempo_desempleado");
+        var changes = new ArrayList<String>();
+        for (var q : target) {
+            if (missing(proposal, q.id())) continue;
+            String title = VariableNames.of(q.label());
+            if (!now.containsKey(q.id())) changes.add(title + ": se guarda como viene en el archivo" + (months && q.id().equals("tiempo_desempleado") ? ", no en meses." : "."));
+            else if (!now.get(q.id()).type().equals(q.type())) changes.add(title + ": se guarda como texto, como viene en el archivo.");
+        }
+        for (var q : current) if (!then.containsKey(q.id()) && !(months && q.id().equals("meses_desempleado")))
+            changes.add(VariableNames.of(q.label()) + ": no se incluye, porque el archivo no lo trae.");
+        return changes.isEmpty() ? List.of("Las preguntas quedan sin las condiciones que se usan para recibir respuestas nuevas.") : List.copyOf(changes);
+    }
+
+    private static Map<String, Question> byId(List<Question> questions) {
+        var result = new LinkedHashMap<String, Question>();
+        questions.forEach(q -> result.put(q.id(), q));
+        return result;
+    }
+
+    /** Las preguntas del archivo oficial, solo si se parecen a las de la versión y con ellas quedan menos diferencias. */
+    private Optional<List<Question>> sourceQuestions(CsvImportService.Batch batch, SurveyPublicationService.Version version) {
+        String key = version.content().sourceSlug();
+        if (!OfficialSurveyTemplates.hasCollectionDefaults(key) || batch.table().size() < 2) return Optional.empty();
+        try {
+            var current = version.content().definition().questions();
+            var shown = propose(current, version, batch);
+            var mapped = new HashSet<String>();
+            shown.mapping().columns().forEach(c -> { if (c.index() >= 0) mapped.add(c.questionId()); });
+            if (OfficialSurveyTemplates.collectionOnly(key, current).stream().anyMatch(mapped::contains)) return Optional.empty();
+            var target = templates.sourceQuestions(key, current, true);
+            var proposal = propose(target, version, batch);
+            if (missing(proposal, "tiempo_desempleado")) {
+                target = templates.sourceQuestions(key, current, false);
+                proposal = propose(target, version, batch);
+            }
+            if (target.equals(current) || proposal.matched() * 2 < target.size()) return Optional.empty();
+            return differences(target, proposal, version, batch) < differences(current, shown, version, batch) ? Optional.of(target) : Optional.empty();
+        } catch (IllegalArgumentException unreadable) {
+            return Optional.empty();
+        }
+    }
+
+    private static boolean missing(ImportSuggestions.Proposal proposal, String id) {
+        return proposal.mapping().columns().stream().anyMatch(c -> c.questionId().equals(id) && c.index() < 0);
+    }
+
+    private static SurveyDefinition with(SurveyPublicationService.Version version, List<Question> questions) {
+        var d = version.content().definition();
+        return new SurveyDefinition(d.slug(), d.title(), d.description(), d.version(), questions);
+    }
+
+    private static ImportSuggestions.Proposal propose(List<Question> questions, SurveyPublicationService.Version version, CsvImportService.Batch batch) {
+        return ImportSuggestions.propose(with(version, questions), batch.table(), CsvImportService.sheet(batch.delimiter()) > 0);
+    }
+
+    /** Preguntas sin columna, columnas sin pregunta y preguntas con valores que no admiten, con recepción histórica. */
+    private int differences(List<Question> questions, ImportSuggestions.Proposal proposal, SurveyPublicationService.Version version, CsvImportService.Batch batch) {
+        var content = version.content();
+        var candidate = new SurveyPublicationService.Version(version.id(), version.surveyId(), version.slug(), version.code(), version.title(), version.status(),
+                version.revision(), version.publishedAt(), version.closedAt(), version.hash(), new PublishedSurvey(content.schemaVersion(), content.surveyId(),
+                content.studyId(), with(version, questions), content.sections(), content.items(), content.sourceSlug(), content.sourceVersion()), version.active());
+        var mapping = ImportCatalogService.lenient(proposal.mapping());
+        var affected = new HashSet<String>();
+        mapping.columns().forEach(c -> { if (c.index() < 0) affected.add(c.questionId()); });
+        imports.rows(batch, mapping, candidate).forEach(row -> affected.addAll(row.errors().keySet()));
+        return affected.size() + extraColumns(batch.table(), usedColumns(mapping)).size();
+    }
+
+    /** Una versión ya publicada de la misma encuesta con esas preguntas; primero la que ya tiene este archivo. */
+    private Optional<String> published(SurveyPublicationService.Version version, List<Question> questions, CsvImportService.Batch batch) {
+        var same = publications.publishedForSurvey(version.surveyId()).stream().map(SurveyPublicationService.Summary::id)
+                .filter(id -> publications.get(id).content().definition().questions().equals(questions)).toList();
+        var holding = jdbc.queryForList("SELECT version_id FROM csv_import_batch WHERE source_hash = ? AND source_sheet = ?", String.class,
+                batch.sourceHash(), CsvImportService.sheet(batch.delimiter()));
+        return same.stream().filter(holding::contains).findFirst().or(() -> same.stream().findFirst());
+    }
+
+    private String publishSource(SurveyPublicationService.Version version, List<Question> questions, String fileName, String actor) {
+        String successor = publications.successor(version.id(), actor);
+        drafts.sourceForImport(successor, drafts.get(successor).revision(), questions, "Versión con las preguntas como vienen en el archivo «" + fileName
+                + "», a partir de " + version.code() + ". Sirve para importar ese archivo; no se inventan respuestas.", actor);
+        publications.publish(successor, drafts.get(successor).revision(), actor);
+        return successor;
+    }
+
+    private boolean importedHere(CsvImportService.Batch batch) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM csv_import_batch b JOIN csv_import_row r ON r.batch_id = b.id WHERE b.version_id = ? AND b.source_hash = ? AND b.source_sheet = ?",
+                Integer.class, batch.versionId(), batch.sourceHash(), CsvImportService.sheet(batch.delimiter())) > 0;
     }
 
     /** A source column without a question, with the type inferred from its observed values. */
@@ -59,7 +207,7 @@ public class ImportAdaptationService {
         return result;
     }
 
-    private static boolean ignorable(String header, List<String> values) {
+    public static boolean ignorable(String header, List<String> values) {
         if (values.isEmpty()) return true;
         String h = ImportSuggestions.normalize(header);
         boolean score = h.startsWith("puntos") || h.startsWith("total de puntos") || h.startsWith("points") || h.startsWith("total points");
@@ -119,26 +267,26 @@ public class ImportAdaptationService {
         return new Adaptation(successor, newBatch, ids);
     }
 
-    private static List<bo.edu.umss.mercado.survey.Question> newQuestions(CsvImportService.Batch batch, SurveyPublicationService.Version version, Map<Integer, String> types, Set<Integer> used) {
+    private static List<Question> newQuestions(CsvImportService.Batch batch, SurveyPublicationService.Version version, Map<Integer, String> types, Set<Integer> used) {
         var available = new HashMap<Integer, ExtraColumn>();
         extraColumns(batch.table(), used).forEach(c -> available.put(c.index(), c));
         var taken = new HashSet<String>();
         version.content().definition().questions().forEach(q -> taken.add(q.id()));
-        var added = new ArrayList<bo.edu.umss.mercado.survey.Question>();
+        var added = new ArrayList<Question>();
         for (var entry : new TreeMap<>(types).entrySet()) {
             var column = available.get(entry.getKey());
             if (column == null) throw new IllegalArgumentException("La columna elegida ya está relacionada o no existe en el archivo.");
             String type = entry.getValue();
             if (!EXTRA_TYPES.contains(type)) throw new IllegalArgumentException("Tipo de pregunta no admitido para la columna «" + column.header() + "».");
-            var options = new ArrayList<bo.edu.umss.mercado.survey.Question.Option>();
+            var options = new ArrayList<Question.Option>();
             if (type.equals("radio")) {
                 var observed = new LinkedHashSet<>(values(batch.table(), column.index()));
                 if (observed.isEmpty() || observed.size() > 100)
                     throw new IllegalArgumentException("La columna «" + column.header() + "» necesita entre 1 y 100 valores distintos para ser de selección única.");
                 for (String label : observed)
-                    options.add(new bo.edu.umss.mercado.survey.Question.Option("OBS_" + bo.edu.umss.mercado.data.CanonicalJson.hash(label).substring(0, 12), label));
+                    options.add(new Question.Option("OBS_" + bo.edu.umss.mercado.data.CanonicalJson.hash(label).substring(0, 12), label));
             }
-            added.add(new bo.edu.umss.mercado.survey.Question(questionId(column.header(), taken), "Columnas adicionales del archivo", column.header().length() > 2000 ? column.header().substring(0, 2000) : column.header(), type,
+            added.add(new Question(questionId(column.header(), taken), "Columnas adicionales del archivo", column.header().length() > 2000 ? column.header().substring(0, 2000) : column.header(), type,
                     false, options, null, null, 0, 1, "", null, null));
         }
         return added;
@@ -201,7 +349,7 @@ public class ImportAdaptationService {
                 if (adjust.labels().isEmpty() && !adjust.multiple()) throw new IllegalArgumentException("Elige qué ajustar en cada pregunta marcada.");
             }
         }
-        var added = plan.add().isEmpty() ? List.<bo.edu.umss.mercado.survey.Question>of() : newQuestions(batch, version, plan.add(), usedColumns(shown));
+        var added = plan.add().isEmpty() ? List.<Question>of() : newQuestions(batch, version, plan.add(), usedColumns(shown));
         requireNoDraft(version.surveyId());
 
         String successor = publications.successor(batch.versionId(), actor);
@@ -235,9 +383,13 @@ public class ImportAdaptationService {
         return new Adaptation(successor, newBatch, affected);
     }
 
-    private void requireNoDraft(String surveyId) {
+    private boolean hasDraft(String surveyId) {
         var draft = jdbc.queryForList("SELECT draft_version_id FROM survey WHERE id = ?", String.class, surveyId);
-        if (!draft.isEmpty() && draft.getFirst() != null)
+        return !draft.isEmpty() && draft.getFirst() != null;
+    }
+
+    private void requireNoDraft(String surveyId) {
+        if (hasDraft(surveyId))
             throw new IllegalArgumentException("La encuesta ya tiene un borrador en edición. Publícalo o descártalo antes de adaptar la encuesta al archivo.");
     }
 

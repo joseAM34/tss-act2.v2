@@ -5,10 +5,12 @@ const {summarizeAdaptation} = require('../../main/resources/static/js/import-ada
 
 test('summary lists only marked chips with selected items', () => {
   assert.equal(summarizeAdaptation({faltan: 2, sobran: 0, formato: 1}),
-    'Se quitarán 2 preguntas, se ajustará 1 pregunta en una nueva versión. La versión actual no cambia.');
-  assert.equal(summarizeAdaptation({sobran: 1}), 'Se creará 1 pregunta en una nueva versión. La versión actual no cambia.');
+    'Se eliminarán 2 campos y se ajustará 1 campo en una nueva versión. La versión actual no cambia.');
+  assert.equal(summarizeAdaptation({faltan: 1, sobran: 1, formato: 2}),
+    'Se eliminará 1 campo, se añadirá 1 campo y se ajustarán 2 campos en una nueva versión. La versión actual no cambia.');
+  assert.equal(summarizeAdaptation({sobran: 1}), 'Se añadirá 1 campo en una nueva versión. La versión actual no cambia.');
 });
 
 test('summary asks for a selection when nothing is marked', () => {
-  assert.match(summarizeAdaptation({faltan: 0, sobran: 0, formato: 0}), /^Marca un caso/);
+  assert.match(summarizeAdaptation({faltan: 0, sobran: 0, formato: 0}), /^Marca «Aplicar»/);
 });

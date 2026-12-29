@@ -82,7 +82,7 @@ class ImportAdaptationIntegrationTest {
 
     @Test void batchPageOffersAdaptationAndPostRequiresConfirmationAndCsrf() throws Exception {
         mvc.perform(get("/admin/importaciones/"+batch)).andExpect(status().isOk())
-                .andExpect(content().string(containsString("Adaptar la encuesta al archivo")))
+                .andExpect(content().string(containsString("Se eliminarán campos")))
                 .andExpect(content().string(containsString("Cargo de quien responde")));
         mvc.perform(post("/admin/importaciones/"+batch+"/adaptar").param("missing","cargo").param("confirmed","true")).andExpect(status().isForbidden());
         mvc.perform(post("/admin/importaciones/"+batch+"/adaptar").with(csrf()).param("missing","cargo")).andExpect(status().isBadRequest());

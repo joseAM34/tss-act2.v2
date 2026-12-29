@@ -173,6 +173,63 @@ public class OfficialSurveyTemplates {
         return List.copyOf(result);
     }
 
+    /**
+     * Inversa de {@link #collectionQuestions}: las mismas preguntas como las trae el archivo oficial. Deshace solo lo que
+     * añadió la recolección; una pregunta que el administrador editó se conserva como está. {@code withUnemployment}
+     * repone el tiempo de desempleo original si la versión ya no lo pide de ninguna forma.
+     */
+    public List<Question> sourceQuestions(String key, List<Question> current, boolean withUnemployment) {
+        if (!hasCollectionDefaults(key)) return current;
+        var base = get(key).questions();
+        var additions = collectionAdditions(key, base);
+        var result = new java.util.ArrayList<Question>();
+        for (var question : current) {
+            if (additions.stream().anyMatch(added -> added.id().equals(question.id()) && sameAsk(added, question))) continue;
+            result.add(base.stream().filter(b -> sameAsk(b, question) || sameAsk(numeric(b), question)).findFirst()
+                    .map(b -> asSource(b, question)).orElse(question));
+        }
+        if (withUnemployment && "titulados-oficial".equals(key) && !has(result, "tiempo_desempleado") && !has(result, "meses_desempleado")) {
+            var ids = result.stream().map(Question::id).toList();
+            int years = ids.indexOf("anios_vida_profesional");
+            if (years >= 0) base.stream().filter(b -> b.id().equals("tiempo_desempleado")).findFirst()
+                    .ifPresent(b -> result.add(years + 1, inSection(b, result.get(years).section())));
+        }
+        // Una pregunta propia puede depender de una que solo existe en la recolección: en ese caso no se cambia nada.
+        var seen = new java.util.HashSet<String>();
+        for (var question : result) {
+            if (question.dependsOn() != null && !seen.contains(question.dependsOn())) return current;
+            seen.add(question.id());
+        }
+        return List.copyOf(result);
+    }
+
+    /** La misma pregunta, aunque se le hayan añadido opciones observadas o cambiado su obligatoriedad. */
+    private static boolean sameAsk(Question source, Question question) {
+        return source.id().equals(question.id()) && source.label().equals(question.label()) && source.type().equals(question.type())
+                && question.options().containsAll(source.options());
+    }
+
+    private static Question asSource(Question source, Question question) {
+        int maximum = source.maxSelections() == source.options().size() ? Math.max(1, question.options().size()) : source.maxSelections();
+        return new Question(source.id(), question.section(), source.label(), source.type(), source.required(), question.options(),
+                source.dependsOn(), source.dependsValue(), source.minSelections(), maximum, source.hint() == null ? "" : source.hint(), source.min(), source.max());
+    }
+
+    private static Question inSection(Question q, String section) {
+        return new Question(q.id(), section, q.label(), q.type(), q.required(), q.options(), q.dependsOn(), q.dependsValue(),
+                q.minSelections(), q.maxSelections(), q.hint() == null ? "" : q.hint(), q.min(), q.max());
+    }
+
+    /** Preguntas de una versión que solo se piden al recibir respuestas nuevas: un archivo oficial no las trae. */
+    public static java.util.Set<String> collectionOnly(String key, List<Question> questions) {
+        var ids = new java.util.LinkedHashSet<String>();
+        if (!hasCollectionDefaults(key)) return ids;
+        ids.addAll("titulados-oficial".equals(key) ? List.of("financiamiento_futuro", "meses_desempleado")
+                : List.of("cargo_informante", "otro_cargo_informante"));
+        ids.retainAll(questions.stream().map(Question::id).toList());
+        return ids;
+    }
+
     static Question collectionDefault(String key, Question original, List<Question> questions) {
         // Un borrador que ya pide meses no debe recibir una segunda pregunta con el mismo identificador.
         Question question = "titulados-oficial".equals(key)

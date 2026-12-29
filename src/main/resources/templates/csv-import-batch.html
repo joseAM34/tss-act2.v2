@@ -7,22 +7,31 @@
   <div class="workspace-notice" th:if="${suggestHistoricalReceipt == true}"><strong>Revisar recepción histórica</strong><p>Confirma que recibiste este archivo para revisión académica, revisa las correspondencias y pulsa «Validar y continuar». Se guardará una nueva revisión del lote. Las respuestas de participantes no se modifican en este paso.</p></div>
   <h1>Revisar archivo</h1><p class="page-intro" th:text="${batch.fileName + ' · ' + version.title + ' · ' + version.code + ' · ' + (batch.table.size() - 1) + ' filas'}"></p>
   <div class="alert alert-error" th:if="${error != null}" th:text="${error}" role="alert"></div>
-  <section class="review-card import-adapt" data-import-adapt th:if="${#lists.isEmpty(imported) and (!#lists.isEmpty(pendingQuestions) or !#lists.isEmpty(extraColumns) or !precheck.isEmpty())}">
+  <div class="workspace-notice" th:if="${placement != null}" data-import-placed role="status"><strong th:text="${'Tu archivo trae las preguntas de la encuesta oficial: usamos la versión ' + placement.used}"></strong><p th:text="${'La versión ' + placement.chosen + ' pide algunos datos de otra forma porque es para recibir respuestas nuevas. Al importar tu archivo:'}"></p>
+    <ul data-import-changes><li th:each="change : ${placement.changes}" th:text="${change}"></li></ul>
+    <p th:text="${'La versión ' + placement.chosen + ' conserva todos sus campos, su enlace y sus respuestas.'}"></p></div>
+  <section class="review-card import-source" data-import-source th:if="${!#lists.isEmpty(sourceChanges)}">
+    <h2>Este archivo trae las preguntas de la encuesta oficial</h2>
+    <p th:text="${'La versión ' + version.code + ' pide algunos datos de otra forma porque es para recibir respuestas nuevas. Puedes importar el archivo con las preguntas como vienen en él; la versión ' + version.code + ' no cambia.'}"></p>
+    <ul><li th:each="change : ${sourceChanges}" th:text="${change}"></li></ul>
+    <form th:action="@{/admin/importaciones/{id}/usar-preguntas-del-archivo(id=${batch.id})}" method="post"><button type="submit" class="button button-primary">Usar las preguntas del archivo →</button></form>
+  </section>
+  <section class="review-card import-adapt" data-import-adapt th:if="${#lists.isEmpty(imported) and #lists.isEmpty(sourceChanges) and (!#lists.isEmpty(pendingQuestions) or !#lists.isEmpty(extraColumns) or !precheck.isEmpty())}">
     <h2>El archivo y la encuesta no coinciden del todo</h2>
-    <p>A la izquierda, cambia de caso con su nombre y márcalo con la casilla para aplicarlo; a la derecha, elige los elementos afectados. Al aplicar se crea y publica una sola versión nueva, sin activarla, y se registra el mismo archivo original para ella. La versión actual, su enlace público y sus respuestas no cambian. No se inventan respuestas.</p>
+    <p>Pulsa cada botón para ver sus campos y marca «Aplicar» si quieres hacer ese cambio. Se hace en una versión nueva de la encuesta, sin activarla: la versión actual, su enlace público y sus respuestas no cambian. No se inventan respuestas.</p>
     <form class="import-adapt-grid" th:action="@{/admin/importaciones/{id}/aplicar-adaptacion(id=${batch.id})}" method="post">
       <div class="import-adapt-chips" aria-label="Casos encontrados">
         <div class="import-chip" data-chip="faltan" th:classappend="${#lists.isEmpty(pendingQuestions)} ? 'is-empty'">
-          <button type="button" class="import-chip-view" data-chip-view th:disabled="${#lists.isEmpty(pendingQuestions)}"><span>Faltan columnas</span><strong th:text="${pendingQuestions.size()}"></strong><small th:text="${#lists.isEmpty(pendingQuestions) ? 'No se presenta' : 'La encuesta tiene preguntas que el archivo no trae'}"></small></button>
-          <label class="import-chip-mark" th:unless="${#lists.isEmpty(pendingQuestions)}"><input type="checkbox" name="chip" value="FALTAN" aria-label="Aplicar: faltan columnas"></label>
+          <button type="button" class="import-chip-view" data-chip-view th:disabled="${#lists.isEmpty(pendingQuestions)}"><svg class="import-chip-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></svg><span>Faltan columnas</span><strong th:text="${pendingQuestions.size()}"></strong><em th:unless="${#lists.isEmpty(pendingQuestions)}">Se eliminarán campos</em><small th:text="${#lists.isEmpty(pendingQuestions) ? 'No se presenta' : 'La encuesta los pide, pero tu archivo no los trae'}"></small></button>
+          <label class="import-chip-mark" th:unless="${#lists.isEmpty(pendingQuestions)}"><input type="checkbox" name="chip" value="FALTAN" aria-label="Aplicar: faltan columnas, se eliminarán campos"><span aria-hidden="true">Aplicar</span></label>
         </div>
         <div class="import-chip" data-chip="sobran" th:classappend="${#lists.isEmpty(extraColumns)} ? 'is-empty'">
-          <button type="button" class="import-chip-view" data-chip-view th:disabled="${#lists.isEmpty(extraColumns)}"><span>Sobran columnas</span><strong th:text="${extraColumns.size()}"></strong><small th:text="${#lists.isEmpty(extraColumns) ? 'No se presenta' : 'El archivo trae columnas sin pregunta'}"></small></button>
-          <label class="import-chip-mark" th:unless="${#lists.isEmpty(extraColumns)}"><input type="checkbox" name="chip" value="SOBRAN" aria-label="Aplicar: sobran columnas"></label>
+          <button type="button" class="import-chip-view" data-chip-view th:disabled="${#lists.isEmpty(extraColumns)}"><svg class="import-chip-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Sobran columnas</span><strong th:text="${extraColumns.size()}"></strong><em th:unless="${#lists.isEmpty(extraColumns)}">Se añadirán campos</em><small th:text="${#lists.isEmpty(extraColumns) ? 'No se presenta' : 'Tu archivo los trae, pero la encuesta no los pide'}"></small></button>
+          <label class="import-chip-mark" th:unless="${#lists.isEmpty(extraColumns)}"><input type="checkbox" name="chip" value="SOBRAN" aria-label="Aplicar: sobran columnas, se añadirán campos"><span aria-hidden="true">Aplicar</span></label>
         </div>
         <div class="import-chip" data-chip="formato" th:classappend="${precheck.isEmpty()} ? 'is-empty'">
-          <button type="button" class="import-chip-view" data-chip-view th:disabled="${precheck.isEmpty()}"><span>Formato distinto</span><strong th:text="${precheck.catalog.size() + precheck.text.size()}"></strong><small th:text="${precheck.isEmpty() ? 'No se presenta' : 'Valores fuera de las opciones o del tipo de la pregunta'}"></small></button>
-          <label class="import-chip-mark" th:unless="${precheck.isEmpty()}"><input type="checkbox" name="chip" value="FORMATO" aria-label="Aplicar: formato distinto"></label>
+          <button type="button" class="import-chip-view" data-chip-view th:disabled="${precheck.isEmpty()}"><svg class="import-chip-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19zM14 6.5l3.5 3.5"/></svg><span>Formato incorrecto</span><strong th:text="${precheck.catalog.size() + precheck.text.size()}"></strong><em th:unless="${precheck.isEmpty()}">Se ajustarán campos</em><small th:text="${precheck.isEmpty() ? 'No se presenta' : 'La respuesta del archivo no es del tipo que pide la encuesta'}"></small></button>
+          <label class="import-chip-mark" th:unless="${precheck.isEmpty()}"><input type="checkbox" name="chip" value="FORMATO" aria-label="Aplicar: formato incorrecto, se ajustarán campos"><span aria-hidden="true">Aplicar</span></label>
         </div>
         <div class="import-adapt-apply">
           <p role="status" aria-live="polite" data-adapt-summary>Marca un caso para ver qué se aplicará.</p>
@@ -31,21 +40,21 @@
         </div>
       </div>
       <div class="import-adapt-panels">
-        <fieldset class="import-adapt-panel" th:if="${!#lists.isEmpty(pendingQuestions)}" data-chip-panel="faltan"><legend>Adaptar la encuesta al archivo: preguntas que se quitarán</legend>
-          <p class="field-hint">Las preguntas que dependen de una pregunta quitada también se quitan. Las versiones distintas no se fusionan en un mismo conjunto.</p>
+        <fieldset class="import-adapt-panel" th:if="${!#lists.isEmpty(pendingQuestions)}" data-chip-panel="faltan"><legend>Campos que se eliminarán de la encuesta</legend>
+          <p class="field-hint">La encuesta los pide, pero tu archivo no los trae. Si otra pregunta depende de una eliminada, también se elimina.</p>
           <label class="draft-checkbox" th:each="q : ${pendingQuestions}"><input type="checkbox" name="missing" th:value="${q.id}" checked data-adapt-item><span th:text="${q.label}"></span> <small th:text="${q.id}"></small></label>
         </fieldset>
-        <fieldset class="import-adapt-panel" th:if="${!#lists.isEmpty(extraColumns)}" data-chip-panel="sobran"><legend>Crear preguntas a partir de columnas</legend>
-          <p class="field-hint">Marca solo las columnas que quieras conservar como pregunta. El enunciado es el encabezado; en selección única, las opciones son los valores observados.</p>
-          <div class="table-scroll"><table><caption>Columnas del archivo sin pregunta</caption><thead><tr><th>Crear</th><th>Columna</th><th>Valores de ejemplo</th><th>Tipo</th></tr></thead><tbody>
+        <fieldset class="import-adapt-panel" th:if="${!#lists.isEmpty(extraColumns)}" data-chip-panel="sobran"><legend>Campos que se añadirán a la encuesta</legend>
+          <p class="field-hint">Marca las columnas que quieras convertir en pregunta. La pregunta será el encabezado; en selección única, las opciones son los valores observados.</p>
+          <div class="table-scroll"><table><caption>Columnas del archivo sin pregunta</caption><thead><tr><th>Añadir</th><th>Columna</th><th>Valores de ejemplo</th><th>Tipo</th></tr></thead><tbody>
             <tr th:each="c : ${extraColumns}"><td><input type="checkbox" name="column" th:value="${c.index}" data-adapt-item th:attr="aria-label=${'Crear pregunta para ' + c.header}"></td>
               <td><span th:text="${(c.index + 1) + ': ' + c.header}"></span> <small th:text="${c.filled + ' celdas con valor'}"></small></td>
               <td class="import-value" th:text="${#strings.listJoin(c.sample,' · ')}"></td>
               <td><select th:name="${'type.' + c.index}" th:attr="aria-label=${'Tipo para ' + c.header}"><option th:each="t : ${extraTypes}" th:value="${t}" th:selected="${t == c.suggestedType}" th:text="${t == 'text' ? 'Texto corto' : t == 'textarea' ? 'Texto largo' : t == 'number' ? 'Número entero' : t == 'email' ? 'Correo' : 'Selección única'}"></option></select></td></tr>
           </tbody></table></div>
         </fieldset>
-        <fieldset class="import-adapt-panel" th:if="${!precheck.isEmpty()}" data-chip-panel="formato"><legend>Ajustar preguntas con valores de otro formato</legend>
-          <p class="field-hint">Revisión previa con las columnas relacionadas que ves en esta página. Las opciones nuevas se guardan como categorías observadas; no se declaran opciones originales del formulario.</p>
+        <fieldset class="import-adapt-panel" th:if="${!precheck.isEmpty()}" data-chip-panel="formato"><legend>Campos con formato incorrecto que se ajustarán</legend>
+          <p class="field-hint">El archivo trae respuestas que la pregunta no admite. Las opciones nuevas se guardan como categorías observadas; no se declaran opciones originales del formulario.</p>
           <div class="import-adjust" th:each="p : ${precheck.catalog}">
             <label class="draft-checkbox"><input type="checkbox" name="adjust" th:value="${p.questionId}" data-adapt-item><strong th:text="${p.question}"></strong></label>
             <input type="hidden" th:name="${'kind.' + p.questionId}" value="CATALOGO">
@@ -69,7 +78,11 @@
     </div>
   </section>
   <script defer th:src="@{/js/import-adapt.js}"></script>
-  <section class="review-card" th:if="${!#lists.isEmpty(imported)}"><h2>Importación completada</h2><p th:text="${imported.size() + ' envíos incorporados. El original y la revisión se conservan.'}"></p><div th:if="${workspace != null}" class="download-links"><a class="button button-primary" th:href="${workspace.link('respuestas')}">Ver respuestas →</a><a class="text-link" th:href="${workspace.link('resultados')}">Ir a resultados →</a></div><details><summary>Ver referencias de los envíos</summary><ul><li th:each="id : ${imported}"><a class="text-link" th:href="@{/admin/respuestas/{id}(id=${id})}" th:text="${id}"></a></li></ul></details></section>
+  <section class="review-card" th:if="${!#lists.isEmpty(imported)}"><h2>Importación completada</h2><p th:text="${imported.size() + ' envíos incorporados. El original y la revisión se conservan.'}"></p>
+    <div class="workspace-notice" th:if="${duplicateSituation != null and duplicateSituation.groups > 0}" data-import-duplicates-result>
+      <strong th:text="${duplicateSituation.pendingGroups > 0 ? (duplicateSituation.pendingGroups == 1 ? 'Queda 1 grupo de envíos parecidos por revisar' : 'Quedan ' + duplicateSituation.pendingGroups + ' grupos de envíos parecidos por revisar') : 'Los envíos parecidos ya están revisados'}"></strong>
+      <p th:text="${(duplicateSituation.uncounted == 0 ? 'Todos los envíos de este archivo cuentan en los resultados.' : (duplicateSituation.uncounted == 1 ? '1 envío de este archivo no cuenta' : duplicateSituation.uncounted + ' envíos de este archivo no cuentan') + ' en los resultados por estar repetidos.') + ' Puedes comparar sus datos y cambiar la decisión.'}"></p>
+      <a class="text-link" th:href="@{/admin/duplicados}">Ver envíos duplicados →</a></div><div th:if="${workspace != null}" class="download-links"><a class="button button-primary" th:href="${workspace.link('respuestas')}">Ver respuestas →</a><a class="text-link" th:href="${workspace.link('resultados')}">Ir a resultados →</a></div><details><summary>Ver referencias de los envíos</summary><ul><li th:each="id : ${imported}"><a class="text-link" th:href="@{/admin/respuestas/{id}(id=${id})}" th:text="${id}"></a></li></ul></details></section>
   <div class="workspace-notice" th:if="${#lists.isEmpty(revisions)}"><strong th:text="${'Relacionamos ' + proposal.matched + ' de ' + version.content.definition.questions.size() + ' preguntas automáticamente'}"></strong><p>Revisa la propuesta. Las coincidencias son por código o enunciado, sin repetir una columna en dos campos.</p><ul th:unless="${#lists.isEmpty(proposal.notices)}"><li th:each="notice : ${proposal.notices}" th:text="${notice}"></li></ul></div>
   <details class="review-card"><summary>Ver archivo original y primeras cinco filas</summary><p th:text="${#strings.startsWith(batch.delimiter,'XLSX:') ? 'Hoja de Excel: ' + #strings.substringAfter(batch.delimiter,':') : 'Separador utilizado: ' + batch.delimiter}"></p><a class="text-link" th:href="@{/admin/importaciones/{id}/original.txt(id=${batch.id})}">Descargar archivo original</a><div class="table-scroll"><table><caption>Primeras cinco filas del original</caption><thead><tr><th th:each="h,i : ${batch.table[0]}" th:text="${(i.index + 1) + ': ' + h}"></th></tr></thead><tbody><tr th:each="r,i : ${batch.table}" th:if="${i.index > 0 and i.index <= 5}"><td th:each="cell : ${r}" th:text="${cell}"></td></tr></tbody></table></div><code class="content-hash" th:text="${batch.sourceHash}"></code></details>
   <script defer th:src="@{/js/csv-mapping.js}"></script>

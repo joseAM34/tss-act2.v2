@@ -18,7 +18,7 @@
 .question-option-row button { flex-shrink: 0; }
 @media (max-width: 600px) { .draft-grid { grid-template-columns: 1fr; gap: 0; } }
 .general-chart { height: 320px; min-width: 0; }
-.general-chart[data-tabulation-metric="frequency"] { height: 420px; }
+.general-chart:is([data-tabulation-metric="frequency"], [data-tabulation-metric="stacked"], [data-tabulation-metric="points"]) { height: 420px; }
 .report-prose { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* La pregunta completa, debajo de su nombre corto. */
 .original-question { margin: 4px 0 8px; font-size: .8rem; line-height: 1.4; color: var(--muted, #5b6b7b); overflow-wrap: anywhere; }
@@ -35,10 +35,12 @@
 .import-adapt-grid{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:18px 24px;margin-top:18px;align-items:start}
 .import-adapt-chips{display:flex;flex-direction:column;gap:10px}
 .import-chip{display:grid;grid-template-columns:1fr auto;border:1px solid var(--line);border-radius:8px;background:#fafcfb;overflow:hidden}
-.import-chip-view{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center;text-align:left;padding:11px 13px;border:0;background:none;color:var(--ink);font-size:.85rem;font-weight:600}
+.import-chip-view{display:grid;grid-template-columns:24px 1fr auto;gap:3px 10px;align-items:center;text-align:left;padding:11px 13px;border:0;background:none;color:var(--ink);font-size:.85rem;font-weight:600}
 .import-chip-view strong{font-family:Georgia,serif;font-size:1.15rem;font-weight:400;color:var(--teal)}
-.import-chip-view small{grid-column:1/-1;color:var(--muted);font-size:.72rem;font-weight:400;line-height:1.4}
-.import-chip-mark{display:grid;place-items:center;padding-inline:14px;border-left:2px solid var(--line);cursor:pointer}
+.import-chip-icon{width:22px;height:22px;fill:none;stroke:var(--teal);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.import-chip[data-chip=faltan] .import-chip-icon{stroke:#a4442f}.import-chip[data-chip=formato] .import-chip-icon{stroke:#9a6212}.import-chip.is-empty .import-chip-icon{stroke:#8a9893}
+.import-chip-view em{grid-column:2/-1;font-style:normal;font-size:.78rem;font-weight:600;color:var(--ink)}
+.import-chip-view small{grid-column:2/-1;color:var(--muted);font-size:.72rem;font-weight:400;line-height:1.4}
+.import-chip-mark{display:grid;place-content:center;justify-items:center;gap:5px;font-size:.68rem;color:var(--muted);padding-inline:11px;border-left:2px solid var(--line);cursor:pointer}
 .import-chip-mark input{width:19px;height:19px;accent-color:var(--teal)}
 .import-chip.is-active{border-color:var(--teal);box-shadow:inset 3px 0 0 var(--teal)}
 .import-chip.is-marked{background:var(--teal-light)}
@@ -47,7 +49,8 @@
 .import-adapt-apply p{font-size:.78rem;margin:0}
 .import-adapt-apply .draft-checkbox{display:flex;gap:9px;align-items:center;font-size:.8rem}
 .import-adapt-apply input[type=checkbox]{width:17px;height:17px;accent-color:var(--teal)}
-.import-adapt-panels{min-width:0}
+.import-adapt-panels{min-width:0}.import-adapt-panel td select{min-width:150px}
+.import-source ul{margin:10px 0 16px;padding-left:20px}.import-source li{margin-block:4px}
 .import-adapt-panel{border:1px solid var(--line);border-radius:8px;padding:14px 18px;margin:0}
 .import-adapt-panel legend{font-weight:600;font-size:.9rem;padding-inline:6px}
 .import-adapt-panel .draft-checkbox{display:flex;align-items:flex-start;gap:9px;margin-block:8px;font-size:.85rem}

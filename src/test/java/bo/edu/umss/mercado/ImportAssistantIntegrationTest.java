@@ -89,11 +89,12 @@ class ImportAssistantIntegrationTest {
         assertThat(matches).anyMatch(match->Integer.valueOf(3).equals(match.fileRow())
                 &&match.signals().contains("Correo electrónico: otra@example.test"));
         mvc.perform(get("/admin/importaciones/"+second+"/vista-previa").param("revisionId",revision))
-                .andExpect(status().isOk()).andExpect(content().string(containsString("Omitir fila 3")));
+                .andExpect(status().isOk()).andExpect(content().string(containsString("Fila 3")));
         mvc.perform(post("/admin/importaciones/"+second+"/confirmar").with(csrf())
                 .param("revisionId",revision).param("previewHash",preview.hash())).andExpect(status().isBadRequest());
         mvc.perform(post("/admin/importaciones/"+second+"/confirmar").with(csrf()).param("revisionId",revision)
-                .param("previewHash",preview.hash()).param("coincidencesReviewed","true").param("skippedRows","3"))
+                .param("previewHash",preview.hash()).param("grupo.1","ELEGIR")
+                .param("fila.2","CONTAR").param("fila.3","OMITIR").param("envio."+csv.imported(original).getFirst(),"CONTAR"))
                 .andExpect(redirectedUrl("/admin/importaciones/"+second));
         assertThat(csv.imported(second)).hasSize(2);
         assertThat(csv.confirm(second,revision,preview.hash(),false,true,List.of(3),"assistant-admin")).isEqualTo(csv.imported(second));

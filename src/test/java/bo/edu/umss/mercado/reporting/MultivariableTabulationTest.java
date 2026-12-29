@@ -26,6 +26,35 @@ class MultivariableTabulationTest {
         assertThat(cells.getLast()).containsEntry("frequency",0).containsEntry("mean",null);
         assertThat((Map<String,Object>)r.get("exclusions")).containsEntry("area:NO_APLICA",1).containsEntry("area:ESTADO_NO_REGISTRADO",1).containsEntry("funding:SIN_RESPUESTA",1);
     }
+    /** Ejemplo de diez titulados de la guía de análisis exploratorio multivariable: área × financiamiento × antigüedad. */
+    @SuppressWarnings("unchecked") @Test void theGuideExampleGivesItsMeansAndOnePointPerSubmission(){
+        var sample=List.of(List.of("DATOS","BECA",3),List.of("CIBER","PROPIOS",5),List.of("SOFTWARE","EMPRESA",1),List.of("DATOS","BECA",7),List.of("REDES","CREDITO",2),
+            List.of("CIBER","PROPIOS",4),List.of("SOFTWARE","EMPRESA",6),List.of("DATOS","BECA",3),List.of("SOFTWARE","CREDITO",5),List.of("REDES","PROPIOS",2));
+        var source=Map.<String,Object>of("protocol",MultivariableTabulation.PROTOCOL,"dictionary",List.of(category("area",false,"DATOS","CIBER","SOFTWARE","REDES"),category("funding",false,"BECA","PROPIOS","EMPRESA","CREDITO"),numeric()),
+            "rows",sample.stream().map(row->row.stream().map(value->cell("CON_VALOR",value)).toList()).toList());
+        var ids=List.of("area","funding","years");var result=MultivariableTabulation.calculate(source,ids);
+        assertThat((double)result.get("mean")).isEqualTo(3.8,within(1e-12));
+        var means=new LinkedHashMap<Object,Object>();for(var c:(List<Map<String,Object>>)result.get("cells"))if((int)c.get("frequency")>0)means.put(c.get("codes"),c.get("frequency")+" · "+String.format(Locale.ROOT,"%.2f",(double)c.get("mean")));
+        assertThat(means).containsExactly(entry(List.of("DATOS","BECA"),"3 · 4.33"),entry(List.of("CIBER","PROPIOS"),"2 · 4.50"),entry(List.of("SOFTWARE","EMPRESA"),"2 · 3.50"),
+            entry(List.of("SOFTWARE","CREDITO"),"1 · 5.00"),entry(List.of("REDES","PROPIOS"),"1 · 2.00"),entry(List.of("REDES","CREDITO"),"1 · 2.00"));
+        var drawn=MultivariableTabulation.points(source,ids);var points=(List<Map<String,Object>>)drawn.get("points");
+        assertThat(points).extracting(p->(int)p.get("n")).satisfies(n->assertThat(n.stream().mapToInt(Integer::intValue).sum()).isEqualTo(10));
+        assertThat(points.subList(0,2)).containsExactly(Map.of("codes",List.of(0,0),"value",3.0,"n",2),Map.of("codes",List.of(0,0),"value",7.0,"n",1));
+        assertThat(((List<List<Map<String,Object>>>)drawn.get("means")).getFirst()).extracting(m->m.get("n")).containsExactly(3,2,3,2);
+        assertThat(((List<List<Map<String,Object>>>)drawn.get("means")).getFirst()).extracting(m->(double)m.get("mean")).containsExactly(13/3.0,4.5,4.0,2.0);
+    }
+    @SuppressWarnings("unchecked") @Test void pointsCountEachSubmissionOncePerSelectionAndOnlyForOneOrTwoCategories(){
+        var drawn=MultivariableTabulation.points(source(),List.of("area","funding","years"));
+        assertThat((List<Map<String,Object>>)drawn.get("points")).containsExactly(Map.of("codes",List.of(0,0),"value",2.0,"n",1),Map.of("codes",List.of(0,0),"value",8.0,"n",1),
+            Map.of("codes",List.of(0,1),"value",2.0,"n",1),Map.of("codes",List.of(1,0),"value",2.0,"n",1),Map.of("codes",List.of(1,1),"value",2.0,"n",1));
+        var means=(List<List<Map<String,Object>>>)drawn.get("means");
+        assertThat(means.getFirst().subList(0,2)).containsExactly(Map.of("n",2,"mean",5.0),Map.of("n",1,"mean",2.0));
+        assertThat(means.getFirst().getLast()).containsEntry("n",0).containsEntry("mean",null);
+        assertThat((List<Map<String,Object>>)MultivariableTabulation.points(encodedDecimals(),List.of("area","years")).get("points")).isNotEmpty().allSatisfy(p->assertThat((List<?>)p.get("codes")).hasSize(1));
+        assertThat(MultivariableTabulation.points(source(),List.of("area","funding"))).isEmpty();
+        assertThat(MultivariableTabulation.points(source(),List.of("area","funding","sector","years"))).isEmpty();
+        assertThat(CanonicalJson.json(MultivariableTabulation.calculate(source(),List.of("area","funding","years")))).doesNotContain("points");
+    }
     @Test void limitsDimensionsAndTheoreticalCellsBeforeComputing(){
         assertThatThrownBy(()->MultivariableTabulation.calculate(source(),List.of("area","area"))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(()->MultivariableTabulation.calculate(source(),List.of("years","area"))).isInstanceOf(IllegalArgumentException.class);

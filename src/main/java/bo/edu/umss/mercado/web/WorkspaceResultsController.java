@@ -98,7 +98,7 @@ public class WorkspaceResultsController {
         response.setHeader("Cache-Control","no-store");
         return Map.of("analyses",consultations.analysisDestinations(cached(slug,frameId,session)),"newAnalysisId",UUID.randomUUID().toString());
     }
-    public record ConsultationRequest(String frameId,ResultConsultations.Query query,String name,String expectedHash,String destination,String newAnalysisId,String recipeId,String attachmentId) {}
+    public record ConsultationRequest(String frameId,ResultConsultations.Query query,String name,String expectedHash,String destination,String newAnalysisId,String recipeId,String attachmentId,Boolean relation) {}
     @GetMapping("/consulta/adjuntas") @ResponseBody
     Map<String,Object> attachedConsultations(@PathVariable String slug,@RequestParam String frameId,@RequestParam String analysisId,
             HttpSession session,HttpServletResponse response){
@@ -134,13 +134,21 @@ public class WorkspaceResultsController {
         var cross="cross".equals(request.query().type())?consultations.crossPresentation(frame,request.query(),result):null;
         String hash=CanonicalJson.hash(cross==null?result:cross.get("result"));
         if(action.equals("preview")){
-            if(cross==null)return Map.of("result",result,"hash",hash);
+            if(cross==null){
+                var shown=new LinkedHashMap<String,Object>(Map.of("result",result,"hash",hash));
+                if("tabulation".equals(request.query().type())){
+                    if(Boolean.TRUE.equals(request.relation()))shown.put("relation",consultations.relation(frame,request.query()));
+                    else shown.putAll(consultations.extras(frame,request.query()));
+                }
+                return shown;
+            }
             var context=new Context(Locale.forLanguageTag("es"),Map.of("c",cross,"index",0,"charts",true));
             return Map.of("result",cross.get("result"),"hash",hash,"curve",bo.edu.umss.mercado.statistics.ChiSquareDetails.curve(shownTable(cross)),
+                    "shuffle",consultations.shuffle(frame,request.query()),
                     "html",templates.process("fragments/report-results",Set.of("cross"),context));
         }
         if(!hash.equals(request.expectedHash()))
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"La consulta cambi?. Revisa la vista previa antes de adjuntarla.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"La consulta cambió. Revisa la vista previa antes de adjuntarla.");
         String destination=request.destination();
         if(destination==null||destination.isBlank())throw new IllegalArgumentException("Elige un análisis existente o crea uno nuevo.");
         boolean create="new".equals(destination);

@@ -53,6 +53,7 @@ public class SurveyWorkspaceController {
         model.addAttribute("counts",workspaces.counts(w));
         if(!w.legacy() && !w.selected().draft()) model.addAttribute("publication",publications.get(w.selected().id()));
         if(!w.legacy() && !w.selected().draft()) model.addAttribute("confirmedDuplicates",duplicates.confirmedCount(w.selected().id())); // CP-C4-38
+        if(!w.legacy() && !w.selected().draft()) model.addAttribute("pendingDuplicateGroups",duplicates.pendingGroupCount(publications.get(w.selected().id()).surveyId()));
         if(section.equals("resumen")&&!w.legacy()&&!w.selected().draft()){
             var snapshot=results.load(slug,List.of(w.selected().id()),"","",actor.getName());
             model.addAttribute("completeness",completeness(snapshot.result()));

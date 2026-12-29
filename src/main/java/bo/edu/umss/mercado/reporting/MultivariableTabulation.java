@@ -2,6 +2,7 @@ package bo.edu.umss.mercado.reporting;
 
 import bo.edu.umss.mercado.statistics.TextFieldPolicy;
 import java.util.*;
+import java.util.stream.IntStream;
 
 /** Descriptive membership counts; never treats checkbox mentions as independent observations. */
 public final class MultivariableTabulation {
@@ -151,8 +152,40 @@ public final class MultivariableTabulation {
         return map("type","tabulation","protocol",PROTOCOL,"strata",strata,"totals",Boolean.TRUE.equals(source.get("totals")),"context",source.getOrDefault("context",Map.of()),"dimensions",categories,"numeric",numeric<0?null:fields.get(numeric),"cells",cells,"layers",layers,"theoretical_combinations",combinations,"total_submissions",rows.size(),"eligible_submissions",eligible,"excluded_submissions",rows.size()-eligible,"assignments",assignments,"multiple",categories.stream().anyMatch(f->Boolean.TRUE.equals(f.get("multiple"))),"exclusions",exclusions,"numeric_exclusions",numericExclusions,"numeric_n",numericN,"numeric_excluded",numeric>=0?eligible-numericN:0,"mean",numericN==0?null:numericSum/numericN,"available",eligible>0,"method",METHOD);
     }
     @SuppressWarnings("unchecked") private static void expand(List<Map<String,Object>> fields,int i,List<String> codes,List<String> labels,List<Map<String,Object>> out){if(i==fields.size()){out.add(map("codes",List.copyOf(codes),"labels",List.copyOf(labels),"frequency",0,"numeric_n",0,"sum",0.0));return;}for(var option:(List<Map<String,Object>>)fields.get(i).get("options")){codes.add(option.get("value").toString());labels.add(option.get("label").toString());expand(fields,i+1,codes,labels,out);codes.removeLast();labels.removeLast();}}
+    /**
+     * Un punto por envío para la dispersión de una o dos categorías y una magnitud. Los envíos iguales van juntos con su
+     * cantidad y ordenados por categoría y valor: sin identificadores ni orden de recepción. No forma parte del resultado
+     * de {@link #calculate}, así que no cambia su huella ni lo que se guarda en los reportes.
+     */
+    @SuppressWarnings("unchecked")
+    static Map<String,Object> points(Map<String,Object> source,List<String> ids){
+        var dictionary=(List<Map<String,Object>>)source.get("dictionary");
+        var positions=ids.stream().map(id->IntStream.range(0,dictionary.size()).filter(i->id.equals(dictionary.get(i).get("id"))).findFirst().orElseThrow()).toList();
+        int categorical=ids.size()-1,numeric=positions.getLast();
+        if(categorical<1||categorical>2||!Boolean.TRUE.equals(dictionary.get(numeric).get("numeric")))return Map.of();
+        var options=positions.subList(0,categorical).stream().map(p->((List<Map<String,Object>>)dictionary.get(p).get("options")).stream().map(o->o.get("value").toString()).toList()).toList();
+        var counts=new TreeMap<List<Integer>,TreeMap<Double,Integer>>(Comparator.<List<Integer>>comparingInt(List::getFirst).thenComparingInt(List::getLast));
+        var sums=options.stream().map(o->new double[o.size()]).toList();var bases=options.stream().map(o->new int[o.size()]).toList();
+        for(var row:(List<List<List<Object>>>)source.get("rows")){
+            var selected=IntStream.range(0,categorical).mapToObj(i->selected(row.get(positions.get(i)),options.get(i))).toList();
+            var magnitude=row.get(numeric);Double value="CON_VALOR".equals(magnitude.getFirst())?number(magnitude.get(1),source):null;
+            if(value==null||selected.stream().anyMatch(List::isEmpty))continue;
+            for(int i=0;i<categorical;i++)for(int option:selected.get(i)){sums.get(i)[option]+=value;bases.get(i)[option]++;}
+            for(int first:selected.getFirst())for(int last:categorical==1?List.of(first):selected.getLast())
+                counts.computeIfAbsent(categorical==1?List.of(first):List.of(first,last),k->new TreeMap<>()).merge(value,1,Integer::sum);
+        }
+        var points=new ArrayList<Map<String,Object>>();
+        counts.forEach((codes,values)->values.forEach((value,n)->points.add(map("codes",codes,"value",value,"n",n))));
+        var means=IntStream.range(0,categorical).mapToObj(i->IntStream.range(0,options.get(i).size())
+            .mapToObj(o->map("n",bases.get(i)[o],"mean",bases.get(i)[o]==0?null:sums.get(i)[o]/bases.get(i)[o])).toList()).toList();
+        return map("points",points,"means",means);
+    }
+    static List<Integer> selected(List<Object> cell,List<String> options){
+        if(!"CON_VALOR".equals(cell.getFirst())||cell.get(1)==null)return List.of();
+        return (cell.get(1) instanceof List<?> many?many:List.of(cell.get(1))).stream().map(v->options.indexOf(v.toString())).distinct().toList();
+    }
     private static void product(List<List<String>> fields,int i,List<String> codes,List<List<String>> out){if(i==fields.size()){out.add(List.copyOf(codes));return;}for(String code:fields.get(i)){codes.add(code);product(fields,i+1,codes,out);codes.removeLast();}}
-    private static Double number(Object value,Map<String,Object> source){
+    static Double number(Object value,Map<String,Object> source){
         double n;if(value instanceof Number number)n=number.doubleValue();
         else if("DECIMAL_STRING_V1".equals(source.get("numeric_encoding"))&&value instanceof String text&&text.matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")){try{n=Double.parseDouble(text);}catch(NumberFormatException e){return null;}}
         else return null;return Double.isFinite(n)?n:null;

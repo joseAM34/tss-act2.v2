@@ -1,5 +1,8 @@
 'use strict';
 const associationNumber=new Intl.NumberFormat('es-BO',{minimumFractionDigits:2,maximumFractionDigits:2});
+const probabilityNumber=new Intl.NumberFormat('es-BO',{minimumFractionDigits:3,maximumFractionDigits:3}),wholeNumber=new Intl.NumberFormat('es-BO');
+const probability=p=>p<.001?'menor que 0,001':probabilityNumber.format(p);
+const shuffleVerdict=pair=>pair.p==null?'Sin calcular':'p '+(pair.p<.001?'':'= ')+probability(pair.p)+(pair.p<.05?' · no parece casualidad':' · puede ser casualidad');
 // El servidor calcula la V de Cramér de cada par; aquí solo se dibuja, en los dos sentidos (fila × columna).
 function associationMapOption({questions,pairs},labelWidth=275){
   const position=new Map(questions.map((question,index)=>[question.id,index]));
@@ -9,14 +12,14 @@ function associationMapOption({questions,pairs},labelWidth=275){
   const axis={type:'category',axisTick:{show:false},axisLine:{show:false}};
   return {animation:false,aria:{enabled:true},
     tooltip:{renderMode:'richText',confine:true,formatter:({data:{value:[x,y],pair}})=>[lines(full(y)),'×',lines(full(x)),'',
-      'Relación (V de Cramér): '+associationNumber.format(pair.v),pair.n+' envíos con ambas respuestas',pair.note].join('\n')},
+      'Relación (V de Cramér): '+associationNumber.format(pair.v),pair.n+' envíos con ambas respuestas','Barajado: '+shuffleVerdict(pair),'Chi-cuadrado: '+pair.note].join('\n')},
     grid:{left:labelWidth+15,right:10,top:28,bottom:54,show:true,borderWidth:0,backgroundColor:'#e3e7e5'},
     xAxis:{...axis,position:'top',data:questions.map((_,index)=>String(index+1)),axisLabel:{interval:0,color:'#17324d'}},
     yAxis:{...axis,inverse:true,data:questions.map((_,index)=>name(index)),axisLabel:{interval:0,width:labelWidth,overflow:'truncate',color:'#17324d'}},
     visualMap:{min:0,max:1,precision:2,orient:'horizontal',left:'center',bottom:4,itemHeight:180,text:['1 · muy relacionadas','sin relación · 0'],
       inRange:{color:['#eef6f3','#86bdb3','#126f67','#07302c']}},
     series:[{type:'heatmap',itemStyle:{borderColor:'#fff',borderWidth:1},emphasis:{itemStyle:{borderColor:'#bf6a14',borderWidth:2}},
-      label:{show:true,fontWeight:700,formatter:({data})=>data.pair.reliable?'✓':''},
+      label:{show:true,fontWeight:700,formatter:({data})=>data.pair.p<.05?'✓':''},
       data:pairs.filter(pair=>pair.v!=null).flatMap(pair=>{
         const row=position.get(pair.row),column=position.get(pair.column),label={color:pair.v>.4?'#fff':'#17324d'};
         return [[column,row],[row,column]].map(cell=>({value:[...cell,pair.v],pair,label}));
@@ -36,6 +39,19 @@ function chiCurveOption({points,critical,statistic,alpha,limit,peak,beyond},narr
       {name:names.zone,type:'line',symbol:'none',data:points.filter(([x])=>x>=critical),color:'#f47230',lineStyle:{color:'#f47230',width:2},areaStyle:{color:'#f47230',opacity:.45}},
       line(names.critical,critical,'#bf6a14','dashed'),line(names.statistic,at,'#17324d','solid')]};
 }
+// El servidor mezcla las respuestas y cuenta; aquí solo se dibuja cuántas mezclas dieron cada valor y dónde quedó el real.
+function shuffleOption({bins,limit,statistic,reached,beyond},measure='χ²',narrow=false){
+  const width=limit/bins.length,at=beyond?limit:statistic,peak=Math.max(...bins);
+  const steps=(from,to)=>bins.flatMap((count,index)=>(index+1)*width<=from||index*width>=to?[]:[[Math.max(from,index*width),count],[Math.min(to,(index+1)*width),count]]);
+  const area=(name,data,color,opacity)=>({name,type:'line',symbol:'none',data,color,lineStyle:{color,width:1},areaStyle:{color,opacity}});
+  return {animation:false,aria:{enabled:true},legend:{top:0,left:'center',textStyle:{color:'#17324d'}},
+    grid:{left:34,right:24,top:narrow?84:42,bottom:36,containLabel:true},
+    xAxis:{type:'value',min:0,max:limit,name:measure+' de cada mezcla',nameLocation:'middle',nameGap:28,splitLine:{show:false},axisLabel:{showMaxLabel:false,color:'#5c6a72'}},
+    yAxis:{type:'value',min:0,max:peak*1.05,name:'Mezclas',nameLocation:'middle',nameGap:12,axisLabel:{show:false},axisTick:{show:false},splitLine:{show:false}},
+    series:[area('Mezclas al azar',steps(0,at),'#126f67',.35),area('Igualan o superan a la real: '+wholeNumber.format(reached),beyond?[]:steps(at,limit),'#f47230',.6),
+      {name:measure+' real = '+associationNumber.format(statistic)+(beyond?' (queda más a la derecha)':''),type:'line',symbol:'none',data:[[at,0],[at,peak]],
+        color:'#17324d',lineStyle:{color:'#17324d',width:3}}]};
+}
 function mountResultsConsultation(root) {
   if(!root)return;
   const $=id=>root.querySelector('#consultation-'+id);
@@ -48,11 +64,12 @@ function mountResultsConsultation(root) {
   };
   let frame=bootstrap.frame,type=bootstrap.type,saved=bootstrap.saved,selection=[],cuts=Object.create(null),mean=null;
   let last=null,serial=0,busy=false,dispose,picker={surveys:[]};
-  let previewTimer;
+  let previewTimer,painting=null;
   const quickCuts=new Map();
   let editingRecipe=null,editingAttachment=null;
   let mapOpen=false,mapView=null,mapRequest=0;
-  const view={open:false,nonzero:true,group:true};
+  const view={open:false,nonzero:true,group:true,bars:'frequency',shuffle:true,place:null};
+  const axisRoles=()=>type==='scatter'?['Eje X','Eje Y']:['X · Filas','Y · Columnas','Z · Capas','W · Cubos'];
   const representations=[...root.querySelectorAll('input[name="representation"]')];
   const chosenRepresentations=()=>representations.filter(input=>input.checked).map(input=>input.value);
   const closedGroups=new Set();
@@ -70,8 +87,9 @@ function mountResultsConsultation(root) {
       const buttons=append(field,"div");buttons.className="representation-buttons";
       for(const input of representations.filter(item=>representationGroups[item.value]===group)){
         const label=input.getAttribute("aria-label"),button=append(buttons,"button");
-        button.type="button";button.dataset.representation=input.value;button.title=label;
-        button.setAttribute("aria-pressed",String(input.checked));
+        button.type="button";button.dataset.representation=input.value;
+        button.disabled=!drawable(input.value);button.title=!button.disabled?label:input.value==="stacked"?label+": los promedios no se apilan, porque no se suman":label+": con una cantidad necesita otras dos preguntas";
+        button.setAttribute("aria-pressed",String(input.checked&&!button.disabled));
         const icon=append(button,"span",representationIcons[input.value]);icon.className="representation-icon";icon.setAttribute("aria-hidden","true");
         append(button,"span",label);
         button.addEventListener("click",()=>{
@@ -80,18 +98,33 @@ function mountResultsConsultation(root) {
         });
       }
     }
-    const help=append(host,"p","Puedes activar varias representaciones. Resaltado: seleccionado; apagado: disponible.");help.className="representation-help";
+    const help=append(host,"p",layered()?"La tabla y los gráficos muestran un valor de Z a la vez. Cámbialo con la barra que está encima de ellos."
+      :"Puedes activar varias representaciones. Resaltado: seleccionado; apagado: disponible.");help.className="representation-help";
     if(focused)host.querySelector("[data-representation=\""+focused+"\"]")?.focus();
   }
   function syncIndependenceTile(){
-    const tile=$("independence-tile"),check=$("independent");if(!tile)return;
+    const tile=$("independence-tile"),check=$("independent"),amount=selection.some(isMean),{chi,shuffle}=tests();if(!tile)return;
     tile.replaceChildren();
     const icon=append(tile,"span","χ²");icon.className="representation-icon";icon.setAttribute("aria-hidden","true");
     append(tile,"span","Independencia");
-    tile.disabled=check.disabled;tile.setAttribute("aria-pressed",String(check.checked));
+    tile.disabled=check.disabled||amount;tile.setAttribute("aria-pressed",String(chi));
     tile.title=check.disabled?"Este corte combina estratos: selecciona una versión y un origen para evaluar chi-cuadrado."
+      :amount?"Chi-cuadrado compara respuestas que se cuentan. Con una cantidad usa el barajado."
       :"Asumir independencia de las observaciones: "+(check.checked?"activada":"desactivada");
     tile.setAttribute("aria-label",tile.title);
+    // La ayuda de cada prueba solo se ve cuando la prueba está marcada.
+    $("independence-help").hidden=!chi;$("shuffle-help").hidden=!shuffle;$("exploratory-option").hidden=!chi||relational();
+    syncShuffleTile();
+  }
+  function syncShuffleTile(){
+    const tile=$('shuffle-tile');if(!tile)return;
+    tile.replaceChildren();
+    const icon=append(tile,'span','⇄');icon.className='representation-icon';icon.setAttribute('aria-hidden','true');
+    append(tile,'span','Barajado');
+    tile.disabled=!frame.allowsIndependence;tile.setAttribute('aria-pressed',String(view.shuffle&&!tile.disabled));
+    tile.title=tile.disabled?'Este corte combina estratos: selecciona una versión y un origen para usar el barajado.'
+      :'Prueba por barajado: '+(view.shuffle?'visible':'oculta');
+    tile.setAttribute('aria-label',tile.title);
   }
   let applicability={key:'',choices:new Map()};
   const endpoint=(slug,action)=>'/admin/espacio/'+encodeURIComponent(slug)+'/resultados/consulta/'+action;
@@ -109,20 +142,27 @@ function mountResultsConsultation(root) {
   function invalidate(){
     clearTimeout(previewTimer);
     busy=false;
-    serial++;last=null;dispose?.();dispose=null;$('preview').replaceChildren();
+    serial++;last=null;painting=null;dispose?.();dispose=null;$('preview').replaceChildren();
     $('status').textContent='';
     $('open-analysis').hidden=true;
     $('save').disabled=true;$('report').disabled=true;
   }
   const question=id=>frame.questions.find(item=>item.id===id);
-  const isMean=id=>type==='tabulation'&&question(id)?.numeric&&!cuts[id];
-  const allowedDefault=item=>item&&(type==='scatter'?item.numeric:
-    item.eligible||type==='tabulation'&&(item.numeric||item.type==='checkbox'||item.terms));
-  const canPreview=()=>selection.length>=2&&selection.filter(isMean).length+Number(selection.includes(mean))<=1
-    &&(type!=='cross'||chosenRepresentations().length>0);
+  const isMean=id=>type!=='scatter'&&question(id)?.numeric&&!cuts[id];
+  const allowedDefault=item=>item&&(type==='scatter'?item.numeric:item.eligible||item.numeric||item.type==='checkbox'||item.terms);
+  const questionLimit=()=>type==='scatter'?2:4;
+  // Relacionamiento usa el cruce completo con dos preguntas de una sola respuesta (o con cortes); con más preguntas, una cantidad o selección múltiple, el cubo.
+  const relational=()=>type==='cross'&&(selection.length>2||selection.some(id=>!question(id)?.eligible&&!cuts[id]));
+  const tests=()=>({chi:$('independent').checked&&!selection.some(isMean),shuffle:view.shuffle&&frame.allowsIndependence});
+  // Con una cantidad, los gráficos muestran promedios: no se apilan, y el mapa de calor necesita dos preguntas además de ella.
+  const drawable=style=>!relational()||!selection.some(isMean)||(style==='heat'?selection.length>2:style!=='stacked');
+  const layered=()=>type==='cross'&&selection.length>2+Number(selection.some(isMean));
+  const visibleRepresentations=()=>chosenRepresentations().filter(drawable);
+  const marked=()=>{const {chi,shuffle}=tests();return chi||shuffle||visibleRepresentations().length>0;};
+  const canPreview=()=>selection.length>=2&&selection.filter(isMean).length+Number(selection.includes(mean))<=1&&(type!=='cross'||marked());
   function checkApplicability(base){
     const exploratory=$('exploratory').checked;
-    const key=type==='cross'&&frame.allowsIndependence&&$('independent').checked&&base?.eligible&&!cuts[base.id]
+    const key=type==='cross'&&selection.length<3&&frame.allowsIndependence&&$('independent').checked&&base?.eligible&&!cuts[base.id]
       ?JSON.stringify([frame.id,base.id,exploratory]):'';
     if(applicability.key===key)return;
     const active=applicability={key,choices:new Map()};
@@ -138,14 +178,17 @@ function mountResultsConsultation(root) {
   const cutEditor=window.createReportCrossCutEditor(root.querySelector('#cross-cut-dialog'),
     id=>request(frame.slug,'fuentes',{params:{frameId:frame.id,question:id}}).then(response=>response.sources),
     applyCut);
+  // El barajado y el cubo ya vienen en la última respuesta: mostrarlos u ocultarlos no pide otro cálculo.
+  const repaint=()=>{if(painting&&marked())painting();else schedulePreview();};
   function schedulePreview(){
     invalidate();
     if(canPreview())previewTimer=setTimeout(preview,300);
+    else if(type==='cross'&&selection.length>1&&!marked())$('status').textContent='Marca una representación o una prueba para ver el resultado.';
   }
   function applyCut(id,cut,average=mean===id){
       if(cut){
         cuts[id]=cut;
-        if(!selection.includes(id)&&selection.length<(type==='cross'?2:4))selection.push(id);
+        if(!selection.includes(id)&&selection.length<questionLimit())selection.push(id);
       }else{
         delete cuts[id];
         if(!allowedDefault(question(id)))selection=selection.filter(value=>value!==id);
@@ -156,14 +199,16 @@ function mountResultsConsultation(root) {
   function buildQuery(){
     const dimensions=selection.filter(id=>!isMean(id)),means=selection.filter(isMean);
     const ids=[...dimensions,...means];
-    const active=Object.fromEntries(ids.map(id=>[id,cuts[id]||(type==='tabulation'&&question(id)?.terms?{source:'terms'}:null)]).filter(([,cut])=>cut));
+    const tabulated=type==='tabulation'||relational();
+    const active=Object.fromEntries(ids.map(id=>[id,cuts[id]||(tabulated&&question(id)?.terms?{source:'terms'}:null)]).filter(([,cut])=>cut));
     const presentation={comment:$('comment').value,nonzero:view.nonzero,group:view.group};
-    if(type==='cross'){
-      presentation.representations=chosenRepresentations();
+    if(type==='cross'&&!tabulated){
+      const shown=chosenRepresentations();
+      presentation.representations=shown.length?shown:['table'];
       presentation.assumeIndependent=$('independent').checked;
       presentation.exploratorySmallCounts=$('exploratory').checked;
     }
-    return {type,title:$('title').value.trim()||ids.map(id=>VariableNames.of(question(id)?.label||id)).join(' × ').slice(0,200),
+    return {type:tabulated?'tabulation':type,title:$('title').value.trim()||ids.map(id=>VariableNames.of(question(id)?.label||id)).join(' × ').slice(0,200),
       questions:ids,cuts:Object.keys(active).length?active:null,mean:ids.includes(mean)&&active[mean]?mean:null,presentation};
   }
   function renderOrder(dimensions){
@@ -171,7 +216,7 @@ function mountResultsConsultation(root) {
     for(const [index,id] of dimensions.entries()){
       const row=append(order,'li');
       const name=VariableNames.of(question(id).label);
-      const label=append(row,'span',(type==='scatter'?['Eje X','Eje Y']:['Filas','Columnas','Capa 1','Capa 2'])[index]+' · '+name);
+      const label=append(row,'span',axisRoles()[index]+' · '+name);
       label.title=question(id).label;
       const actions=append(row,'div');
       actions.className='consultation-order-actions';
@@ -194,8 +239,8 @@ function mountResultsConsultation(root) {
   function renderQuestions(){
     $('heading').textContent=mapOpen?'Mapa de asociaciones':{cross:'Realizar comparación',scatter:'Dispersión',tabulation:'Realizar tabulación'}[type];
     $('map').hidden=!mapOpen;$('columns').hidden=mapOpen;
-    $('axis-help').textContent={cross:'Selecciona las preguntas de filas y columnas.',scatter:'Selecciona dos magnitudes para los ejes X e Y.',
-      tabulation:'Elige las preguntas de filas, columnas y capas. Puedes añadir una magnitud para el promedio.'}[type];
+    $('axis-help').textContent={cross:'Elige de dos a cuatro preguntas para probar si tienen relación. Una de ellas puede ser una cantidad.',scatter:'Selecciona dos magnitudes para los ejes X e Y.',
+      tabulation:'Elige las preguntas de filas, columnas y capas. Puedes añadir una magnitud para el promedio. Para probar si tienen relación, usa Relacionamiento.'}[type];
     $('mode').hidden=type==='tabulation';
     $('mode').querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.consultationMode===(mapOpen?'map':type))));
     $('source').textContent=frame.title+' · Corte del '+new Intl.DateTimeFormat('es-BO',{dateStyle:'medium',timeStyle:'short',timeZone:'America/La_Paz'}).format(new Date(frame.cutoff));
@@ -204,7 +249,7 @@ function mountResultsConsultation(root) {
     const focusedQuick=[...quickCuts.values()].find(quick=>quick.panel.contains(focused));
     const focusedValue=focusedQuick?focused.dataset.quickCutValue:undefined;
     list.replaceChildren();
-    const dimensions=selection.filter(id=>!isMean(id)),limit=type==='tabulation'?4:2;
+    const dimensions=selection.filter(id=>!isMean(id)),limit=questionLimit();
     $('cross-options').hidden=type!=='cross';
     $('mixed-strata').hidden=frame.allowsIndependence;
     $('independent').disabled=!frame.allowsIndependence;
@@ -248,15 +293,15 @@ function mountResultsConsultation(root) {
       check.disabled=!selected&&(selection.length>=limit||!allowedDefault(item)&&!cut||overLimit||extraMean);
       if(type==='cross'&&!selected)card.classList.add(check.disabled?'unavailable':'compatible');
       append(label,'span',name);original(card);
-      const role=selected?(isMean(item.id)?'Promedio':(type==='scatter'?['Eje X','Eje Y']:['Filas','Columnas','Capa 1','Capa 2'])[dimensions.indexOf(item.id)]):'';
+      const role=selected?(isMean(item.id)?(type==='cross'?'Cantidad':'Promedio'):axisRoles()[dimensions.indexOf(item.id)]):'';
       const source=cut?({terms:'Términos extraídos',numeric:'Cantidades extraídas'}[cut.source]||'Respuestas originales'):
         item.numeric?'Cuantificable':item.terms?'Términos extraídos':allowedDefault(item)?'Datos de origen':'Configura los cortes para usar esta pregunta.';
       const bands=cut?.ranges?.length?cut.ranges.map(window.reportCrossRangeLabel).join(', '):cut?.values?.length?cut.values.length+' seleccionados':'';
       const compatibility=overLimit&&!selected?'Supera 2500 celdas. Reduce categorías con un corte.':
-        extraMean&&!selected?'Solo puedes elegir una magnitud para el promedio.':
-        type==='cross'&&!selected&&!check.disabled?'Compatible para el cruce descriptivo.':'';
+        extraMean&&!selected?(type==='cross'?'Solo puedes elegir una cantidad.':'Solo puedes elegir una magnitud para el promedio.'):
+        type==='cross'&&selection.length<2&&!selected&&!check.disabled&&item.eligible?'Compatible para el cruce descriptivo.':'';
       append(card,'small',[role,source,bands,compatibility].filter(Boolean).join(' · '));
-      const diagnosis=!cut&&applicability.choices.get(item.id);
+      const diagnosis=!cut&&(selected?!relational():selection.length<2)&&applicability.choices.get(item.id);
       if(diagnosis)append(card,'small',diagnosis.exploratory?'Chi-cuadrado exploratorio.':
         diagnosis.executed?'Chi-cuadrado aplicable con el supuesto seleccionado.':diagnosis.reason);
       check.addEventListener('change',()=>{
@@ -266,11 +311,11 @@ function mountResultsConsultation(root) {
       if(type==='scatter')continue;
       const edit=append(card,'button',cut?'Editar cortes':'Realizar cortes');
       edit.type='button';edit.className='button button-outline';edit.dataset.questionCut=item.id;
-      edit.addEventListener('click',()=>cutEditor(item,cut||(type==='tabulation'&&item.terms?{source:'terms'}:null),
+      edit.addEventListener('click',()=>cutEditor(item,cut||(item.terms?{source:'terms'}:null),
         {allowMean:type==='tabulation',mean:mean===item.id}));
       if(!quickCuts.has(item.id)){
         const quick=window.createReportQuickCut({
-          getCut:()=>cuts[item.id]||(type==='tabulation'&&item.terms?{source:'terms'}:null),
+          getCut:()=>cuts[item.id]||(item.terms?{source:'terms'}:null),
           load:()=>request(frame.slug,'fuentes',{params:{frameId:frame.id,question:item.id}}).then(data=>data.sources),
           apply:cut=>applyCut(item.id,cut)
         });
@@ -286,28 +331,310 @@ function mountResultsConsultation(root) {
     $('preview-button').disabled=busy||!canPreview();
     renderRepresentationTiles();syncIndependenceTile();
   }
-  function curve(holder,data,exploratory){
-    const summary=holder.querySelector('.chi-comparison');
-    if(!summary||!data?.points)return null;
+  function chiCurve(summary,data,exploratory){
     append(summary,'h4','Curva de chi-cuadrado');
-    append(summary,'p','Si la línea del χ² calculado cae en la zona naranja, hay evidencia de relación entre las dos preguntas. Si queda antes, no alcanza para afirmarlo.'
+    append(summary,'p','Si la línea del χ² calculado cae en la zona naranja, hay evidencia de relación. Si queda antes, no alcanza para afirmarlo.'
       +(exploratory?' Aquí hay pocos datos: tómalo solo como referencia.':'')).className='field-hint';
     const element=append(summary,'div');element.className='chi-curve';element.setAttribute('role','img');
     element.setAttribute('aria-label','Curva de chi-cuadrado con '+data.df+' grados de libertad. χ² calculado '+associationNumber.format(data.statistic)+'; χ² crítico '+associationNumber.format(data.critical)+'.');
-    const chart=echarts.init(element),draw=()=>chart.setOption(chiCurveOption(data,element.clientWidth<480));
-    draw();return {resize:()=>{chart.resize();draw();},dispose:()=>chart.dispose()};
+    return mountChart(element,narrow=>chiCurveOption(data,narrow));
   }
-  function comparison(holder,{result,html,curve:curveData}){
+  const mountChart=(element,option)=>{
+    const chart=echarts.init(element),draw=()=>chart.setOption(option(element.clientWidth<480));
+    draw();return {resize:()=>{chart.resize();draw();},dispose:()=>chart.dispose()};
+  };
+  // Resultado de una prueba por barajado: números, conclusión y gráfico de las mezclas.
+  function shuffleBlock(parent,data,{yes,no,measure='χ²',subject='una relación igual o más fuerte que la real'}){
+    if(data?.status!=='CALCULADO'){
+      append(parent,'p',data?.status==='SIN_DATOS'?'Barajado: ningún envío tiene todas las respuestas.':'Barajado: no se puede calcular, porque todos dieron la misma respuesta en una de las preguntas.');
+      return null;
+    }
+    append(parent,'p',(data.p<.001?'p ':'p = ')+probability(data.p)+' · '+wholeNumber.format(data.reached)+' de '+wholeNumber.format(data.shuffles)+' mezclas').className='chi-comparison-values';
+    append(append(parent,'p'),'strong',data.related?yes:no).parentElement.className='chi-conclusion'+(data.related?'':' shuffle-unclear');
+    append(parent,'p','Se mezclaron al azar las respuestas entre los mismos '+wholeNumber.format(data.n)+' envíos, '+wholeNumber.format(data.shuffles)+' veces. En '
+      +wholeNumber.format(data.reached)+' salió '+subject+'. Si pasa en menos de 5 de cada 100 (p menor que 0,05), se considera que no es casualidad.');
+    const element=append(parent,'div');element.className='chi-curve';element.setAttribute('role','img');
+    element.setAttribute('aria-label','Resultado de '+data.shuffles+' mezclas al azar. '+measure+' real '+associationNumber.format(data.statistic)+'; '+data.reached+' mezclas lo igualan o superan.');
+    return mountChart(element,narrow=>shuffleOption(data,measure,narrow));
+  }
+  const shuffleLimits='No dice qué tan fuerte es la relación ni que una cosa cause la otra. Supone que cada envío es de una persona u organización distinta.';
+  function lettersGuide(holder,letters){
+    const guide=document.createElement('p');guide.className='axis-letters';
+    for(const {letter,label,role} of letters){
+      const item=append(guide,'span');append(item,'strong',letter);item.append(' = '+VariableNames.of(label)+' ('+role+')');
+    }
+    holder.prepend(guide);
+  }
+  const oneDecimal=new Intl.NumberFormat('es-BO',{minimumFractionDigits:1,maximumFractionDigits:1});
+  // cell(x,y) da las cifras de la casilla (la principal y, si corresponde, otra debajo) y formats, cómo se escriben.
+  function layerTable(parent,{rows,columns,caption,totals=true},cell,formats){
+    const scroll=append(parent,'div'),table=append(scroll,'table');append(table,'caption',caption);
+    scroll.className='table-scroll';table.className='cube-table';
+    const write=(row,values)=>{const item=append(row,'td');values.forEach((value,i)=>append(item,i?'small':'span',value==null?(i?'':'—'):formats[i](value)));};
+    const head=append(append(table,'thead'),'tr'),body=append(table,'tbody'),sum=(all,values)=>values.map((value,i)=>(all[i]||0)+value);
+    for(const text of [rows.name+' / '+columns.name,...columns.options,...(totals?['Total']:[])])append(head,'th',text).scope='col';
+    const data=rows.options.map((_,x)=>columns.options.map((_,y)=>cell(x,y)));
+    rows.options.forEach((name,x)=>{
+      const row=append(body,'tr');append(row,'th',name).scope='row';data[x].forEach(values=>write(row,values));
+      if(totals)write(row,data[x].reduce(sum,[]));
+    });
+    if(!totals)return;
+    const foot=append(append(table,'tfoot'),'tr');append(foot,'th','Total').scope='row';
+    columns.options.forEach((_,y)=>write(foot,data.map(row=>row[y]).reduce(sum,[])));
+    write(foot,data.flat().reduce(sum,[]));
+  }
+  const cubeAxes=(cube,letters)=>cube.dimensions.map((axis,index)=>({options:axis.options,letter:letters[index].letter,name:letters[index].letter+' · '+VariableNames.of(axis.label)}));
+  // Observada y esperada de una casilla del cubo, guardadas en orden X, Y, Z, W.
+  const cubeCell=(cube,x,y,z=0,w=0)=>{
+    const [,columns,layers=1,cubes=1]=cube.dimensions.map(axis=>axis.options.length),at=((x*columns+y)*layers+z)*cubes+w;
+    return [cube.observed[at],cube.expected[at]];
+  };
+  const whole=value=>wholeNumber.format(value),decimal=value=>oneDecimal.format(value),count=value=>whole(value)+(value===1?' envío':' envíos');
+  let ticks=0;
+  // Se ve un solo valor de Z y de W a la vez: Z se cambia con una barra deslizante y W con botones. Todo lo que los sigue cambia junto.
+  function layerView([,,layers,cubes]){
+    const key=JSON.stringify([layers,cubes]),parts=[],follow=part=>{parts.push(part);part();};
+    if(view.place?.key!==key)view.place={key,z:0,w:0};
+    const place=view.place,go=change=>{Object.assign(place,change);parts.forEach(part=>part());};
+    const chosen=()=>[[layers,place.z],[cubes,place.w]].filter(([axis])=>axis).map(([axis,index])=>axis.name+': '+axis.options[index]);
+    function controls(parent){
+      if(!layers)return;
+      const nav=append(parent,'div'),last=layers.options.length-1,move=z=>go({z:Math.min(last,Math.max(0,z))});nav.className='layer-nav';
+      if(cubes){
+        const group=append(nav,'div');group.className='layer-cubes';group.setAttribute('role','group');group.setAttribute('aria-label',cubes.name);
+        append(group,'span',cubes.name+':');
+        const buttons=cubes.options.map((name,w)=>{
+          const button=append(group,'button',name);button.type='button';button.className='button button-outline';
+          button.addEventListener('click',()=>go({w}));return button;
+        });
+        follow(()=>buttons.forEach((button,w)=>button.setAttribute('aria-pressed',String(w===place.w))));
+      }
+      const title=append(nav,'p',layers.name+': '),name=append(title,'strong'),position=append(title,'small'),bar=append(nav,'div');bar.className='layer-bar';bar.hidden=!last;
+      const arrow=(mark,label,step)=>{
+        const button=append(bar,'button',mark);button.type='button';button.className='button button-outline';
+        button.title=label;button.setAttribute('aria-label',label);button.addEventListener('click',()=>move(place.z+step));return button;
+      };
+      const back=arrow('◀','Valor anterior',-1),range=append(bar,'input'),next=arrow('▶','Valor siguiente',1),marks=append(bar,'datalist');
+      Object.assign(range,{type:'range',min:0,max:last,step:1});marks.id='layer-ticks-'+(++ticks);range.setAttribute('list',marks.id);range.setAttribute('aria-label',layers.name);
+      layers.options.forEach((_,z)=>{append(marks,'option').value=String(z);});
+      range.addEventListener('input',()=>move(Number(range.value)));
+      follow(()=>{
+        name.textContent=layers.options[place.z];position.textContent=' ('+(place.z+1)+' de '+(last+1)+')';
+        range.value=String(place.z);range.setAttribute('aria-valuetext',layers.options[place.z]);
+        back.setAttribute('aria-disabled',String(!place.z));next.setAttribute('aria-disabled',String(place.z===last));
+      });
+    }
+    return {place,follow,chosen,controls};
+  }
+  // Eje con marcas redondas que cubre de low a high.
+  function roundAxis(low,high,least=0){
+    const rough=(high-low)/5||1,power=10**Math.floor(Math.log10(rough)),interval=Math.max(least,[1,2,5,10].find(step=>step*power>=rough*.999)*power);
+    return {interval,min:Math.floor(low/interval+1e-9)*interval,max:Math.ceil(high/interval-1e-9)*interval};
+  }
+  // Los mismos gráficos del cruce de dos preguntas, con el valor de Z que se ve. La escala sale de todos los valores para poder compararlos.
+  function layerCharts(parent,{axes,cell,formats,totals=true,unit='Envíos'},styles,layer){
+    const [rows,columns={options:['Promedio']},layers,cubes]=axes,options=axis=>axis.options.map(label=>({label}));
+    const grid=(z,w)=>rows.options.map((_,x)=>columns.options.map((_,y)=>cell(x,y,z,w)[0]));
+    const all=(cubes?.options||[null]).flatMap((_,w)=>(layers?.options||[null]).flatMap((_,z)=>grid(z,w))),flat=all.flat().filter(value=>value!=null);
+    const detail=(x,y,{z,w})=>{
+      const [value,base]=cell(x,y,z,w);
+      return [[rows,x],[columns,y]].map(([axis,index])=>axis.options[index]).join(' · ')+'\n'+(value==null?'Sin envíos':totals?count(value):unit+': '+formats[0](value)+' · '+count(base));
+    };
+    return styles.map(style=>{
+      const label=representations.find(input=>input.value===style).getAttribute('aria-label');append(parent,'h4',label);
+      const element=append(parent,'div');element.className='general-chart';element.dataset.layerChart=style;element.setAttribute('role','img');
+      element.style.height=(style==='heat'?Math.max(330,rows.options.length*46+170):400)+'px';
+      const high=Math.max(...(style==='stacked'?all.map(row=>row.reduce((sum,value)=>sum+value,0)):flat)),low=Math.min(...flat);
+      const chart=mountChart(element,narrow=>{
+        const option=ReportChartOptions.cross({row_options:options(rows),column_options:options(columns),table:{observed:grid(layer.place.z,layer.place.w)}},style);
+        option.tooltip={trigger:'item',renderMode:'richText',confine:true,formatter:({value,dataIndex,seriesIndex})=>style==='heat'?detail(value[1],value[0],layer.place):detail(dataIndex,seriesIndex,layer.place)};
+        if(style==='heat'){
+          const least=totals?0:low;Object.assign(option.visualMap,{min:least,max:Math.max(high,least+(totals?1:.01))});
+          option.series[0].label.formatter=({value})=>formats[0](value[2]);
+          option.grid.top=15;if(narrow)option.xAxis.axisLabel.rotate=60;
+        }else{
+          Object.assign(option.yAxis,{name:unit,nameTextStyle:{align:'left'},...roundAxis(Math.min(0,low),Math.max(0,high),totals?1:0)});
+          Object.assign(option.grid,{top:45,bottom:55});
+        }
+        return option;
+      });
+      layer.follow(()=>{element.setAttribute('aria-label',[label,...layer.chosen()].join('. '));chart.resize();});
+      return chart;
+    });
+  }
+  // Cada parte va en su propia tarjeta, con el mismo icono que el botón que la muestra.
+  const block=(parent,icon,title)=>{
+    const card=append(parent,'section'),heading=append(card,'h3'),mark=append(heading,'span',icon);
+    card.className='review-card relation-block';mark.className='relation-icon';mark.setAttribute('aria-hidden','true');
+    heading.append(title);return card;
+  };
+  function observedTables(parent,cube,letters,withExpected,layer){
+    const [rows,columns,layers,cubes]=cubeAxes(cube,letters),keep=withExpected?2:1;
+    append(parent,'p',(withExpected?'En cada casilla: arriba, los envíos observados; abajo, los que se esperarían si las preguntas no tuvieran relación.':'Cada casilla cuenta los envíos con esa combinación de respuestas.')
+      +(cube.multiple?' Con selección múltiple, un envío puede contar en más de una casilla.':'')
+      +(withExpected&&layers?' El resultado de arriba usa todos los valores de Z'+(cubes?' y W':'')+' juntos; la tabla muestra uno a la vez.':'')).className='field-hint';
+    layer.controls(parent);
+    const place=append(parent,'div');
+    layer.follow(()=>{
+      place.replaceChildren();
+      layerTable(place,{rows,columns,caption:layer.chosen().join(' · ')||(withExpected?'Observadas y esperadas':'Observadas')},
+        (x,y)=>cubeCell(cube,x,y,layer.place.z,layer.place.w).slice(0,keep),[whole,decimal]);
+    });
+    const unused=cube.dimensions.flatMap((axis,index)=>axis.unused.length?[letters[index].letter+': '+axis.unused.join(', ')]:[]);
+    if(unused.length)append(parent,'p','Sin mostrar, porque nadie las eligió: '+unused.join(' · ')+'.').className='field-hint';
+  }
+  // Chi-cuadrado del cubo: resultado, conclusión, curva, observadas y esperadas y, cerrado, cómo se calculó.
+  function cubeChi(box,cube,letters,names,layer){
+    const count=cube.dimensions.length,axes=letters.map(item=>item.letter),number=value=>associationNumber.format(value);
+    const frequencies=()=>{append(box,'h4','Frecuencias observadas y esperadas');observedTables(box,cube,letters,true,layer);};
+    if(!cube.df){
+      append(box,'p',cube.multiple?'No se calcula: hay selección múltiple y un envío puede estar en varias casillas. Para este caso usa el barajado.'
+        :cube.n?'No se puede calcular: todos dieron la misma respuesta en una de las preguntas.':'No se puede calcular: ningún envío tiene todas las respuestas.');
+      if(cube.n)frequencies();
+      return null;
+    }
+    if(cube.below_five)box.classList.add('chi-exploratory');
+    append(box,'p','χ² = '+number(cube.chi_square)+' · gl = '+cube.df+' · p '+(cube.p<.001?'':'= ')+probability(cube.p)).className='chi-comparison-values';
+    const related=cube.p<cube.alpha,conclusion=append(box,'p');
+    conclusion.className='chi-conclusion'+(related&&!cube.below_five?'':' shuffle-unclear');
+    append(conclusion,'strong',cube.below_five?'Solo como referencia: '+cube.below_five+' de '+cube.cells+' casillas esperan menos de 5 envíos y este resultado no es fiable. Guíate por el barajado.'
+      :related?(count===2?'Hay evidencia de relación entre las dos preguntas.':'Hay evidencia de que al menos dos de estas preguntas están relacionadas.')
+      :'No hay evidencia suficiente de relación. Eso no demuestra que no exista.');
+    const drawn=chiCurve(box,cube.curve,cube.below_five>0);
+    frequencies();
+    const how=append(box,'details');how.className='site-calculation-help';append(how,'summary','Ver cómo se calculó');
+    append(how,'p','Hipótesis de partida (H₀): '+names+' no tienen relación. Alternativa (H₁): '+(count===2?'tienen relación.':'al menos dos tienen relación.')+' Se rechaza H₀ si p es menor que '+number(cube.alpha)+'.');
+    append(how,'p','Esperada de cada casilla = total de '+axes.join(' × total de ')+' ÷ n'+['','²','³'][count-2]+'.');
+    append(how,'p','χ² = suma de (observada − esperada)² ÷ esperada, en las '+cube.cells+' casillas.');
+    append(how,'p','Grados de libertad = casillas − 1 − (opciones − 1) de cada pregunta = '+cube.cells+' − 1 − '+cube.dimensions.map(axis=>axis.options.length-1).join(' − ')+' = '+cube.df+'.');
+    return drawn;
+  }
+  // Envíos y promedio de la cantidad en cada grupo que tiene datos.
+  function groupTable(section,result,letters){
+    const scroll=append(section,'div'),table=append(scroll,'table'),head=append(append(table,'thead'),'tr'),body=append(table,'tbody');
+    scroll.className='table-scroll';table.className='group-table';
+    for(const label of [...letters.slice(0,-1).map(item=>item.letter+' · '+VariableNames.of(item.label)),'Envíos','Promedio'+(result.numeric.unit?' ('+result.numeric.unit+')':'')])append(head,'th',label).scope='col';
+    for(const cell of result.cells.filter(cell=>cell.numeric_n>0)){
+      const row=append(body,'tr');
+      for(const label of cell.labels)append(row,'th',label).scope='row';
+      append(row,'td',wholeNumber.format(cell.numeric_n));append(row,'td',associationNumber.format(cell.mean));
+    }
+  }
+  // Promedios en orden X, Y, Z, sin las opciones que no tienen datos.
+  function groupAverages(result,letters){
+    const sizes=result.dimensions.map(field=>field.options.length),used=sizes.map(()=>new Set());
+    const position=index=>sizes.map((size,axis)=>Math.floor(index/sizes.slice(axis+1).reduce((all,next)=>all*next,1))%size);
+    result.cells.forEach((cell,index)=>{if(cell.numeric_n>0)position(index).forEach((option,axis)=>used[axis].add(option));});
+    const kept=used.map(options=>[...options].sort((a,b)=>a-b));
+    return {axes:kept.map((options,axis)=>({letter:letters[axis].letter,name:letters[axis].letter+' · '+VariableNames.of(letters[axis].label),options:options.map(option=>result.dimensions[axis].options[option].label)})),
+      cell:(...at)=>{const cell=result.cells[kept.reduce((index,options,axis)=>index*sizes[axis]+options[at[axis]],0)];return cell.numeric_n?[cell.mean,cell.numeric_n]:[null,null];},
+      formats:[value=>associationNumber.format(value),count],totals:false,unit:'Promedio'+(result.numeric.unit?' ('+result.numeric.unit+')':'')};
+  }
+  // Relación entre 2, 3 o 4 preguntas: solo las partes marcadas.
+  function relationship(preview,query,{result,relation:{letters,available,reason,cube,magnitude}},shown){
+    const holder=append(preview,'div'),card=append(holder,'section'),drawn=[];holder.id='consultation-relation';card.className='review-card';
+    append(card,'h3',query.title);
+    for(const line of VariableNames.lines(letters.map(item=>item.label)))append(card,'p',line).className='original-question';
+    if(query.presentation.comment)append(card,'p',query.presentation.comment).className='report-prose';
+    lettersGuide(preview,letters);
+    if(!available){append(card,'p',reason);return;}
+    const joined=list=>list.map(item=>item.letter).join(', ').replace(/, ([^,]*)$/,(_,last)=>(last==='Y'?' e ':' y ')+last);
+    const charts=shown.representations.filter(style=>style!=='table'),tabled=shown.representations.includes('table');
+    if(cube){
+      const count=cube.dimensions.length,names=joined(letters),axes=cubeAxes(cube,letters),layer=layerView(axes);
+      append(card,'p','Base: '+wholeNumber.format(cube.n)+' envíos con respuesta en '+(count===2?'las dos preguntas':'las '+(count===3?'tres':'cuatro')+' preguntas')+'.');
+      if(count>2&&(shown.chi||shown.shuffle))append(card,'p','Las pruebas dicen si al menos dos están relacionadas, no cuáles: para saberlo, compáralas de a dos.'
+        +(count>3?' Con cuatro preguntas quedan '+cube.empty+' de '+cube.cells+' casillas vacías: sirve para mirar los datos, no para sacar conclusiones.':'')).className='field-hint';
+      if(shown.chi)drawn.push(cubeChi(block(holder,'χ²','Chi-cuadrado'),cube,letters,names,layer));
+      if(shown.shuffle){
+        const box=block(holder,'⇄','Barajado: ¿'+names+' tienen relación?');
+        drawn.push(shuffleBlock(box,cube.shuffle,{yes:count===2?'La relación no parece casualidad.':'Al menos dos de estas preguntas están relacionadas; no parece casualidad.',
+          no:count===2?'La relación puede ser casualidad: no alcanza para afirmarla.':'No alcanza para afirmar que estas preguntas estén relacionadas.'}));
+        if(cube.multiple)append(box,'p','Hay selección múltiple: el barajado mueve juntas todas las respuestas de cada envío.').className='field-hint';
+        append(box,'p',shuffleLimits).className='field-hint';
+      }
+      // Con chi-cuadrado las observadas ya salen junto a las esperadas.
+      const table=tabled&&!shown.chi;
+      if(cube.n&&(table||charts.length)){
+        const box=block(holder,'▦',table?(charts.length?'Tabla y gráficos':'Frecuencias observadas'):'Gráficos');
+        if(table)observedTables(box,cube,letters,false,layer);
+        else{
+          append(box,'p','Cantidad de envíos con cada combinación de respuestas.'+(cube.multiple?' Con selección múltiple, un envío puede contar en más de una.':'')).className='field-hint';
+          layer.controls(box);
+        }
+        drawn.push(...layerCharts(box,{axes,cell:(...at)=>cubeCell(cube,...at),formats:[whole]},charts,layer));
+      }
+    }
+    if(magnitude){
+      const last=letters.at(-1),name=VariableNames.of(last.label),groups=letters.slice(0,-1);
+      append(card,'p','Base: '+wholeNumber.format(magnitude.n??result.numeric_n)+' envíos con todos los datos.');
+      if(shown.shuffle){
+        const box=block(holder,'⇄','Barajado: ¿'+last.letter+' cambia según '+joined(groups)+'?');
+        drawn.push(shuffleBlock(box,magnitude,{measure:'H',subject:'una diferencia entre grupos igual o mayor que la real',
+          yes:name+' cambia de un grupo a otro; no parece casualidad.',no:'No alcanza para afirmar que '+name+' cambie de un grupo a otro.'}));
+        append(box,'p','H compara el orden de los valores entre '+(groups.length===1?'las opciones de X':'las combinaciones')+', así un valor muy alto no decide por sí solo. '+shuffleLimits).className='field-hint';
+      }
+      if(result.numeric_n&&(tabled||charts.length)){
+        const box=block(holder,'▦','Promedio de cada grupo'),data=groupAverages(result,groups),[rows,columns,layers]=data.axes,layer=layerView(data.axes);
+        layer.controls(box);
+        if(tabled&&!layers)groupTable(box,result,letters);
+        else if(tabled){
+          const place=append(box,'div');
+          layer.follow(()=>{place.replaceChildren();layerTable(place,{rows,columns,caption:layer.chosen()[0]+' · '+data.unit,totals:false},(x,y)=>data.cell(x,y,layer.place.z),data.formats);});
+        }
+        drawn.push(...layerCharts(box,data,charts,layer));
+      }
+    }
+    keepSize(drawn);
+  }
+  // Redibuja los gráficos al cambiar el tamaño de la ventana y los cierra al cambiar de consulta.
+  function keepSize(drawn,charts){
+    const resize=()=>drawn.forEach(item=>item?.resize());window.addEventListener('resize',resize);
+    dispose=()=>{window.removeEventListener('resize',resize);charts?.();drawn.forEach(item=>item?.dispose());};
+    dispose.resize=()=>{charts?.resize();resize();};
+  }
+  // El cruce llega completo, igual que en los reportes; aquí se deja solo lo marcado, cada parte en su tarjeta.
+  function comparison(holder,{result,html,curve,shuffle},{chi,shuffle:shuffled,representations:shown}){
     holder.innerHTML=html;
-    // As in the report editor: the comparison result goes right after the totals, before the long tables.
-    const summary=holder.querySelector(".chi-comparison"),intro=[...holder.querySelectorAll("section > p")].find(p=>p.textContent.startsWith("Conteo;"));
-    if(summary&&intro)intro.before(summary);
+    const find=(parent,selector,start)=>[...parent.querySelectorAll(selector)].find(element=>element.textContent.startsWith(start));
+    const card=holder.querySelector('section'),summary=card.querySelector('.chi-comparison'),detail=card.querySelector('.chi-square-details'),technical=card.querySelector('.cross-technical');
+    const help=card.querySelector('.stat-help'),chiHelp=[],data=[],drawn=[];
+    for(let item=find(help,'strong','¿Se puede ejecutar');item;item=item.nextElementSibling)chiHelp.push(item);
+    for(let item=find(card,':scope > p','Conteo;');item!==detail;item=item.nextElementSibling)data.push(item);
+    const [purpose,reading]=help.querySelectorAll('p');purpose.textContent='Describe los datos: no demuestra que una cosa cause la otra.';
+    if(!shown.includes('heat'))reading.textContent='Cada celda cuenta envíos con ambas respuestas.';
+    for(const expected of [...card.querySelectorAll('td > span')].filter(span=>span.textContent.startsWith('Esperada:'))){expected.previousElementSibling.remove();expected.remove();}
+    data[0].textContent='Cada celda: conteo y porcentajes de fila, de columna y del total. «Sin base» aparece cuando no hay envíos.';
+    if(chi){
+      const place=block(holder,'χ²','Chi-cuadrado'),table=(start,title)=>{const caption=find(detail,'caption',start);caption.textContent=title;return caption.closest('.table-scroll');};
+      const observed=table('Matriz de frecuencias observadas','Observadas (O)'),expected=table('Tabla de frecuencias esperadas','Esperadas (E); no son datos reales');
+      observed.previousElementSibling.remove();observed.previousElementSibling.remove();
+      place.append(summary);summary.querySelector('h3').remove();
+      if(curve?.points)drawn.push(chiCurve(summary,curve,result.table.exploratory));
+      append(summary,'h4','Frecuencias observadas y esperadas');
+      append(summary,'p','Observadas: los envíos reales. Esperadas: los que habría en cada casilla si las dos preguntas no tuvieran relación.').className='field-hint';
+      const pair=append(summary,'div');pair.className='cube-layers';pair.append(observed,expected);
+      const how=append(summary,'details');how.className='site-calculation-help';append(how,'summary','Ver cómo se calculó');
+      how.append(detail,...chiHelp);
+    }else{
+      detail.remove();chiHelp.forEach(item=>item.remove());
+      const percentages=help.querySelector('details');percentages.querySelector('summary').textContent='Cómo leer los porcentajes';percentages.lastElementChild.remove();
+      technical.querySelector('summary').textContent='Ver detalle técnico';
+      for(const line of technical.querySelectorAll('p'))if(!/^(Estados de pares|Huella)/.test(line.textContent))line.remove();
+      const memberships=find(card,':scope > p','Pertenencias a celdas');
+      if(memberships)memberships.textContent=memberships.textContent.replace(' Chi-cuadrado deshabilitado para selección múltiple.','');
+    }
     root.dataset.crossExploratory=String(!!result?.table?.exploratory);
-    holder.prepend(MultivariableTabulation.comparisonView(result,view));
-    const charts=window.ReportCharts(holder,{analysis:{result:{variables:[]}},crosses:[{result}]}),drawn=curve(holder,curveData,result?.table?.exploratory);
-    const resize=()=>drawn?.resize();window.addEventListener('resize',resize);
-    dispose=()=>{window.removeEventListener('resize',resize);charts();drawn?.dispose();};
-    dispose.resize=()=>{charts.resize();resize();};
+    if(shuffled&&shuffle?.status){
+      const box=block(holder,'⇄','Barajado');box.id='consultation-shuffle';
+      drawn.push(shuffleBlock(box,shuffle,{yes:'La relación no parece casualidad.',no:'La relación puede ser casualidad: no alcanza para afirmarla.'}));
+      append(box,'p',shuffleLimits+' Este bloque se ve solo aquí: todavía no se copia a los reportes.').className='field-hint';
+    }
+    const tabled=shown.includes('table');
+    if(shown.length)block(holder,'▦',!tabled?'Gráficos':shown.length>1?'Tabla y gráficos':'Tabla').append(...data);else data.forEach(item=>item.remove());
+    if(tabled)holder.prepend(MultivariableTabulation.comparisonView(result,view));
+    lettersGuide(holder,[{letter:'X',label:result.row_label,role:'filas'},{letter:'Y',label:result.column_label,role:'columnas'}]);
+    keepSize(drawn,window.ReportCharts(holder,{analysis:{result:{variables:[]}},crosses:[{result}]}));
   }
   function scatter(holder,result){
     result=VariableNames.chart(result);
@@ -330,9 +657,74 @@ function mountResultsConsultation(root) {
     }
     dispose=window.ReportCharts(holder,{advanced_charts:[result]});
   }
-  function tabulation(holder,result,query){
-    const chart={...result,title:query.title,id:'consulta',comment:query.presentation.comment};
-    holder.innerHTML=MultivariableTabulation.html(chart,0,document,true);
+  // Los gráficos de la tabulación con su título: barras agrupadas o apiladas, un punto por envío y promedios.
+  function tabulationCharts(holder,current){
+    const chart=current(),draw=()=>window.ReportCharts(holder,{advanced_charts:[current()]});
+    const heading=(before,text,note)=>{
+      const block=document.createElement('div');block.className='tabulation-chart-heading';append(block,'h4',text);
+      if(note)append(block,'p',note).className='field-hint';
+      before.before(block);return block;
+    };
+    const bars=holder.querySelector('[data-tabulation-metric="frequency"]'),means=holder.querySelector('[data-tabulation-metric="mean"]');
+    const multiple=chart.multiple?'Con selección múltiple, un envío puede contar en más de una combinación.':'';
+    if(!bars)return draw;
+    if(ReportChartOptions.tabulationGroups(chart)){
+      const block=heading(bars,'Barras: envíos por combinación',multiple),choices=append(block,'div');
+      choices.className='draft-actions';choices.setAttribute('role','group');choices.setAttribute('aria-label','Tipo de barras');
+      for(const [metric,label] of [['frequency','Agrupadas'],['stacked','Apiladas']]){
+        const button=append(choices,'button',label);button.type='button';button.className='button button-outline';
+        button.setAttribute('aria-pressed',String(metric===view.bars));
+        button.addEventListener('click',()=>{
+          view.bars=metric;bars.dataset.tabulationMetric=metric;
+          for(const other of choices.children)other.setAttribute('aria-pressed',String(other===button));
+          dispose();dispose=draw();
+        });
+      }
+      bars.dataset.tabulationMetric=view.bars;
+    }
+    if(chart.points?.points?.length){
+      const scroll=document.createElement('div'),points=append(scroll,'div'),{x}=ReportChartOptions.pointAxes(chart);
+      scroll.className='tabulation-points';points.className='general-chart';points.dataset.reportAdvanced='0';points.dataset.tabulationMetric='points';
+      points.style.minWidth=chart.dimensions[x].options.length*110+90+'px';
+      points.setAttribute('role','img');points.setAttribute('aria-label',chart.title+' · Un punto por envío; tabla equivalente disponible');
+      bars.after(scroll);
+      heading(scroll,'Puntos: cada punto es un envío','Base: '+chart.numeric_n+' envíos con todos los datos.'
+        +(chart.numeric_excluded?' No aparecen '+chart.numeric_excluded+' sin valor numérico.':'')+' La línea marca el promedio.'
+        +(multiple&&' Con selección múltiple, un envío puede aparecer en más de un punto.')
+        +(chart.strata?.length>1?' Este total junta envíos de distinto origen.':''));
+    }
+    if(means)heading(means,'Promedio por combinación');
+    return draw;
+  }
+  // Con tres o cuatro categorías se ve un solo valor de Z y de W. Los que no tienen envíos no se recorren: se nombran aparte.
+  function stepTabulation(holder,chart,showOrigins){
+    const place=holder.querySelector('[data-report-equivalent-table]'),named=VariableNames.chart(chart),fields=chart.dimensions.slice(2);
+    const filled=(option,axis)=>chart.cells.some(cell=>cell.frequency>0&&String(cell.codes[axis])===String(option.value));
+    const kept=fields.map((field,i)=>[...field.options.keys()].filter(index=>filled(field.options[index],i+2)));
+    const layer=layerView([,,...fields.map((field,i)=>({name:named.dimensions[i+2].label,options:kept[i].map(index=>field.options[index].label)}))]);
+    const groups=ReportChartOptions.tabulationGroups(chart),means=chart.cells.filter(cell=>cell.numeric_n>0).map(cell=>cell.mean);
+    const scale={frequency:roundAxis(0,Math.max(...chart.cells.map(cell=>cell.frequency)),1),
+      stacked:groups&&roundAxis(0,Math.max(...groups.labels.map((_,row)=>groups.values.reduce((sum,values)=>sum+(values[row]||0),0))),1),
+      mean:means.length?roundAxis(Math.min(0,...means),Math.max(0,...means)):null};
+    const current=()=>({...MultivariableTabulation.slice(chart,kept[0][layer.place.z],kept[1]?.[layer.place.w]),scale});
+    const top=document.createDocumentFragment();
+    append(top,'p','La tabla y los gráficos muestran un valor de Z'+(fields[1]?' y uno de W':'')+' a la vez. Los porcentajes son sobre todos los envíos válidos, no solo sobre los que se ven.').className='field-hint';
+    layer.controls(top);place.before(top);
+    const unused=fields.flatMap((field,i)=>kept[i].length<field.options.length
+      ?[chart.letters[i+2]+': '+field.options.filter((_,index)=>!kept[i].includes(index)).map(option=>option.label).join(', ')]:[]);
+    if(unused.length){const note=document.createElement('p');note.className='field-hint';note.textContent='Sin mostrar, porque no tienen envíos: '+unused.join(' · ')+'.';place.after(note);}
+    return {layer,current,tables(){
+      const fresh=document.createElement('div');fresh.innerHTML=MultivariableTabulation.html(current(),0,document,showOrigins);
+      place.replaceChildren(...fresh.querySelector('[data-report-equivalent-table]').childNodes);
+      for(const caption of place.querySelectorAll('[data-tabulation-combinations] caption'))caption.textContent+=' · '+layer.chosen().join(' · ');
+    }};
+  }
+  function tabulation(holder,result,query,{points,letters}){
+    const chart={...result,title:query.title,id:'consulta',comment:query.presentation.comment,points,letters:letters.map(item=>item.letter)};
+    // Con un solo origen, separar por origen repetiría las mismas tablas: basta con nombrarlo.
+    const origins=result.strata||[];
+    holder.innerHTML=MultivariableTabulation.html(chart,0,document,origins.length>1);
+    if(origins.length===1)append(holder.querySelector('section'),'p','Origen de todos los envíos: '+origins[0].origin+'.').className='field-hint';
     const options=document.createElement('details');options.className='combination-view-options';options.open=view.open;
     append(options,'summary','Opciones de vista');holder.prepend(options);
     options.addEventListener('toggle',()=>{view.open=options.open;});
@@ -341,35 +733,46 @@ function mountResultsConsultation(root) {
       input.type='checkbox';input.checked=view[key];wrapper.append(document.createTextNode(' '+label));
       input.addEventListener('change',()=>{view[key]=input.checked;MultivariableTabulation.updateCombinationView(holder,view);});
     }
-    MultivariableTabulation.updateCombinationView(holder,view);
-    dispose=window.ReportCharts(holder,{advanced_charts:[chart]});
+    const step=chart.available&&chart.dimensions.length>2?stepTabulation(holder,chart,origins.length>1):null;
+    const draw=tabulationCharts(holder,()=>step?step.current():chart);
+    const update=()=>{step?.tables();MultivariableTabulation.updateCombinationView(holder,view);dispose?.();dispose=draw();};
+    if(step)step.layer.follow(update);else update();
+    lettersGuide(holder,letters);
   }
   async function preview(){
     if(!canPreview())return;
     invalidate();
-    const token=serial,query=buildQuery(),active=frame;
+    const token=serial,query=buildQuery(),active=frame,relating=relational();
     busy=true;$('preview-button').disabled=true;$('status').textContent='Calculando…';
     try{
-      const response=await request(active.slug,'preview',{body:{frameId:active.id,query}});
+      const response=await request(active.slug,'preview',{body:{frameId:active.id,query,...(relating?{relation:true}:{})}});
       if(token!==serial)return;
-      const holder=$('preview');
-      if(query.type==='cross')comparison(holder,response);
-      else if(query.type==='scatter')scatter(holder,response.result);
-      else tabulation(holder,response.result,query);
-      last={frameId:active.id,query,expectedHash:response.hash};
-      $('save').disabled=false;$('report').disabled=false;
-      $('status').textContent='Vista previa de la consulta.';
+      painting=()=>{
+        const holder=$('preview'),parts={...tests(),representations:visibleRepresentations()};
+        dispose?.();dispose=null;holder.replaceChildren();
+        if(relating)relationship(holder,query,response,parts);
+        else if(query.type==='cross')comparison(holder,response,parts);
+        else if(query.type==='scatter')scatter(holder,response.result);
+        else tabulation(holder,response.result,query,response);
+      };
+      painting();
+      // Los reportes todavía no tienen el cubo, y un cruce guardado necesita al menos una representación.
+      const shown=chosenRepresentations(),storable=!relating&&(type!=='cross'||shown.length>0);
+      if(storable)last={frameId:active.id,query,expectedHash:response.hash};
+      $('save').disabled=$('report').disabled=!storable;
+      $('status').textContent=storable?'Vista previa de la consulta.':relating?'Vista previa. Esta comparación todavía no se guarda ni se añade al análisis.'
+        :'Vista previa. Para guardarla o añadirla al análisis, marca también Tabla o un gráfico.';
     }catch(error){if(token===serial)$('status').textContent=error.message;}
     finally{if(token===serial){busy=false;$('preview-button').disabled=!canPreview();}}
   }
   function associationTable(holder,pairs,labels){
     const table=append(append(holder,'div'),'table'),head=append(append(table,'thead'),'tr'),body=append(table,'tbody');
     table.parentElement.className='association-table';
-    for(const label of ['Preguntas','Relación (0 a 1)','Envíos','Confianza','Cruce'])append(head,'th',label).scope='col';
+    for(const label of ['Preguntas','Relación (0 a 1)','Envíos','Barajado','Chi-cuadrado','Cruce'])append(head,'th',label).scope='col';
     for(const pair of pairs){
       const row=append(body,'tr'),name=labels.get(pair.row)+' × '+labels.get(pair.column);
       append(row,'td',name);
-      append(row,'td',pair.v==null?'—':associationNumber.format(pair.v));append(row,'td',pair.n);append(row,'td',pair.note);
+      append(row,'td',pair.v==null?'—':associationNumber.format(pair.v));append(row,'td',pair.n);append(row,'td',shuffleVerdict(pair));append(row,'td',pair.note);
       const open=append(append(row,'td'),'button','Abrir');
       open.type='button';open.className='button button-outline';open.setAttribute('aria-label','Abrir el cruce '+name);
       open.addEventListener('click',()=>openPair(pair.row,pair.column));
@@ -380,10 +783,10 @@ function mountResultsConsultation(root) {
   }
   function drawMap(data,frameId){
     const holder=$('map-content'),labels=new Map(data.questions.map((question,index)=>[question.id,(index+1)+' · '+question.label]));
-    const related=data.pairs.filter(pair=>pair.v!=null),reliable=related.filter(pair=>pair.reliable).length;
-    $('map-status').textContent=data.questions.length+' preguntas · '+data.pairs.length+' pares · '+reliable+' con datos suficientes.';
+    const related=data.pairs.filter(pair=>pair.v!=null),clear=related.filter(pair=>pair.p<.05).length,reliable=related.filter(pair=>pair.reliable).length;
+    $('map-status').textContent=data.questions.length+' preguntas · '+data.pairs.length+' pares · '+clear+(clear===1?' no parece':' no parecen')+' casualidad según el barajado · '+reliable+' con datos suficientes para chi-cuadrado.';
     if(!related.length){append(holder,'p','Todavía no hay respuestas suficientes para comparar preguntas.');return {frameId,resize(){},dispose(){}};}
-    append(holder,'p','✓ = datos suficientes. Sin ✓ = poco fiable, porque hay pocos datos (alguna frecuencia esperada es menor de 5). Gris = sin calcular o la misma pregunta.').className='field-hint';
+    append(holder,'p','✓ = no parece casualidad según el barajado (p menor que 0,05). Sin ✓ = puede ser casualidad. Gris = sin calcular o la misma pregunta. Aquí se hacen 2.000 mezclas por pareja; al abrir el cruce, 10.000.').className='field-hint';
     const element=append(append(holder,'div'),'div');
     element.parentElement.className='association-scroll';element.className='association-chart';
     element.style.height=(data.questions.length*26+90)+'px';element.style.maxWidth=(data.questions.length*70+300)+'px';
@@ -393,8 +796,8 @@ function mountResultsConsultation(root) {
     chart.on('click',({data:{value:[column,row]}})=>openPair(data.questions[row].id,data.questions[column].id));
     window.addEventListener('resize',resize);
     append(holder,'h3','Las relaciones más fuertes');
-    append(holder,'p','Primero las que tienen datos suficientes y una relación de 0,10 o más; después, las poco fiables. Al comparar tantos pares, algunos parecen relacionados solo por casualidad. Abre el cruce antes de sacar una conclusión; relación no significa causa.');
-    associationTable(holder,data.strongest,labels);
+    append(holder,'p','Primero las más difíciles de atribuir a la casualidad y, si empatan, las de relación más fuerte (0,10 o más). Ojo: '+(related.length<20?'al comparar varios pares, alguno puede pasar la prueba solo por azar':'al comparar '+related.length+' pares, cerca de '+Math.round(related.length*.05)+' pueden pasar la prueba solo por azar')+'. Abre el cruce antes de sacar una conclusión; relación no significa causa.');
+    if(data.strongest.length)associationTable(holder,data.strongest,labels);else append(holder,'p','Ningún par pasa la prueba.');
     const details=append(holder,'details');append(details,'summary','Ver todos los pares en una tabla');
     associationTable(details,data.pairs,labels);
     return {frameId,resize,dispose(){window.removeEventListener('resize',resize);chart.dispose();}};
@@ -598,15 +1001,17 @@ function mountResultsConsultation(root) {
   });
   for(const input of [...representations,$('independent'),$('exploratory')]){
     input.addEventListener('change',()=>{
-      schedulePreview();renderQuestions();
+      if(relational())repaint();else schedulePreview();
+      renderQuestions();
     });
   }
   function currentPreview(){
     return {...last,query:{...last.query,presentation:{...last.query.presentation,nonzero:view.nonzero,group:view.group}}};
   }
   $('preview-button').addEventListener('click',preview);
+  $('shuffle-tile').addEventListener('click',()=>{view.shuffle=!view.shuffle;syncIndependenceTile();repaint();});
   $('independence-tile').addEventListener('click',()=>{
-    const check=$('independent');if(check.disabled)return;
+    const check=$('independent');
     check.checked=!check.checked;check.dispatchEvent(new Event('change',{bubbles:true}));
   });
   $('save').addEventListener('click',()=>{
@@ -678,5 +1083,5 @@ function mountResultsConsultation(root) {
   renderQuestions();renderSaved();
   return {frameId:frame.id,resize:()=>{dispose?.resize?.();mapView?.resize();},dispose:()=>{invalidate();closeMapView();}};
 }
-if(typeof module!=='undefined')module.exports={associationMapOption,chiCurveOption};
+if(typeof module!=='undefined')module.exports={associationMapOption,chiCurveOption,shuffleOption};
 if(typeof document!=='undefined')mountResultsConsultation(document.querySelector('[data-consultation]'));

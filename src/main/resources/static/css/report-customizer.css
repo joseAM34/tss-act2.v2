@@ -38,7 +38,7 @@
 
 .cross-independence-control{margin-top:14px}.cross-independence-control button[aria-pressed="true"]{background:var(--teal-light);border-color:var(--teal)}.cross-independence-control p{margin-top:8px}
 
-.cross-independence-control button[data-cross-independence]{display:inline-flex;flex-direction:column;align-items:center;justify-content:flex-start;position:relative;gap:2px;width:65px;min-height:50px;padding:4px 3px;font-size:.61rem;line-height:1.15;border:1px solid #9cb1bd;border-radius:4px;background:#fff;color:#17384d;overflow-wrap:anywhere;white-space:normal}.cross-independence-control button[data-cross-independence] .representation-icon{font-size:1.2rem;line-height:1.1}.cross-independence-control button[data-cross-independence][aria-pressed="true"]{background:#146f69;border-color:#146f69;color:#fff;box-shadow:0 0 0 1px #b9e6dc,0 1px 4px #146f6926;font-weight:700}.cross-independence-control button[data-cross-independence][aria-pressed="true"]::after{content:'✓';position:absolute;top:2px;right:3px;font-size:.6rem}
+.cross-independence-control button:is([data-cross-independence],[data-cross-shuffle]){display:inline-flex;flex-direction:column;align-items:center;justify-content:flex-start;position:relative;gap:2px;width:65px;min-height:50px;padding:4px 3px;font-size:.61rem;line-height:1.15;border:1px solid #9cb1bd;border-radius:4px;background:#fff;color:#17384d;overflow-wrap:anywhere;white-space:normal}.cross-independence-control button:is([data-cross-independence],[data-cross-shuffle]) .representation-icon{font-size:1.2rem;line-height:1.1}.cross-independence-control button:is([data-cross-independence],[data-cross-shuffle])[aria-pressed="true"]{background:#146f69;border-color:#146f69;color:#fff;box-shadow:0 0 0 1px #b9e6dc,0 1px 4px #146f6926;font-weight:700}.cross-independence-control button:is([data-cross-independence],[data-cross-shuffle])[aria-pressed="true"]::after{content:'✓';position:absolute;top:2px;right:3px;font-size:.6rem}
 
 .cross-candidate{position:relative;padding-right:38px}.cross-test-compatibility{position:absolute;right:10px;bottom:10px;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;font-size:16px;font-weight:700;line-height:1;background:#f9eeee;color:#98412e;cursor:help}.cross-test-compatibility[data-compatible="true"]{background:#dcefe6;color:#126f67}
 
@@ -63,6 +63,9 @@
 #toggle-report-crosses, #tabulation-toggle { margin-top: .4rem; padding: .35rem .65rem; }
 #cross-selection-status:empty { display: none; }
 .combination-view-options { margin: .5rem 0 1rem; }
+.tabulation-chart-heading { margin: 1.5rem 0 .5rem; }
+.tabulation-chart-heading .button[aria-pressed="true"] { background: #17324d; color: #fff; }
+.tabulation-points { overflow-x: auto; }
 .combination-view-options > label { display: block; margin: .4rem 0; }
 .combination-view-options > summary { cursor: pointer; }
 [data-consultation] #consultation-questions { max-height: 54vh; overflow-y: auto; margin-bottom: 1rem; }
@@ -94,6 +97,38 @@
   [data-consultation] .custom-columns > .custom-scroll { max-height: calc(100dvh - 24px); }
 }
 #consultation-mode button[aria-pressed="true"] { background: var(--teal-light); border-color: var(--teal); }
+.cross-independence-control button[data-cross-shuffle]:disabled { opacity: .5; cursor: not-allowed; }
+.cross-independence-control button[data-cross-shuffle] { margin-left: .35rem; vertical-align: top; }
+.chi-conclusion.shuffle-unclear { background: #f1f3f2; border-left-color: #8a979e; }
+.cross-independence-control button[data-cross-independence] { width: 78px; }
+.relation-block > h3 { display: flex; align-items: center; gap: .6rem; }
+.relation-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 2.1rem; height: 2.1rem; padding-inline: .35rem; border-radius: 6px; background: #146f69; color: #fff; font-size: 1.05rem; }
+.relation-block .chi-comparison { margin: 0; padding: 0; border: 0; }
+.group-table thead th:nth-last-child(-n+2) { text-align: right; }
+.group-table td { text-align: right; font-variant-numeric: tabular-nums; }
+/* Barra de Z y botones de W: acompañan a la tabla y a los gráficos al bajar por la tarjeta. */
+.layer-nav { position: sticky; top: 0; z-index: 6; margin-block: .75rem 1rem; padding: .7rem .9rem; border: 1px solid #b9d5cd; border-radius: 8px; background: #eef6f3; box-shadow: 0 3px 8px #17324d14; }
+.layer-nav p { margin: 0 0 .35rem; }
+.layer-nav p strong { color: #126f67; font-size: 1.05rem; }
+.layer-nav p small { color: #5c6a72; }
+.layer-bar { display: flex; align-items: center; gap: .6rem; }
+.layer-bar[hidden] { display: none; }
+.layer-nav .layer-bar input[type="range"] { flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0; accent-color: #146f69; cursor: pointer; }
+.layer-nav .button { min-height: 2.2rem; padding: .3rem .75rem; font-size: .8rem; }
+.layer-nav .button[aria-disabled="true"] { opacity: .4; cursor: default; }
+.layer-cubes { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; max-height: 6.5rem; margin-bottom: .6rem; overflow-y: auto; }
+.layer-cubes > span { margin-right: .3rem; font-size: .86rem; }
+.layer-cubes .button[aria-pressed="true"] { border-color: #146f69; background: #146f69; color: #fff; }
+.axis-letters { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; padding: .7rem 1rem; background: #eef6f3; border-radius: 8px; }
+.axis-letters strong { color: var(--teal); }
+.cube-layers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; margin-block: .5rem 1rem; }
+.cube-layers > .table-scroll { max-width: 100%; }
+.cube-table caption { padding: .45rem .7rem; text-align: left; font-weight: 700; }
+.cube-table thead th:not(:first-child) { text-align: right; }
+.cube-table td { text-align: right; font-variant-numeric: tabular-nums; }
+.cube-table td > span, .cube-table td > small { display: block; }
+.cube-table td > span { font-weight: 700; }
+.cube-table td > small { color: #5c6a72; }
 .association-scroll { overflow-x: auto; margin-block: 1rem 1.5rem; }
 .association-chart { min-width: 720px; }
 .association-chart canvas { cursor: pointer; }

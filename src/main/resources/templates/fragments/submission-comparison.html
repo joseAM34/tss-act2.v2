@@ -1,0 +1,18 @@
+<!DOCTYPE html><html lang="es" xmlns:th="http://www.thymeleaf.org">
+<body>
+<details class="submission-compare" th:fragment="table(comparison, open)" th:open="${open}" data-submission-compare>
+  <summary th:text="${'Comparar todos los datos · ' + (comparison.differentQuestions == 0 ? 'las ' + comparison.questions + ' preguntas tienen la misma respuesta' : comparison.differentQuestions + ' de ' + comparison.questions + ' preguntas con respuesta distinta')}"></summary>
+  <p th:if="${comparison.members.size() > comparison.columns.size()}" th:text="${'Se comparan los primeros ' + comparison.columns.size() + ' de ' + comparison.members.size() + ' envíos.'}"></p>
+  <label class="submission-compare-filter"><input type="checkbox" data-only-different> Ver solo lo que cambia</label>
+  <div class="table-scroll submission-compare-scroll" tabindex="0" role="region" aria-label="Datos de los envíos, uno al lado del otro">
+    <table>
+      <thead><tr><th scope="col">Dato</th>
+        <th scope="col" th:each="m : ${comparison.columns}"><span th:text="${m.title()}"></span><small th:text="${m.shownDate()}"></small>
+          <a class="text-link" th:if="${m.stored()}" th:href="@{/admin/respuestas/{id}(id=${m.responseId})}" target="_blank" rel="noopener">Abrir envío</a></th></tr></thead>
+      <tbody><tr th:each="line : ${comparison.lines}" th:attr="data-different=${line.different}">
+        <th scope="row"><span th:text="${line.label}"></span><small th:unless="${line.question}">Dato del archivo, no es una pregunta</small><small class="submission-different" th:if="${line.different}">≠ distinto</small></th>
+        <td th:each="value : ${line.values}" th:text="${value}"></td></tr></tbody>
+    </table>
+  </div>
+</details>
+</body></html>

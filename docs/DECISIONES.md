@@ -534,7 +534,7 @@ Por decisión del equipo (sin aprobación institucional), para que la herramient
 - **Envío idéntico:** un envío público con exactamente las mismas respuestas que otro de la misma encuesta se rechaza antes de guardarse, con el aviso «Ya existe un envío con exactamente las mismas respuestas…». No se guarda nada y no se borra el envío anterior. Para ser idéntico deben coincidir todas las preguntas respondidas (al menos tres); las mayúsculas, los espacios repetidos y el orden de una selección múltiple no distinguen un envío de otro. Las encuestas administrables se comparan entre todas sus versiones; el catálogo inicial, por su slug. Motivo: un envío idéntico no aporta información nueva, así que no es otra participación. La política de varias participaciones distintas (D13) sigue pendiente.
 - **Reintento técnico:** recargar o pulsar dos veces el mismo formulario sigue devolviendo el envío ya guardado, como antes.
 - **Mismo contacto con respuestas distintas, o casi todas las respuestas iguales:** no se rechazan. Se guardan y quedan para revisión en `/admin/duplicados`. «Casi todas» significa al menos 10 preguntas respondidas por alguno de los dos envíos y el 90 % o más con el mismo valor; una pregunta respondida solo por uno cuenta como diferencia. Puede tratarse de una corrección o de otra persona de la misma organización, así que no se decide de forma automática.
-- **Importaciones:** no pasan por el rechazo automático. Los originales se conservan y el aviso de coincidencias al importar sigue igual.
+- **Importaciones:** no pasan por el rechazo automático. Los originales se conservan y el aviso de coincidencias al importar sigue igual. Actualizado el 2026-12-27: ver «Repetidos a la vista antes de importar».
 - **Duplicado confirmado:** el administrador elige qué envío del par deja de contar (el nuevo o el anterior) o registra que son distintos. Cada decisión se guarda como revisión ordenada en `response_duplicate_decision` (V34), con autor y hora, y cambiar de opinión añade otra fila. Los conjuntos que se preparen después de la decisión (Resultados, cortes, cruces y reportes) excluyen ese envío. En `members` queda con `included: false`, `exclusion_reason: DUPLICADO_CONFIRMADO` y la referencia y huella de la decisión; en los resultados totales se lista en `excluded_duplicates`. Un corte pasado se reproduce con la decisión vigente en ese momento. Los conjuntos, consultas y reportes ya guardados no cambian, y el envío nunca se borra.
 - Las decisiones tomadas antes de V34 se registran desde la migración, no de forma retroactiva. Si eran «duplicado», excluyen el envío más reciente del par.
 - El espacio de la encuesta (Resumen, Resultados, Reportes y Análisis automático) avisa cuántos envíos de la versión no cuentan por un duplicado confirmado, con un enlace a la revisión.
@@ -602,7 +602,7 @@ El docente pidió mejorar el trabajo final en concordancia con los planes de mej
 - **CP-C4-36 y CP-C4-40:** el formulario y el servidor rechazan los textos formados solo por símbolos. «C++», «.NET» y las tildes se aceptan. Un texto con letras pero sin sentido no se detecta: se revisa a mano. La importación histórica no aplica esta regla.
 - **CP-C3-28:** la agrupación de herramientas viene con la aplicación (`dictionaries/herramientas-tecnologicas.txt`) y se ofrece con un botón en las dos preguntas abiertas de tecnología. No se aplica sola: el administrador la revisa y la guarda. Si una pregunta de texto tiene un diccionario privado guardado con coincidencias, Resultados abre con sus temas, de mayor a menor, y deja la cobertura («Con respuesta / Sin respuesta») debajo. Detalle en `DICCIONARIO_HERRAMIENTAS_CP-C3-28.md`.
 
-Los archivos históricos no tienen las preguntas nuevas: se importan en una versión sin «Preparar para recibir respuestas nuevas». Quedan fuera de este cambio CP-C3-30 (relación con ARCU-SUR, que va en el informe) y CP-C5-49 (respaldos de campo). No hay migraciones nuevas ni aprobación metodológica o institucional, y el Grupo 12 no volvió a auditar.
+Los archivos históricos no tienen las preguntas nuevas: se importan en una versión sin «Preparar para recibir respuestas nuevas» (desde el 2026-12-28 la aplicación la elige sola). Quedan fuera de este cambio CP-C3-30 (relación con ARCU-SUR, que va en el informe) y CP-C5-49 (respaldos de campo). No hay migraciones nuevas ni aprobación metodológica o institucional, y el Grupo 12 no volvió a auditar.
 
 ## 2026-12-26 — Nombres cortos de las preguntas en resultados y reportes
 
@@ -612,3 +612,48 @@ Por indicación del usuario, las preguntas de las encuestas de titulados y de em
 - En Resultados, el campo «Título para el reporte» viene lleno con ese nombre y se puede cambiar. Un título borrado a propósito vuelve a la pregunta completa. Relacionamiento, los reportes, Word, Excel y CSV usan los mismos nombres.
 - La pregunta completa queda siempre a la vista, debajo o junto al nombre, cuando es distinta.
 - Son solo de presentación. No cambian el formulario público, la importación, las respuestas, los cálculos, los datos congelados ni las huellas de los reportes ya guardados. No hay migraciones nuevas.
+
+## 2026-12-27 — Repetidos a la vista antes de importar
+
+Por indicación del usuario: los envíos repetidos se muestran con todos sus datos antes de quitarlos, se pueden decidir desde antes de importar y la herramienta avisa de ellos. Amplía el caso CP-C4-38. El motivo es que las coincidencias de un archivo importado se avisaban al confirmar, pero no quedaban en «Envíos duplicados», así que no se podían revisar después.
+
+- **Antes de importar:** las filas relacionadas se muestran por grupo, con todas sus preguntas y las demás columnas con datos lado a lado. En cada grupo se elige contar solo el más reciente, contar todos, decidir envío por envío o decidir después. Detalle en `IMPORTACION_CSV.md`.
+- **Después de importar:** toda coincidencia queda registrada en `/admin/duplicados`, decidida o pendiente. La revisión pasa a ser por grupo, con la misma comparación, y se puede cambiar. Cada cambio añade una revisión con autor y hora.
+- **Archivos importados antes de este control:** al iniciar la aplicación se buscan sus repetidos y quedan como pendientes. «Buscar repetidos en los envíos guardados» repite la búsqueda en todas las encuestas. Buscar no cambia qué envíos cuentan.
+- **Avisos:** la barra de administración cuenta grupos pendientes, no pares. También avisan la página del archivo importado y el espacio de la encuesta.
+- **Qué relaciona a dos envíos importados:** el mismo correo, teléfono, LinkedIn, usuario o nombre; o al menos 10 preguntas con el 90 % o más igual. Con menos preguntas no se avisa por respuestas iguales, porque coincidir es normal. El nombre de la organización no relaciona envíos: varias personas pueden trabajar en la misma empresa.
+- **Límites:** coincidir no demuestra que sea la misma persona. Nada se marca solo, nada se borra y siempre cuenta al menos un envío de cada grupo. «El más reciente» usa la fecha de respuesta de la fuente y no se ofrece si falta alguna o hay empate.
+- No hay migraciones nuevas: se usan las tablas de V33 y V34. No implica aprobación metodológica ni institucional; las varias participaciones distintas (D13) siguen pendientes.
+
+## 2026-12-28 — El archivo oficial se importa sin adaptar años ni desempleo
+
+Por indicación del usuario. Las versiones para recibir respuestas nuevas piden los años de vida profesional como número y el desempleo en meses (CP-C4-32), y añaden preguntas que el Excel oficial no tiene. Al importar ese Excel en una de ellas, el panel pedía adaptar esas preguntas a mano.
+
+- **Al subir el archivo:** si trae las preguntas de una de las dos encuestas oficiales y la versión elegida las pide de otra forma, el lote se registra en la versión publicada de la misma encuesta que tiene las preguntas como vienen en el archivo. Si no existe, se publica una sin activarla. Un aviso nombra la versión elegida, la usada y cada campo que cambia. En titulados: los años y el desempleo, que se guardan como vienen, y el financiamiento del posgrado futuro, que no se incluye. En empleadores: el cargo de quien responde y el otro cargo, que no se incluyen.
+- **La versión elegida no cambia:** conserva sus preguntas, su enlace y sus respuestas. Los años y el desempleo se guardan con el texto del archivo; no se convierten a números, porque la unidad no siempre consta.
+- **Solo se deshace lo que añadió la recolección:** una pregunta editada por el administrador se conserva. No se cambia de versión si el archivo trae alguna de las preguntas nuevas, si no coincide al menos la mitad de las preguntas o si no quedan menos diferencias.
+- **Lotes que ya estaban a medio adaptar:** en lugar del panel aparece «Usar las preguntas del archivo», con la lista de lo que cambia.
+- **Con un borrador en edición** no se publica nada: el lote queda en la versión elegida y se pide publicar o descartar el borrador.
+- **Panel de diferencias:** sigue para las diferencias reales. Cada caso muestra un icono y su efecto: «Faltan columnas · Se eliminarán campos», «Sobran columnas · Se añadirán campos» y «Formato incorrecto · Se ajustarán campos». La casilla dice «Aplicar».
+- No hay migraciones nuevas. No implica aprobación metodológica ni institucional, y las versiones siguen sin fusionarse en un mismo conjunto.
+
+## 2026-12-28 — Puntos por envío y barras apiladas en Tabulaciones
+
+Por indicación del usuario, la vista previa de **Resultados → Tabulaciones** muestra los dos gráficos recomendados para el análisis exploratorio de tres variables: un punto por envío con color por grupo, y barras apiladas. Las barras agrupadas siguen siendo la vista inicial.
+
+- El servidor calcula los puntos y los promedios desde el mismo conjunto de la consulta; el navegador solo los dibuja. No llevan identificadores.
+- No cambian la tabla, los cálculos, las huellas ni los reportes guardados. Los reportes conservan sus gráficos de siempre.
+- Es descriptivo: no prueba causa ni relación. No hay migraciones nuevas. Detalle en `TABULACION_MULTIVARIABLE.md`.
+
+## 2026-12-29 — Prueba por barajado, cubo de observadas y esperadas y letras X, Y, Z, W
+
+Por indicación del usuario, que pidió una forma de revisar la relación entre preguntas que no tuviera el límite de chi-cuadrado (todas las esperadas de 5 o más) y que sirviera para tres preguntas.
+
+- **Barajado:** botón junto a «χ² Independencia». Mezcla las respuestas ya registradas entre los mismos envíos y cuenta cuántas mezclas igualan o superan la relación real. No genera respuestas. Pearson se conserva y sigue visible.
+- **Mapa de asociaciones:** la marca ✓ pasa a significar «no parece casualidad según el barajado». Los datos suficientes para chi-cuadrado quedan en su propia columna.
+- **Cubo:** letras X, Y, Z y W, tablas de observadas y esperadas por capa, chi-cuadrado del cubo y barajado; con una magnitud, si cambia entre las combinaciones.
+- **Cada cosa en su lugar**, después de que el usuario viera pruebas repetidas en dos pantallas: Tabulaciones muestra los datos (tablas, promedios, gráficos y letras) y Relacionamiento prueba la relación, ahora con dos, tres o cuatro preguntas. Lo que no está marcado no sale. Chi-cuadrado (con sus observadas y esperadas), barajado y tabla con gráficos van en tarjetas separadas. Los reportes conservan el detalle completo.
+- **Un valor de Z a la vez.** El usuario pidió tablas y gráficos en 2D bien visibles, sin mostrar juntas todas las tablas de Z: Z se cambia con una barra deslizante y W con botones. El mapa de calor y las barras sirven ahora también con tres y cuatro preguntas. Un primer dibujo en 3D se descartó. Se aplica en Relacionamiento y, con otra autorización del mismo día, en Tabulaciones. Los reportes no cambian y conservan todas las combinaciones.
+- **Nivel 0,05**, el mismo del cruce. Es exploratorio: no hay ajuste por la cantidad de pares, y la pantalla dice cuántos podrían pasar por azar.
+- **Límites:** supone que los envíos son independientes, lo que no está comprobado en campo. No mide fuerza ni demuestra causa. Con cuatro preguntas no se recomiendan conclusiones.
+- Solo en pantalla: no cambia resultados, huellas, configuraciones guardadas ni reportes. No hay migraciones nuevas ni implica aprobación metodológica o institucional.

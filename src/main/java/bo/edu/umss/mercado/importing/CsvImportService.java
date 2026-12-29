@@ -1,6 +1,9 @@
 package bo.edu.umss.mercado.importing;
 
 import bo.edu.umss.mercado.data.*;
+import bo.edu.umss.mercado.response.DuplicateReviewService;
+import bo.edu.umss.mercado.response.StoredSubmissions;
+import bo.edu.umss.mercado.response.SubmissionComparison;
 import bo.edu.umss.mercado.response.SurveyResponseRepository;
 import bo.edu.umss.mercado.survey.*;
 import java.time.*;
@@ -31,15 +34,28 @@ public class CsvImportService {
     public record Row(int number,List<String> cells,ValidationResult validation,Map<String,String> errors,String externalDate,String externalId) {}
     public record Candidate(String batchId,String fileName,String versionId,String reason,int matchingRows) {}
     public record Preview(String batchId,String revisionId,String hash,List<Row> rows,List<String> issues,int overlaps,List<Candidate> candidates,
-                          List<ImportCoincidences.Review> coincidences,boolean valid) {}
+                          List<ImportCoincidences.Review> coincidences,List<ImportCoincidences.Group> groups,boolean valid) {}
+    /** Un grupo de coincidencias de la vista previa con todos los datos de sus envíos. */
+    public record GroupView(ImportCoincidences.Group group,SubmissionComparison.Comparison comparison) {}
+    /**
+     * Decisión sobre un grupo antes de importar. {@code mode}: RECIENTE (solo cuenta el más reciente), TODOS (son
+     * distintos), ELEGIR (envío por envío) o DESPUES (se importan y el grupo queda pendiente). Con ELEGIR, cada fila es
+     * CONTAR, NO_CONTAR u OMITIR y cada envío ya guardado, CONTAR o NO_CONTAR.
+     */
+    public record GroupChoice(String mode,Map<Integer,String> rows,Map<String,String> responses) {}
+    /** Resultado de esas decisiones: filas que no se importan y envíos decididos (true si cuentan). */
+    private record Selection(SortedSet<Integer> skipped,Map<Integer,Boolean> rows,Map<String,Boolean> responses) {
+        List<Integer> uncounted(){return rows.entrySet().stream().filter(e->!e.getValue()).map(Map.Entry::getKey).sorted().toList();}
+    }
     public record Summary(String id,String fileName,String versionId,String createdAt) {}
     private final JdbcTemplate jdbc;
     private final SurveyPublicationService publications;
     private final SurveyResponseRepository responses;
     private final CaptureStore captures;
     private final SurveyValidator validator;
-    public CsvImportService(JdbcTemplate jdbc,SurveyPublicationService publications,SurveyResponseRepository responses,CaptureStore captures,SurveyValidator validator) {
-        this.jdbc=jdbc; this.publications=publications; this.responses=responses; this.captures=captures; this.validator=validator;
+    private final DuplicateReviewService duplicates;
+    public CsvImportService(JdbcTemplate jdbc,SurveyPublicationService publications,SurveyResponseRepository responses,CaptureStore captures,SurveyValidator validator,DuplicateReviewService duplicates) {
+        this.jdbc=jdbc; this.publications=publications; this.responses=responses; this.captures=captures; this.validator=validator; this.duplicates=duplicates;
     }
     @Transactional
     public String upload(String versionId,String filename,byte[] bytes,String delimiter,String platform,String actor) {
@@ -182,27 +198,98 @@ public class CsvImportService {
             if(same || count>0) candidates.add(new Candidate((String)row.get("id"),(String)row.get("file_name"),(String)row.get("version_id"),same?"MISMO_ORIGINAL_EXACTO":"FILAS_ORIGINALES_COINCIDENTES",count));
         }
         boolean valid=issues.isEmpty() && rows.stream().allMatch(r -> r.errors().isEmpty());
-        var coincidences=ImportCoincidences.find(jdbc,b,rows,questions,this::batch);
+        var found=ImportCoincidences.find(duplicates.stored(),version.surveyId(),b,rows,questions); var coincidences=found.reviews();
         var fingerprint=map("batch_id",batchId,"source_hash",b.sourceHash(),"source_selection",b.delimiter(),"publication_hash",version.hash(),"mapping_id",revisionId,"mapping_hash",revision.hash(),"rows",rows,"issues",issues,"overlap_candidates",candidates);
         if(!coincidences.isEmpty())fingerprint.put("coincidences",coincidences);
-        return new Preview(batchId,revisionId,CanonicalJson.hash(fingerprint),List.copyOf(rows),List.copyOf(issues),candidates.size(),List.copyOf(candidates),coincidences,valid);
+        return new Preview(batchId,revisionId,CanonicalJson.hash(fingerprint),List.copyOf(rows),List.copyOf(issues),candidates.size(),List.copyOf(candidates),coincidences,found.groups(),valid);
+    }
+    /** Los grupos de envíos parecidos de la vista previa, con todos sus datos lado a lado. */
+    public List<GroupView> comparisons(Preview preview) {
+        if(preview.groups().isEmpty()) return List.of();
+        var b=batch(preview.batchId()); var mapping=revision(b.id(),preview.revisionId()).mapping(); var questions=publications.get(b.versionId()).content().definition().questions();
+        var excluded=duplicates.excluded();
+        var stored=duplicates.stored().members(preview.groups().stream().flatMap(g->g.responseIds().stream()).toList(),id->!excluded.contains(id));
+        var rows=new HashMap<Integer,Row>(); preview.rows().forEach(r->rows.put(r.number(),r));
+        return preview.groups().stream().map(group->{
+            var members=new ArrayList<SubmissionComparison.Member>();
+            for(int number:group.rows()) {
+                var row=rows.get(number); var cells=new LinkedHashMap<String,SubmissionComparison.Cell>();
+                for(var question:questions) {
+                    var texts=row.validation().answers().getOrDefault(question.id(),List.of()).stream()
+                            .map(value->question.options().stream().filter(o->o.value().equals(value)).map(Question.Option::label).findFirst().orElse(value)).toList();
+                    cells.put(StoredSubmissions.question(question.id()),new SubmissionComparison.Cell(question.label(),
+                            SubmissionComparison.text(texts,String.valueOf(row.validation().states().get(question.id()))),true));
+                }
+                cells.putAll(StoredSubmissions.sourceCells(b.table().getFirst(),row.cells(),mapping));
+                members.add(new SubmissionComparison.Member(String.valueOf(number),null,number,b.fileName(),StoredSubmissions.date(row.externalDate()),true,cells));
+            }
+            group.responseIds().forEach(id->members.add(stored.get(id)));
+            return new GroupView(group,SubmissionComparison.of(members));
+        }).toList();
     }
     @Transactional
     public List<String> confirm(String batchId,String revisionId,String previewHash,boolean overlapReviewed,String actor) {
         return confirm(batchId,revisionId,previewHash,overlapReviewed,overlapReviewed,List.of(),actor);
     }
+    /** Importa sin decidir los grupos: las filas indicadas se omiten y las demás coincidencias quedan pendientes de revisión. */
     @Transactional
     public List<String> confirm(String batchId,String revisionId,String previewHash,boolean overlapReviewed,
                                 boolean coincidencesReviewed,List<Integer> skippedRows,String actor) {
-        var skipped=new TreeSet<>(skippedRows==null?List.<Integer>of():skippedRows);
+        return confirm(batchId,revisionId,previewHash,overlapReviewed,coincidencesReviewed,
+                preview->new Selection(new TreeSet<>(skippedRows==null?List.<Integer>of():skippedRows),Map.of(),Map.of()),actor);
+    }
+    /** Importa con una decisión para cada grupo de envíos parecidos, tomada con todos sus datos a la vista. */
+    @Transactional
+    public List<String> confirm(String batchId,String revisionId,String previewHash,boolean overlapReviewed,Map<Integer,GroupChoice> choices,String actor) {
+        return confirm(batchId,revisionId,previewHash,overlapReviewed,true,preview->selection(preview,choices),actor);
+    }
+    private Selection selection(Preview preview,Map<Integer,GroupChoice> choices) {
+        var skipped=new TreeSet<Integer>(); var rows=new TreeMap<Integer,Boolean>(); var responseIds=new TreeMap<String,Boolean>();
+        for(var view:comparisons(preview)) {
+            var group=view.group(); String name="grupo "+group.number(); var choice=choices.get(group.number());
+            if(choice==null || choice.mode()==null) throw invalid("Elige qué hacer con el "+name+" de envíos parecidos antes de confirmar.");
+            switch(choice.mode()) {
+                case "DESPUES" -> { }
+                case "TODOS" -> { group.rows().forEach(row->rows.put(row,true)); group.responseIds().forEach(id->responseIds.put(id,true)); }
+                case "RECIENTE" -> {
+                    var recent=view.comparison().mostRecent();
+                    if(recent==null) throw invalid("En el "+name+" falta la fecha de algún envío o hay un empate; elige envío por envío.");
+                    for(var member:view.comparison().members()) {
+                        boolean counts=member.key().equals(recent.key());
+                        if(member.stored()) responseIds.put(member.responseId(),counts); else rows.put(member.fileRow(),counts);
+                    }
+                }
+                case "ELEGIR" -> {
+                    for(int row:group.rows()) switch(Objects.toString(choice.rows().get(row),"")) {
+                        case "CONTAR" -> rows.put(row,true);
+                        case "NO_CONTAR" -> rows.put(row,false);
+                        case "OMITIR" -> skipped.add(row);
+                        default -> throw invalid("Elige qué hacer con la fila "+row+".");
+                    }
+                    for(String id:group.responseIds()) switch(Objects.toString(choice.responses().get(id),"")) {
+                        case "CONTAR" -> responseIds.put(id,true);
+                        case "NO_CONTAR" -> responseIds.put(id,false);
+                        default -> throw invalid("Elige si los envíos ya guardados del "+name+" cuentan.");
+                    }
+                    if(group.rows().stream().noneMatch(row->rows.getOrDefault(row,false)) && group.responseIds().stream().noneMatch(id->responseIds.getOrDefault(id,false)))
+                        throw invalid("En el "+name+" al menos un envío debe contar en los resultados.");
+                }
+                default -> throw invalid("Decisión no admitida para el "+name+".");
+            }
+        }
+        return new Selection(skipped,rows,responseIds);
+    }
+    private List<String> confirm(String batchId,String revisionId,String previewHash,boolean overlapReviewed,boolean coincidencesReviewed,
+                                 java.util.function.Function<Preview,Selection> choose,String actor) {
         var b=batch(batchId); publications.lockForCapture(b.versionId()); jdbc.queryForMap("SELECT id FROM csv_import_batch WHERE id = ? FOR UPDATE",batchId);
         var confirmed=jdbc.queryForList("SELECT mapping_id, preview_hash FROM csv_import_confirmation WHERE batch_id = ?",batchId);
         if(!confirmed.isEmpty()) {
             var prior=confirmed.getFirst(); if(!revisionId.equals(prior.get("mapping_id"))) throw new ResponseStatusException(HttpStatus.CONFLICT,"Este lote ya se confirmó con otra revisión. Se conserva la vista previa nueva, pero su incorporación requiere reconciliar las respuestas existentes.");
-            if(!previewHash.equals(prior.get("preview_hash")) && !previewHash.equals(preview(batchId,revisionId).hash())) throw new ResponseStatusException(HttpStatus.CONFLICT,"La vista previa no corresponde al lote confirmado.");
+            var current=preview(batchId,revisionId);
+            if(!previewHash.equals(prior.get("preview_hash")) && !previewHash.equals(current.hash())) throw new ResponseStatusException(HttpStatus.CONFLICT,"La vista previa no corresponde al lote confirmado.");
             var evidence=jdbc.queryForList("SELECT evidence_json FROM csv_import_row WHERE batch_id=? ORDER BY row_number LIMIT 1",String.class,batchId);
             var saved=evidence.isEmpty()?null:CanonicalJson.read(evidence.getFirst(),Map.class).get("skipped_rows");
-            if(!new ArrayList<>(skipped).equals(saved==null?List.of():saved))
+            if(!List.copyOf(choose.apply(current).skipped()).equals(saved==null?List.of():saved))
                 throw new ResponseStatusException(HttpStatus.CONFLICT,"Este lote ya se confirmó con otra selección de filas.");
             List<String> ids=imported(batchId); ids.forEach(captures::input); return ids;
         }
@@ -210,16 +297,18 @@ public class CsvImportService {
         if(!preview.hash().equals(previewHash)) throw new ResponseStatusException(HttpStatus.CONFLICT,"La vista previa cambió. Revísala antes de confirmar.");
         if(!preview.valid()) throw invalid("Hay errores o evidencia pendiente; no se importó ninguna fila.");
         if(preview.overlaps()>0 && !overlapReviewed) throw invalid("Revisa los candidatos a solapamiento antes de confirmar. No se deduplican personas por coincidencias.");
+        var selection=choose.apply(preview); var skipped=selection.skipped();
         if(!preview.coincidences().isEmpty()&&!coincidencesReviewed)throw invalid("Revisa las coincidencias de filas y datos personales antes de confirmar.");
         var reviewable=preview.coincidences().stream().map(ImportCoincidences.Review::row).toList();
         if(!reviewable.containsAll(skipped)||skipped.size()==preview.rows().size())
             throw invalid("Solo puedes omitir filas con coincidencias y debes conservar al menos un envío.");
-        actor=text(actor,100,true); var mapping=revision(batchId,revisionId);
+        actor=text(actor,100,true); var mapping=revision(batchId,revisionId); var created=new LinkedHashMap<Integer,String>();
         for(Row row:preview.rows()) {
             if(skipped.contains(row.number()))continue;
             String token=UUID.nameUUIDFromBytes(("csv:"+batchId+":"+row.number()).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
             boolean historical=historical(mapping.mapping());
             String id=historical?responses.saveHistoricalImport(b.versionId(),token,row.validation()):responses.savePublished(b.versionId(),token,row.validation());
+            created.put(row.number(),id);
             String captureHash=jdbc.queryForObject("SELECT capture_hash FROM response_capture WHERE response_id=?",String.class,id);
             String rawHash=CanonicalJson.hash(row.cells());
             var evidence=map("batch_id",batchId,"mapping_id",revisionId,"row_number",row.number(),"response_id",id,"source_hash",b.sourceHash(),"mapping_hash",mapping.hash(),"raw_row_hash",rawHash,
@@ -228,6 +317,7 @@ public class CsvImportService {
                     "overlap_reviewed",overlapReviewed,"overlap_candidates",preview.candidates());
             if(!preview.coincidences().isEmpty()){
                 evidence.put("skipped_rows",List.copyOf(skipped));
+                if(!selection.uncounted().isEmpty())evidence.put("uncounted_rows",selection.uncounted());
                 evidence.put("coincidences_reviewed",coincidencesReviewed);
                 evidence.put("coincidence_review_hash",CanonicalJson.hash(preview.coincidences()));
             }
@@ -237,6 +327,13 @@ public class CsvImportService {
                     batchId,row.number(),revisionId,id,CanonicalJson.json(row.cells()),rawHash,captureHash,CanonicalJson.json(evidence),CanonicalJson.hash(evidence));
         }
         jdbc.update("INSERT INTO csv_import_confirmation (batch_id, mapping_id, preview_hash, overlap_reviewed, actor, created_at) VALUES (?, ?, ?, ?, ?, ?)",batchId,revisionId,previewHash,overlapReviewed,actor,OffsetDateTime.now(ZoneOffset.UTC));
+        if(!preview.groups().isEmpty()) {
+            // Cada coincidencia queda en «Envíos duplicados»: decidida si se decidió aquí o pendiente si no.
+            duplicates.register(created.values());
+            var counts=new LinkedHashMap<>(selection.responses());
+            selection.rows().forEach((row,value)->counts.put(created.get(row),value));
+            if(!counts.isEmpty()) duplicates.choose(counts,actor);
+        }
         var ids=imported(batchId); ids.forEach(captures::input); return ids;
     }
     /** Contact field a form platform recorded automatically (not a survey question), kept in the stored original row. */

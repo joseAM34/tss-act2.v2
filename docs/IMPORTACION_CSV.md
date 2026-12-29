@@ -51,7 +51,16 @@ Las correspondencias tienen revisiones inmutables con actor, fecha y huella. La 
 
 Reconfirmar el mismo lote/revisión/vista previa devuelve las mismas referencias, incluso si después se cerró la versión. Los reintentos concurrentes no duplican respuestas. Una versión cerrada no recibe nuevas importaciones. Una nueva revisión de correspondencias de un lote confirmado se puede revisar, pero su confirmación se bloquea hasta definir reconciliación con respuestas existentes; no se duplican mediante otro mapeo.
 
-El modal de la vista previa compara nombres, correos y usuarios dentro del archivo y frente a envíos registrados de la misma encuesta. Reconoce los campos asignados y los encabezados conocidos del original. El administrador puede conservar ambas filas u omitir una fila marcada. Los avisos de solapamiento por archivo o fila original se muestran por separado. La confirmación conserva el original y registra la selección y la huella de las coincidencias revisadas.
+La vista previa compara cada fila con las demás del archivo y con los envíos guardados de la misma encuesta. Relaciona los que comparten correo, teléfono, LinkedIn, usuario o nombre, y los que tienen todas o casi todas sus respuestas iguales (al menos 10 preguntas y el 90 %). Reconoce los campos asignados y los encabezados conocidos de Forms; ignora valores como `anonymous`. Los envíos simulados no participan.
+
+Los relacionados se muestran juntos, por grupo, con **todos sus datos lado a lado**: las preguntas, las demás columnas con datos y la fecha de respuesta. «Ver solo lo que cambia» oculta lo que coincide. Antes de confirmar hay que elegir, en cada grupo:
+
+- **Contar solo el más reciente.** Los demás se importan sin contar. Solo se ofrece si todos tienen fecha y no hay empate.
+- **Contar todos: son envíos distintos.**
+- **Elegir envío por envío:** importar y contar, importar sin contar o no importar. Los ya guardados cuentan o no cuentan. Debe contar al menos uno.
+- **Decidir después.** Se importan y cuentan, y el grupo queda pendiente en «Envíos duplicados». «Importar todo y decidir después» lo aplica a todos los grupos.
+
+El servidor comprueba estas decisiones y las registra con el usuario y la hora. La evidencia de cada fila conserva las omitidas (`skipped_rows`) y las importadas sin contar (`uncounted_rows`). El archivo original se conserva completo.
 
 V14 añade `csv_import_batch`, `csv_import_mapping`, `csv_import_confirmation` y `csv_import_row`. Cada respuesta importada conserva original/lote, posición, revisión, hashes de fila y captura, plataforma declarada, fecha externa y su precisión cuando se interpreta, e identificador externo cuando existe. Un campo sin columna declarada se distingue de uno vacío en la fuente. La fecha de recepción es la del ingreso al sistema, separada de la fecha externa.
 

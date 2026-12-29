@@ -115,6 +115,10 @@ Un contraste no ejecutado tiene chi-cuadrado, gl, p, V y decisión `null`: no eq
 
 Holm ajusta p calculadas dentro de la familia planificada usando su M original, incluso con contrastes no ejecutables. Conserva orden original, p sin ajustar, p ajustada, M, número calculado y decisión ajustada. Se compara p completa con `alpha`; el redondeo visual no modifica esa decisión. Un p no representa probabilidad de H0, causalidad ni magnitud; no rechazar no prueba independencia. V no recibe etiquetas automáticas de asociación débil/fuerte.
 
+### Complemento por barajado en Resultados
+
+Desde el 29 de diciembre de 2026, las vistas previas de Relacionamiento y el mapa de asociaciones añaden una prueba por barajado (`ShuffleContrast`). No reemplaza a Pearson ni cambia su política de esperadas: se muestra al lado, no entra en los resultados congelados de este protocolo y también supone envíos independientes. Detalle en `CRUCES_GENERALES.md`.
+
 ## Persistencia, acceso y salidas
 
 `AnalysisService` congela plan y resultado desde `WranglingService`; `StatisticalEngine` produce los resultados por estrato; `StatisticalMath` aplica las convenciones numéricas. Las plantillas presentan resultados del backend y no implementan un segundo motor.

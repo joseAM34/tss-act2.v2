@@ -182,4 +182,27 @@ class OfficialSurveyTemplatesTest {
     private static Question question(OfficialSurveyTemplates.Template template, String id) {
         return template.questions().stream().filter(question -> question.id().equals(id)).findFirst().orElseThrow();
     }
+
+    @Test
+    void sourceQuestionsUndoOnlyWhatTheCollectionAdded() {
+        for (String key : java.util.List.of("titulados-oficial", "empleadores-oficial")) {
+            var base = templates.get(key).questions();
+            var collection = OfficialSurveyTemplates.collectionQuestions(key, base);
+            assertThat(collection).isNotEqualTo(base);
+            assertThat(templates.sourceQuestions(key, collection, false)).isEqualTo(base);
+            assertThat(templates.sourceQuestions(key, base, false)).isEqualTo(base);
+        }
+        String key = "titulados-oficial";
+        var collection = OfficialSurveyTemplates.collectionQuestions(key, templates.get(key).questions());
+        var edited = collection.stream().map(q -> q.id().equals("anios_vida_profesional") ? new Question(q.id(), q.section(), "Años cumplidos de trabajo", q.type(),
+                q.required(), q.options(), q.dependsOn(), q.dependsValue(), q.minSelections(), q.maxSelections(), q.hint(), q.min(), q.max()) : q).toList();
+        assertThat(templates.sourceQuestions(key, edited, false)).filteredOn(q -> q.id().equals("anios_vida_profesional"))
+                .singleElement().satisfies(q -> { assertThat(q.label()).isEqualTo("Años cumplidos de trabajo"); assertThat(q.type()).isEqualTo("number"); });
+        var own = new java.util.ArrayList<>(collection);
+        own.add(new Question("propia", "Otra", "¿Por qué esa fuente?", "text", false, java.util.List.of(), "financiamiento_futuro", "NO_SABE", 0, 1, "", null, null));
+        assertThat(templates.sourceQuestions(key, own, false)).isEqualTo(own);
+        var without = collection.stream().filter(q -> !q.id().equals("meses_desempleado")).toList();
+        assertThat(templates.sourceQuestions(key, without, false)).extracting(Question::id).doesNotContain("tiempo_desempleado");
+        assertThat(templates.sourceQuestions(key, without, true)).isEqualTo(templates.get(key).questions());
+    }
 }

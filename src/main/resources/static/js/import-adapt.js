@@ -3,12 +3,12 @@
 /** Counts what the marked chips will apply; pure so it can be tested without a browser. */
 function summarizeAdaptation(counts) {
   const parts = [];
-  const phrase = (n, singular, plural) => n === 1 ? `${singular} 1 pregunta` : `${plural} ${n} preguntas`;
-  if (counts.faltan) parts.push(phrase(counts.faltan, "se quitará", "se quitarán"));
-  if (counts.sobran) parts.push(phrase(counts.sobran, "se creará", "se crearán"));
+  const phrase = (n, singular, plural) => n === 1 ? `${singular} 1 campo` : `${plural} ${n} campos`;
+  if (counts.faltan) parts.push(phrase(counts.faltan, "se eliminará", "se eliminarán"));
+  if (counts.sobran) parts.push(phrase(counts.sobran, "se añadirá", "se añadirán"));
   if (counts.formato) parts.push(phrase(counts.formato, "se ajustará", "se ajustarán"));
-  if (!parts.length) return 'Marca un caso y al menos un elemento para ver qué se aplicará.';
-  const text = parts.join(', ');
+  if (!parts.length) return 'Marca «Aplicar» y al menos un campo para ver qué cambiará.';
+  const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} y ${parts.at(-1)}` : parts[0];
   return `${text.charAt(0).toUpperCase()}${text.slice(1)} en una nueva versión. La versión actual no cambia.`;
 }
 

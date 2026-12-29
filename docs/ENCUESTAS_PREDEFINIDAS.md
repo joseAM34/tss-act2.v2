@@ -77,7 +77,7 @@ El borrador permite editar estos requisitos por pregunta. Al publicar desde el p
 
 ## Ramificación para recolección de titulados (CP-C4-37, página 57)
 
-Estas reglas son propuestas editables para la recolección. No acreditan aprobación institucional. Para un archivo histórico usa la plantilla sin **Preparar para recibir respuestas nuevas**, verifica la versión y revisa las correspondencias. Las versiones publicadas conservan su definición.
+Estas reglas son propuestas editables para la recolección. No acreditan aprobación institucional. Un archivo oficial se puede importar aunque elijas esta versión: la aplicación lo lleva a una versión con las preguntas como vienen en él (decisión del 2026-12-28 en [DECISIONES.md](DECISIONES.md)). Verifica la versión y revisa las correspondencias. Las versiones publicadas conservan su definición.
 
 | Respuesta que activa el bloque | Preguntas que se muestran |
 |---|---|

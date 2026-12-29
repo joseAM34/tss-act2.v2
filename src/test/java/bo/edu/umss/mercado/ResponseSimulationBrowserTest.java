@@ -136,7 +136,10 @@ class ResponseSimulationBrowserTest {
             assertThat(page.locator("#consultation-map-status")).containsText("3 preguntas · 3 pares");
             assertThat(page.locator("#consultation-columns")).isHidden();
             assertThat(page.locator(".association-chart canvas")).isVisible();
-            assertThat(page.locator(".association-table").first().locator("tbody tr")).hasCount(2);
+            // La primera lista solo trae los pares que pasan el barajado; la tabla completa, los tres.
+            assertThat(page.locator("#consultation-map-status")).containsText("1 no parece casualidad según el barajado");
+            assertThat(page.locator(".association-table").first().locator("tbody tr")).hasCount(1);
+            assertThat(page.locator(".association-table").last().locator("tbody tr")).hasCount(3);
             page.screenshot(new Page.ScreenshotOptions().setPath(output.resolve("6-mapa.png")).setFullPage(true));
             page.locator(".association-chart").click();
             assertThat(mapButton).hasAttribute("aria-pressed", "true");
@@ -146,7 +149,8 @@ class ResponseSimulationBrowserTest {
             assertThat(page.locator("#consultation-order li")).hasCount(2);
             assertThat(page.locator("#consultation-status")).hasText("Vista previa de la consulta.");
             assertThat(page.locator("#consultation-preview")).containsText("V de Cramér");
-            assertThat(page.locator(".chi-curve canvas")).isVisible();
+            assertThat(page.locator(".chi-curve canvas").first()).isVisible();
+            assertThat(page.locator("#consultation-shuffle canvas")).isVisible();
             page.screenshot(new Page.ScreenshotOptions().setPath(output.resolve("7-cruce-desde-mapa.png")).setFullPage(true));
             mapButton.click();
             assertThat(page.locator(".association-chart canvas")).isVisible();

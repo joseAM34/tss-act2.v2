@@ -73,7 +73,7 @@ class ImportExtraColumnsIntegrationTest {
 
     @Test void batchPageOffersColumnsAndPostRequiresConfirmation() throws Exception {
         mvc.perform(get("/admin/importaciones/"+batch)).andExpect(status().isOk())
-                .andExpect(content().string(containsString("Crear preguntas a partir de columnas")))
+                .andExpect(content().string(containsString("Se añadirán campos")))
                 .andExpect(content().string(containsString("Sector económico")));
         mvc.perform(post("/admin/importaciones/"+batch+"/ampliar").with(csrf()).param("column","1").param("type.1","number")).andExpect(status().isBadRequest());
         mvc.perform(post("/admin/importaciones/"+batch+"/ampliar").with(csrf()).param("column","1").param("type.1","number").param("confirmed","true"))

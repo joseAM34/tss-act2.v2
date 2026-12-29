@@ -6,6 +6,7 @@ import bo.edu.umss.mercado.importing.XlsxImportService;
 import bo.edu.umss.mercado.importing.ImportSuggestions;
 import bo.edu.umss.mercado.importing.ImportCatalogService;
 import bo.edu.umss.mercado.importing.ImportAdaptationService;
+import bo.edu.umss.mercado.response.DuplicateReviewService;
 import bo.edu.umss.mercado.survey.SurveyPublicationService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -17,6 +18,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller @RequestMapping("/admin/importaciones")
 public class CsvImportController {
@@ -25,7 +27,8 @@ public class CsvImportController {
     private final XlsxImportService excel;
     private final ImportCatalogService catalog;
     private final ImportAdaptationService adaptation;
-    public CsvImportController(CsvImportService service,SurveyPublicationService publications,XlsxImportService excel,ImportCatalogService catalog,ImportAdaptationService adaptation) { this.service=service; this.publications=publications; this.excel=excel;this.catalog=catalog;this.adaptation=adaptation; }
+    private final DuplicateReviewService duplicates;
+    public CsvImportController(CsvImportService service,SurveyPublicationService publications,XlsxImportService excel,ImportCatalogService catalog,ImportAdaptationService adaptation,DuplicateReviewService duplicates) { this.service=service; this.publications=publications; this.excel=excel;this.catalog=catalog;this.adaptation=adaptation; this.duplicates=duplicates; }
     @GetMapping
     String scopedIndex(@RequestParam(defaultValue="") String versionId,Model model,HttpServletResponse response) {
         if(!versionId.isEmpty()) {
@@ -43,17 +46,17 @@ public class CsvImportController {
     }
     @PostMapping
     String upload(@RequestParam String versionId,@RequestParam(defaultValue="AUTO") String delimiter,@RequestParam(defaultValue="GENERICO") String platform,@RequestParam MultipartFile file,
-                  Principal actor,Model model,HttpServletResponse response) throws IOException {
+                  Principal actor,Model model,HttpServletResponse response,RedirectAttributes redirect) throws IOException {
         try {
             String name=file.getOriginalFilename()==null?"archivo.csv":file.getOriginalFilename();
             if(name.toLowerCase(Locale.ROOT).endsWith(".xlsx")) {
                 String bookId=excel.upload(versionId,name,file.getBytes(),platform,actor.getName());
                 var book=excel.get(bookId);
-                if(book.sheets().size()==1)return "redirect:/admin/importaciones/"+excel.select(bookId,book.sheets().getFirst().index(),actor.getName());
+                if(book.sheets().size()==1)return placed(sheet(bookId,book.sheets().getFirst().index(),actor),redirect);
                 return "redirect:/admin/importaciones/excel/"+bookId;
             }
             if(name.toLowerCase(Locale.ROOT).endsWith(".xls")) throw new IllegalArgumentException("Usa Excel .xlsx; no se admite el formato antiguo .xls.");
-            return "redirect:/admin/importaciones/"+service.upload(versionId,name,file.getBytes(),delimiter,platform,actor.getName());
+            return placed(adaptation.place(versionId,name,file.getBytes(),delimiter,platform,actor.getName()),redirect);
         }
         catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return scopedIndex(versionId,model,response); }
     }
@@ -62,9 +65,23 @@ public class CsvImportController {
         response.setHeader("Cache-Control","no-store"); var book=excel.get(id); model.addAttribute("book",book); model.addAttribute("version",publications.get(book.versionId())); return "xlsx-import-sheets";
     }
     @PostMapping("/excel/{id}/hoja")
-    String sheet(@PathVariable String id,@RequestParam int sheet,Principal actor,Model model,HttpServletResponse response) {
-        try { return "redirect:/admin/importaciones/"+excel.select(id,sheet,actor.getName()); }
+    String sheet(@PathVariable String id,@RequestParam int sheet,Principal actor,Model model,HttpServletResponse response,RedirectAttributes redirect) {
+        try { return placed(sheet(id,sheet,actor),redirect); }
         catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return workbook(id,model,response); }
+    }
+    private ImportAdaptationService.Placement sheet(String bookId,int sheet,Principal actor) {
+        var book=excel.get(bookId);
+        return adaptation.place(book.versionId(),book.fileName(),excel.original(bookId),"XLSX:"+sheet,book.platform(),actor.getName());
+    }
+    private String placed(ImportAdaptationService.Placement placement,RedirectAttributes redirect) {
+        if(placement.moved()) redirect.addFlashAttribute("placement",placement);
+        return "redirect:/admin/importaciones/"+placement.batchId();
+    }
+    /** Para un archivo oficial que ya se subió a una versión que pide sus datos de otra forma. */
+    @PostMapping("/{id}/usar-preguntas-del-archivo")
+    String useSource(@PathVariable String id,Principal actor,Model model,HttpServletResponse response,RedirectAttributes redirect) {
+        try { return placed(adaptation.useSource(id,actor.getName()),redirect); }
+        catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return batch(id,model,response); }
     }
     @GetMapping("/{id}")
     String batch(@PathVariable String id,Model model,HttpServletResponse response) {
@@ -100,7 +117,10 @@ public class CsvImportController {
         model.addAttribute("historicalReference",historical?reference(shown.consentEvidence(),CsvImportService.HISTORICAL_ACK):"");
         model.addAttribute("compatibilityReference",reference(shown.compatibilityEvidence(),COMPATIBILITY_ACK));
         model.addAttribute("reusableVersions",publications.publishedForSurvey(version.surveyId()).stream().filter(v->!v.id().equals(batch.versionId())).toList());
-        model.addAttribute("imported",service.imported(id)); return "csv-import-batch";
+        var imported=service.imported(id); model.addAttribute("imported",imported);
+        model.addAttribute("sourceChanges",imported.isEmpty()?adaptation.sourceChanges(batch,version):List.of());
+        if(!imported.isEmpty()) model.addAttribute("duplicateSituation",duplicates.situation(imported));
+        return "csv-import-batch";
     }
     @GetMapping("/{id}/recepcion-historica")
     String reviewHistorical(@PathVariable String id,Model model,HttpServletResponse response) {
@@ -203,7 +223,9 @@ public class CsvImportController {
         }
         model.addAttribute("catalogProposals",problems.isEmpty() || !mapping.multipleSeparator().equals("MIXTO_V1")?List.of():catalog.proposals(id,revisionId));
         model.addAttribute("textConversions",problems.isEmpty()?List.of():catalog.textConversions(id,revisionId));
-        model.addAttribute("problems",problems);return "csv-import-preview";
+        model.addAttribute("problems",problems);model.addAttribute("groups",preview.valid()?service.comparisons(preview):List.of());
+        if(!model.containsAttribute("choices")) model.addAttribute("choices",Map.of());
+        return "csv-import-preview";
     }
     @GetMapping("/{id}/vista-previa.json")
     void json(@PathVariable String id,@RequestParam String revisionId,HttpServletResponse response) throws IOException {
@@ -211,10 +233,29 @@ public class CsvImportController {
     }
     @PostMapping("/{id}/confirmar")
     String confirm(@PathVariable String id,@RequestParam String revisionId,@RequestParam String previewHash,@RequestParam(defaultValue="false") boolean overlapReviewed,
-                   @RequestParam(defaultValue="false") boolean coincidencesReviewed,@RequestParam(required=false) List<Integer> skippedRows,
+                   @RequestParam(defaultValue="false") boolean decideLater,@RequestParam MultiValueMap<String,String> values,
                    Principal actor,Model model,HttpServletResponse response) {
-        try { service.confirm(id,revisionId,previewHash,overlapReviewed,coincidencesReviewed,skippedRows,actor.getName()); return "redirect:/admin/importaciones/"+id; }
-        catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); return preview(id,revisionId,model,response); }
+        try {
+            // «Importar y decidir después»: ningún grupo se decide y todos quedan pendientes en «Envíos duplicados».
+            if(decideLater) service.confirm(id,revisionId,previewHash,overlapReviewed,true,List.of(),actor.getName());
+            else service.confirm(id,revisionId,previewHash,overlapReviewed,choices(values),actor.getName());
+            return "redirect:/admin/importaciones/"+id;
+        }
+        catch(IllegalArgumentException ex) { response.setStatus(400); model.addAttribute("error",ex.getMessage()); model.addAttribute("choices",values.toSingleValueMap()); return preview(id,revisionId,model,response); }
+    }
+    /** grupo.N = decisión del grupo; con ELEGIR, fila.F y envio.ID dicen qué hacer con cada envío. */
+    private Map<Integer,CsvImportService.GroupChoice> choices(MultiValueMap<String,String> values) {
+        var rows=new HashMap<Integer,String>();var stored=new HashMap<String,String>();var result=new HashMap<Integer,CsvImportService.GroupChoice>();
+        values.keySet().forEach(key->{
+            if(key.startsWith("fila.")) rows.put(number(key.substring(5)),one(values,key));
+            else if(key.startsWith("envio.")) stored.put(key.substring(6),one(values,key));
+        });
+        values.keySet().stream().filter(key->key.startsWith("grupo.")).forEach(key->result.put(number(key.substring(6)),new CsvImportService.GroupChoice(one(values,key),rows,stored)));
+        return result;
+    }
+    private int number(String value) {
+        if(!value.matches("\\d{1,6}")) throw new IllegalArgumentException("Fila o grupo no válido.");
+        return Integer.parseInt(value);
     }
     @GetMapping("/{id}/original.txt")
     void original(@PathVariable String id,HttpServletResponse response) throws IOException {

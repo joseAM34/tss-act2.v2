@@ -41,10 +41,7 @@ public class ReportService {
         return consultationTabulation(logical,setting);
     }
     public Map<String,Object> consultationTabulation(Map<String,Object> logical,ReportCustomization.Advanced setting){
-        var selections=textDictionary.selections(logical);
-        var source=MultivariableTabulation.source(textProjection.numericLogical(logical,selections));
-        var result=setting.personalized()?personalizedTabulation(logical,source,selections,setting):
-                MultivariableTabulation.calculate(source,setting.questions());
+        var result=preparedTabulation(logical,setting).calculate();
         return setting.nonzero()!=null||setting.group()!=null?MultivariableTabulation.withMargins(result):result;
     }
     @SuppressWarnings("unchecked")
@@ -68,15 +65,30 @@ public class ReportService {
                 .map(Map.Entry::getKey).toList());
         return options;
     }
-    private Map<String,Object> personalizedTabulation(Map<String,Object> logical,Map<String,Object> source,
+    /** Lo que Tabulaciones muestra además de su resultado: un punto por envío y la letra de cada pregunta. No se guarda en los reportes. */
+    Map<String,Object> consultationExtras(Map<String,Object> logical,ReportCustomization.Advanced setting){
+        var prepared=preparedTabulation(logical,setting);
+        return Map.of("points",prepared.points(),"letters",TabulationRelation.letters(prepared));
+    }
+    /** Relación entre dos, tres o cuatro preguntas, para Relacionamiento. */
+    Map<String,Object> consultationRelation(Map<String,Object> logical,ReportCustomization.Advanced setting,boolean oneStratum){
+        return TabulationRelation.of(preparedTabulation(logical,setting),oneStratum);
+    }
+    private PersonalizedTabulation.Prepared preparedTabulation(Map<String,Object> logical,ReportCustomization.Advanced setting){
+        var selections=textDictionary.selections(logical);
+        var source=MultivariableTabulation.source(textProjection.numericLogical(logical,selections));
+        return setting.personalized()?personalizedTabulation(logical,source,selections,setting):
+                new PersonalizedTabulation.Prepared(source,setting.questions(),false);
+    }
+    private PersonalizedTabulation.Prepared personalizedTabulation(Map<String,Object> logical,Map<String,Object> source,
             Map<String,Map<String,Object>> selections,ReportCustomization.Advanced setting){
-        return PersonalizedTabulation.calculate(source,setting,logical,(id,cut)->crossCuts.resolve(logical,id,cut,selections));
+        return PersonalizedTabulation.prepare(source,setting,logical,(id,cut)->crossCuts.resolve(logical,id,cut,selections));
     }
     private List<Map<String,Object>> advancedCharts(ReportCustomization.Configuration configuration,Map<String,Object> logical,
             Map<String,Map<String,Object>> selections){
         var numeric=textProjection.numericLogical(logical,selections);
         return ReportAdvancedProjection.charts(configuration,numeric,
-                setting->personalizedTabulation(logical,MultivariableTabulation.source(numeric),selections,setting));
+                setting->personalizedTabulation(logical,MultivariableTabulation.source(numeric),selections,setting).calculate());
     }
     @Transactional
     public String createTemplate(Template definition, String actor) {

@@ -55,7 +55,7 @@ class DraftMigrationPersistenceTest {
             reportId = reportService.generate(reportService.latest(templateId).id(), analysisId, java.util.List.of(), "Comentario persistente", "admin");
             originalReport = bo.edu.umss.mercado.data.CanonicalJson.json(reportService.get(reportId));
             var captures = new bo.edu.umss.mercado.data.CaptureStore(jdbc, registry);
-            var csv = new bo.edu.umss.mercado.importing.CsvImportService(jdbc, publications, new bo.edu.umss.mercado.response.SurveyResponseRepository(jdbc, catalog, captures, publications, new bo.edu.umss.mercado.response.DuplicateReviewService(jdbc)), captures, new bo.edu.umss.mercado.survey.SurveyValidator());
+            var csv = new bo.edu.umss.mercado.importing.CsvImportService(jdbc, publications, new bo.edu.umss.mercado.response.SurveyResponseRepository(jdbc, catalog, captures, publications, new bo.edu.umss.mercado.response.DuplicateReviewService(jdbc)), captures, new bo.edu.umss.mercado.survey.SurveyValidator(), new bo.edu.umss.mercado.response.DuplicateReviewService(jdbc));
             csvBatchId = csv.upload(versionId, "persistente.csv", csvBytes, "COMA", "GENERICO", "admin");
             csvMappingId = csv.mapColumns(csvBatchId, 0, new bo.edu.umss.mercado.importing.CsvImportService.Mapping(java.util.List.of(new bo.edu.umss.mercado.importing.CsvImportService.Column("meses", 1)), 0, "SI", -1, -1, "CODIGOS", "", true, "Revisé unidad meses y reglas originales.", "La fuente recoge consentimiento académico."), "admin");
             csvPreviewHash = csv.preview(csvBatchId, csvMappingId).hash();
@@ -80,7 +80,7 @@ class DraftMigrationPersistenceTest {
             var reportService = new bo.edu.umss.mercado.reporting.ReportService(jdbc, analyses, new bo.edu.umss.mercado.statistics.GenericCrossService(jdbc, preparation), preparation, textProjection, dictionaries, new bo.edu.umss.mercado.reporting.ReportCrossCuts(reportCaptures, dictionaries, textProjection));
             assertThat(bo.edu.umss.mercado.data.CanonicalJson.json(reportService.get(reportId))).isEqualTo(originalReport);
             var captures = new bo.edu.umss.mercado.data.CaptureStore(jdbc, registry);
-            var csv = new bo.edu.umss.mercado.importing.CsvImportService(jdbc, publications, new bo.edu.umss.mercado.response.SurveyResponseRepository(jdbc, catalog, captures, publications, new bo.edu.umss.mercado.response.DuplicateReviewService(jdbc)), captures, new bo.edu.umss.mercado.survey.SurveyValidator());
+            var csv = new bo.edu.umss.mercado.importing.CsvImportService(jdbc, publications, new bo.edu.umss.mercado.response.SurveyResponseRepository(jdbc, catalog, captures, publications, new bo.edu.umss.mercado.response.DuplicateReviewService(jdbc)), captures, new bo.edu.umss.mercado.survey.SurveyValidator(), new bo.edu.umss.mercado.response.DuplicateReviewService(jdbc));
             var excel=new bo.edu.umss.mercado.importing.XlsxImportService(jdbc,publications,csv);
             assertThat(excel.original(workbookId)).isEqualTo(excelBytes); assertThat(csv.original(excelBatchId)).isEqualTo(excelBytes);
             assertThat(excel.select(workbookId,1,"admin")).isEqualTo(excelBatchId);

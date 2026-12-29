@@ -347,7 +347,7 @@ class DynamicSurveyResponseIntegrationTest {
         mvc.perform(get("/admin/duplicados").with(anonymous())).andExpect(status().is3xxRedirection());
         mvc.perform(get("/admin/duplicados")).andExpect(status().isOk())
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Todas las respuestas")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Duplicado: no contar el envío anterior")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Contar solo el más reciente")));
         String review = jdbc.queryForObject("SELECT id FROM response_duplicate_review", String.class);
         mvc.perform(post("/admin/duplicados/" + review).param("decision", "DUPLICADO")).andExpect(status().isForbidden());
         mvc.perform(post("/admin/duplicados/" + review).with(csrf()).param("decision", "BORRAR")).andExpect(status().isBadRequest());
@@ -370,7 +370,7 @@ class DynamicSurveyResponseIntegrationTest {
         assertThat(jdbc.queryForMap("SELECT status, reviewed_by FROM response_duplicate_review WHERE id = ?", review))
                 .containsEntry("STATUS", "DISTINTOS").containsEntry("REVIEWED_BY", "dynamic-admin");
         mvc.perform(get("/admin/duplicados")).andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Envíos distintos: ambos cuentan")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Envíos distintos: todos cuentan")));
         assertThat(count()).isEqualTo(2);
     }
 }
