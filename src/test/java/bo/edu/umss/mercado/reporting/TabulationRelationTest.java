@@ -26,6 +26,10 @@ class TabulationRelationTest {
         assertThat((List<Map<String,Object>>)cube.get("dimensions")).extracting(d->d.get("unused")).containsExactly(List.of("C"),List.of(),List.of());
         assertThat((Map<String,Object>)cube.get("curve")).containsEntry("df",4).containsEntry("statistic",cube.get("chi_square"));
         assertThat(result).doesNotContainKey("magnitude");
+        // La V de Cramér solo está definida para dos preguntas: √(χ² / (n · 1)) entre x e y.
+        assertThat(cube).doesNotContainKey("cramers_v");
+        var pair=(Map<String,Object>)relation(source(List.of(field("x",false,"A","B","C"),field("y",false,"P","Q")),rows.stream().map(row->row.subList(0,2)).toList()),"x","y").get("cube");
+        assertThat((double)pair.get("cramers_v")).isCloseTo(Math.sqrt((double)pair.get("chi_square")/8),within(1e-9));
     }
 
     @SuppressWarnings("unchecked") @Test void theGuideOrderPutsTheAmountOnTheLastLetterAndTestsItAcrossCombinations(){

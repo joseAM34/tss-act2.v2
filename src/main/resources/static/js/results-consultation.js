@@ -358,14 +358,13 @@ function mountResultsConsultation(root) {
     return mountChart(element,narrow=>shuffleOption(data,measure,narrow));
   }
   const shuffleLimits='No dice qué tan fuerte es la relación ni que una cosa cause la otra. Supone que cada envío es de una persona u organización distinta.';
-  function lettersGuide(holder,letters){
+  function lettersGuide(holder,letters,before=holder.firstChild){
     const guide=document.createElement('p');guide.className='axis-letters';
     for(const {letter,label,role} of letters){
       const item=append(guide,'span');append(item,'strong',letter);item.append(' = '+VariableNames.of(label)+' ('+role+')');
     }
-    holder.prepend(guide);
+    before.parentNode.insertBefore(guide,before);
   }
-  const oneDecimal=new Intl.NumberFormat('es-BO',{minimumFractionDigits:1,maximumFractionDigits:1});
   // cell(x,y) da las cifras de la casilla (la principal y, si corresponde, otra debajo) y formats, cómo se escriben.
   function layerTable(parent,{rows,columns,caption,totals=true},cell,formats){
     const scroll=append(parent,'div'),table=append(scroll,'table');append(table,'caption',caption);
@@ -389,7 +388,7 @@ function mountResultsConsultation(root) {
     const [,columns,layers=1,cubes=1]=cube.dimensions.map(axis=>axis.options.length),at=((x*columns+y)*layers+z)*cubes+w;
     return [cube.observed[at],cube.expected[at]];
   };
-  const whole=value=>wholeNumber.format(value),decimal=value=>oneDecimal.format(value),count=value=>whole(value)+(value===1?' envío':' envíos');
+  const whole=value=>wholeNumber.format(value),decimal=value=>associationNumber.format(value),count=value=>whole(value)+(value===1?' envío':' envíos');
   const asked=count=>'las '+['dos','tres','cuatro'][count-2]+' preguntas';
   let ticks=0;
   // Se ve un solo valor de Z y de W a la vez: Z se cambia con una barra deslizante y W con botones. Todo lo que los sigue cambia junto.
@@ -474,24 +473,36 @@ function mountResultsConsultation(root) {
     card.className='review-card relation-block';mark.className='relation-icon';mark.setAttribute('aria-hidden','true');
     heading.append(title);return card;
   };
+  // Las observadas y, con chi-cuadrado, las esperadas en otra tabla: las dos muestran el mismo valor de Z y de W.
   function observedTables(parent,cube,letters,withExpected,layer){
-    const [rows,columns,layers,cubes]=cubeAxes(cube,letters),keep=withExpected?2:1;
-    append(parent,'p',(withExpected?'En cada casilla: arriba, los envíos observados; abajo, los que se esperarían si las preguntas no tuvieran relación.':'Cada casilla cuenta los envíos con esa combinación de respuestas.')
+    const [rows,columns,layers,cubes]=cubeAxes(cube,letters);
+    append(parent,'p',(withExpected?'Observadas: los envíos reales. Esperadas: los que habría en cada casilla si las preguntas no tuvieran relación.':'Cada casilla cuenta los envíos con esa combinación de respuestas.')
       +(cube.multiple?' Con selección múltiple, un envío puede contar en más de una casilla.':'')
-      +(withExpected&&layers?' El resultado de arriba usa todos los valores de Z'+(cubes?' y W':'')+' juntos; la tabla muestra uno a la vez.':'')).className='field-hint';
+      +(withExpected&&layers?' El resultado de arriba usa todos los valores de Z'+(cubes?' y W':'')+' juntos; las tablas muestran uno a la vez.':'')).className='field-hint';
     layer.controls(parent);
-    const place=append(parent,'div');
+    const place=append(parent,'div'),tables=withExpected?[['Observadas (O)',whole],['Esperadas (E)',decimal]]:[['Observadas',whole]];place.className='cube-layers';
     layer.follow(()=>{
       place.replaceChildren();
-      layerTable(place,{rows,columns,caption:layer.chosen().join(' · ')||(withExpected?'Observadas y esperadas':'Observadas')},
-        (x,y)=>cubeCell(cube,x,y,layer.place.z,layer.place.w).slice(0,keep),[whole,decimal]);
+      tables.forEach(([title,format],part)=>layerTable(place,{rows,columns,caption:[title,...layer.chosen()].join(' · ')},
+        (x,y)=>[cubeCell(cube,x,y,layer.place.z,layer.place.w)[part]],[format]));
     });
     const unused=cube.dimensions.flatMap((axis,index)=>axis.unused.length?[letters[index].letter+': '+axis.unused.join(', ')]:[]);
     if(unused.length)append(parent,'p','Sin mostrar, porque ninguno de los envíos que contestaron '+asked(letters.length)+' las eligió: '+unused.join(' · ')+'.').className='field-hint';
   }
-  // Chi-cuadrado del cubo: resultado, conclusión, curva, observadas y esperadas y, cerrado, cómo se calculó.
+  // La misma tabla que trae el cruce de dos preguntas en los reportes.
+  function chiSummary(parent,cube){
+    const scroll=append(parent,'div'),table=append(scroll,'table');scroll.className='table-scroll';append(table,'caption','Resumen de chi-cuadrado');
+    const head=append(append(table,'thead'),'tr'),body=append(table,'tbody');
+    for(const text of ['Medida','Resultado'])append(head,'th',text).scope='col';
+    for(const [label,value] of [['χ² calculado',decimal(cube.chi_square)],['χ² crítico (valor de la tabla)',decimal(cube.curve.critical)],['Grados de libertad',whole(cube.df)],
+      ['Nivel de significancia (α)',decimal(cube.alpha)],['Valor p',probability(cube.p)],
+      ['V de Cramér',cube.dimensions.length>2?'Solo se calcula con dos preguntas':cube.cramers_v==null?'No disponible':decimal(cube.cramers_v)]]){
+      const row=append(body,'tr');append(row,'th',label).scope='row';append(row,'td',value);
+    }
+  }
+  // Chi-cuadrado del cubo: resumen, conclusión, curva, observadas y esperadas y, cerrado, cómo se calculó.
   function cubeChi(box,cube,letters,names,layer){
-    const count=cube.dimensions.length,axes=letters.map(item=>item.letter),number=value=>associationNumber.format(value);
+    const count=cube.dimensions.length,axes=letters.map(item=>item.letter);
     const frequencies=()=>{append(box,'h4','Frecuencias observadas y esperadas');observedTables(box,cube,letters,true,layer);};
     if(!cube.df){
       append(box,'p',cube.multiple?'No se calcula: hay selección múltiple y un envío puede estar en varias casillas. Para este caso usa el barajado.'
@@ -500,7 +511,8 @@ function mountResultsConsultation(root) {
       return null;
     }
     if(cube.below_five)box.classList.add('chi-exploratory');
-    append(box,'p','χ² = '+number(cube.chi_square)+' · gl = '+cube.df+' · p '+(cube.p<.001?'':'= ')+probability(cube.p)).className='chi-comparison-values';
+    chiSummary(box,cube);
+    append(box,'p','χ² calculado '+decimal(cube.chi_square)+(cube.chi_square>cube.curve.critical?' > ':' < ')+'χ² crítico '+decimal(cube.curve.critical)).className='chi-comparison-values';
     const related=cube.p<cube.alpha,conclusion=append(box,'p');
     conclusion.className='chi-conclusion'+(related&&!cube.below_five?'':' shuffle-unclear');
     append(conclusion,'strong',cube.below_five?'Solo como referencia: '+cube.below_five+' de '+cube.cells+' casillas esperan menos de 5 envíos y este resultado no es fiable. Guíate por el barajado.'
@@ -509,7 +521,7 @@ function mountResultsConsultation(root) {
     const drawn=chiCurve(box,cube.curve,cube.below_five>0);
     frequencies();
     const how=append(box,'details');how.className='site-calculation-help';append(how,'summary','Ver cómo se calculó');
-    append(how,'p','Hipótesis de partida (H₀): '+names+' no tienen relación. Alternativa (H₁): '+(count===2?'tienen relación.':'al menos dos tienen relación.')+' Se rechaza H₀ si p es menor que '+number(cube.alpha)+'.');
+    append(how,'p','Hipótesis de partida (H₀): '+names+' no tienen relación. Alternativa (H₁): '+(count===2?'tienen relación.':'al menos dos tienen relación.')+' Se rechaza H₀ si p es menor que '+decimal(cube.alpha)+'.');
     append(how,'p','Esperada de cada casilla = total de '+axes.join(' × total de ')+' ÷ n'+['','²','³'][count-2]+'.');
     append(how,'p','χ² = suma de (observada − esperada)² ÷ esperada, en las '+cube.cells+' casillas.');
     append(how,'p','Grados de libertad = casillas − 1 − (opciones − 1) de cada pregunta = '+cube.cells+' − 1 − '+cube.dimensions.map(axis=>axis.options.length-1).join(' − ')+' = '+cube.df+'.');
@@ -702,9 +714,9 @@ function mountResultsConsultation(root) {
     if(means)heading(means,'Promedio por combinación');
     return draw;
   }
-  // Con tres o cuatro categorías se ve un solo valor de Z y de W. Los que no tienen envíos no se recorren: se nombran aparte.
-  function stepTabulation(holder,chart,showOrigins){
-    const place=holder.querySelector('[data-report-equivalent-table]'),named=VariableNames.chart(chart),fields=chart.dimensions.slice(2);
+  // Con tres o cuatro categorías los gráficos muestran un solo valor de Z y de W. Los que no tienen envíos no se recorren: se nombran aparte.
+  function stepTabulation(place,chart){
+    const named=VariableNames.chart(chart),fields=chart.dimensions.slice(2);
     const filled=(option,axis)=>chart.cells.some(cell=>cell.frequency>0&&String(cell.codes[axis])===String(option.value));
     const kept=fields.map((field,i)=>[...field.options.keys()].filter(index=>filled(field.options[index],i+2)));
     const layer=layerView([,,...fields.map((field,i)=>({name:named.dimensions[i+2].label,options:kept[i].map(index=>field.options[index].label)}))],
@@ -715,22 +727,20 @@ function mountResultsConsultation(root) {
       mean:means.length?roundAxis(Math.min(0,...means),Math.max(0,...means)):null};
     const current=()=>({...MultivariableTabulation.slice(chart,kept[0][layer.place.z],kept[1]?.[layer.place.w]),scale});
     const top=document.createDocumentFragment();
-    append(top,'p','La tabla y los gráficos muestran un valor de Z'+(fields[1]?' y uno de W':'')+' a la vez. Los porcentajes son sobre todos los envíos válidos, no solo sobre los que se ven.').className='field-hint';
-    layer.controls(top);place.before(top);
+    append(top,'p','Los gráficos muestran un valor de Z'+(fields[1]?' y uno de W':'')+' a la vez. Las tablas de arriba los tienen todos.').className='field-hint';
+    layer.controls(top);
     const unused=fields.flatMap((field,i)=>kept[i].length<field.options.length
       ?[chart.letters[i+2]+': '+field.options.filter((_,index)=>!kept[i].includes(index)).map(option=>option.label).join(', ')]:[]);
-    if(unused.length){const note=document.createElement('p');note.className='field-hint';note.textContent='Sin mostrar, porque no tienen envíos: '+unused.join(' · ')+'.';place.after(note);}
-    return {layer,current,tables(){
-      const fresh=document.createElement('div');fresh.innerHTML=MultivariableTabulation.html(current(),0,document,showOrigins);
-      place.replaceChildren(...fresh.querySelector('[data-report-equivalent-table]').childNodes);
-      for(const caption of place.querySelectorAll('[data-tabulation-combinations] caption'))caption.textContent+=' · '+layer.chosen().join(' · ');
-    }};
+    if(unused.length)append(top,'p','Sin gráfico, porque no tienen envíos: '+unused.join(' · ')+'.').className='field-hint';
+    place.before(top);
+    return {layer,current};
   }
+  // Las tablas salen completas, como en los reportes. Las letras y el valor de Z y de W son solo de los gráficos.
   function tabulation(holder,result,query,{points,letters}){
-    const chart={...result,title:query.title,id:'consulta',comment:query.presentation.comment,points,letters:letters.map(item=>item.letter)};
+    const full={...result,title:query.title,id:'consulta',comment:query.presentation.comment},chart={...full,points,letters:letters.map(item=>item.letter)};
     // Con un solo origen, separar por origen repetiría las mismas tablas: basta con nombrarlo.
     const origins=result.strata||[];
-    holder.innerHTML=MultivariableTabulation.html(chart,0,document,origins.length>1);
+    holder.innerHTML=MultivariableTabulation.html(full,0,document,origins.length>1);
     if(origins.length===1)append(holder.querySelector('section'),'p','Origen de todos los envíos: '+origins[0].origin+'.').className='field-hint';
     const options=document.createElement('details');options.className='combination-view-options';options.open=view.open;
     append(options,'summary','Opciones de vista');holder.prepend(options);
@@ -740,11 +750,13 @@ function mountResultsConsultation(root) {
       input.type='checkbox';input.checked=view[key];wrapper.append(document.createTextNode(' '+label));
       input.addEventListener('change',()=>{view[key]=input.checked;MultivariableTabulation.updateCombinationView(holder,view);});
     }
-    const step=chart.available&&chart.dimensions.length>2?stepTabulation(holder,chart,origins.length>1):null;
-    const draw=tabulationCharts(holder,()=>step?step.current():chart);
-    const update=()=>{step?.tables();MultivariableTabulation.updateCombinationView(holder,view);dispose?.();dispose=draw();};
+    MultivariableTabulation.updateCombinationView(holder,view);
+    const first=holder.querySelector('[data-tabulation-metric]');
+    if(!first)return;
+    lettersGuide(holder,letters,first);
+    const step=chart.dimensions.length>2?stepTabulation(first,chart):null,draw=tabulationCharts(holder,()=>step?step.current():chart);
+    const update=()=>{dispose?.();dispose=draw();};
     if(step)step.layer.follow(update);else update();
-    lettersGuide(holder,letters);
   }
   async function preview(){
     if(!canPreview())return;

@@ -68,17 +68,14 @@ test('un valor de Z y de W trae solo sus combinaciones, y entre todos no falta n
     const part=engine.slice(four,z,w),options=['A','B'];
     assert.deepEqual(part.dimensions.map(f=>f.id),['x','y']);
     assert.deepEqual(part.cells.map(c=>c.codes),[['A','A'],['A','B'],['B','A'],['B','B']]);
-    assert.equal(part.layers.length,1);assert.equal(part.layers[0].label,'layer: '+options[z]+' · cohort: '+options[w]);
-    assert.deepEqual(part.layers[0].matrix.flatMap(row=>row.counts),part.cells.map(c=>c.frequency));
     assert.equal(part.eligible_submissions,3);
     part.cells.forEach(c=>{const same=four.cells.find(o=>o.codes.join()===[...c.codes,options[z],options[w]].join());assert.equal(c.submission_percentage,same.submission_percentage);seen.push(c.frequency);});
   }
   assert.equal(seen.length,16);assert.equal(seen.reduce((n,f)=>n+f,0),4);
 });
-test('al recorrer Z se conservan los promedios, la letra de la cantidad y los envíos separados por origen',()=>{
-  const mixed={...source,totals:true,origins:['REAL','SINTETICO','REAL']},three={...engine.calculate(mixed,['x','y','layer','z']),letters:['X','Y','Z','W']},part=engine.slice(three,1);
+test('al recorrer Z se conservan los promedios y la letra de la cantidad',()=>{
+  const three={...engine.calculate(source,['x','y','layer','z']),letters:['X','Y','Z','W']},part=engine.slice(three,1);
   assert.deepEqual(part.cells.map(c=>c.mean),[null,10,null,null]);assert.deepEqual(part.letters,['X','Y','W']);
-  assert.deepEqual(part.strata.map(s=>[s.origin,s.result.cells.map(c=>c.frequency)]),[['REAL',[0,0,0,0]],['SINTETICO',[0,1,0,0]]]);
   const shared={...three,numeric:{...three.numeric,id:'q'},dimensions:three.dimensions.map((f,i)=>i===2?{...f,id:'q#eje-promedio'}:f),letters:['X','Y','Z']};
   assert.deepEqual(engine.slice(shared,0).letters,['X','Y','Z']);
 });

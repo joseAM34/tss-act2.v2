@@ -33,16 +33,14 @@
     const strata=source.totals&&source.origins?[...new Set(source.origins)].map(origin=>({origin,result:calculate({...source,origins:null,rows:source.rows.filter((_,i)=>source.origins[i]===origin)},ids)})):[];
     return {type:'tabulation',protocol,strata,totals:!!source.totals,context:source.context||{},dimensions:p.dimensions,numeric:p.numeric,cells,layers,theoretical_combinations:p.combinations,total_submissions:source.rows.length,eligible_submissions:eligible,excluded_submissions:source.rows.length-eligible,assignments,multiple:p.dimensions.some(f=>f.multiple),exclusions,numeric_exclusions:numericExclusions,numeric_n:numericN,numeric_excluded:p.numeric?eligible-numericN:0,mean:numericN?numericSum/numericN:null,available:eligible>0,method};
   }
-  /** Las tablas X por Y de un solo valor de Z y de W, con las cifras que ya trae el resultado. Los porcentajes conservan su base: todos los envíos válidos. */
+  /** Un solo valor de Z y de W para los gráficos, con las cifras que ya trae el resultado. */
   function slice(a,z,w=0){
-    const named=globalThis.VariableNames?.chart(a)??a,fields=a.dimensions,at=z*(fields[3]?.options.length||1)+w;
+    const fields=a.dimensions;
     const codes=[fields[2].options[z],fields[3]?.options[w]].filter(Boolean).map(option=>String(option.value));
-    const cut=(data,labels)=>({...data,dimensions:data.dimensions.slice(0,2),layers:[{...data.layers[at],label:labels.layers[at].label}],
-      cells:data.cells.filter(cell=>codes.every((code,i)=>String(cell.codes[i+2])===code)).map(cell=>({...cell,codes:cell.codes.slice(0,2),labels:cell.labels.slice(0,2)}))});
     // El promedio conserva su letra aunque sea de la misma pregunta que forma las capas.
     const shared=a.numeric?fields.findIndex(field=>field.id===a.numeric.id+'#eje-promedio'):-1;
-    return {...cut(a,named),letters:a.letters&&[...a.letters.slice(0,2),a.letters[shared<0?fields.length:shared]],
-      strata:(a.strata||[]).map((stratum,i)=>({...stratum,result:cut(stratum.result,named.strata[i].result)}))};
+    return {...a,dimensions:fields.slice(0,2),layers:[],strata:[],letters:a.letters&&[...a.letters.slice(0,2),a.letters[shared<0?fields.length:shared]],
+      cells:a.cells.filter(cell=>codes.every((code,i)=>String(cell.codes[i+2])===code)).map(cell=>({...cell,codes:cell.codes.slice(0,2),labels:cell.labels.slice(0,2)}))};
   }
   // All labels and administrator text use textContent, including offline projections.
   function html(a,index=0,doc=document,showOrigins=true){

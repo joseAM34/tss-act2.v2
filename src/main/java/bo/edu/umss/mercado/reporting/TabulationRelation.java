@@ -95,6 +95,8 @@ final class TabulationRelation {
                 int df=cube.observed().length-1-Arrays.stream(cube.sizes()).map(size->size-1).sum();
                 result.put("df",df);result.put("p",ChiSquaredDistribution.of(df).survivalProbability(cube.statistic()));
                 result.put("alpha",ShuffleContrast.ALPHA);result.put("curve",ChiSquareDetails.curve(result));
+                // La V de Cramér mide la fuerza de la relación entre dos preguntas; con más no está definida.
+                if(cube.sizes().length==2)result.put("cramers_v",Math.sqrt(cube.statistic()/(cube.n()*(Arrays.stream(cube.sizes()).min().orElseThrow()-1))));
             }
         }
         return result;

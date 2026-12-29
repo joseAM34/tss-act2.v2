@@ -52,16 +52,17 @@ En **Resultados → Relacionamiento → Mapa de asociaciones** se ven de una vez
 | --- | --- |
 | Tabla | Frecuencias observadas; con una cantidad, envíos y promedio de cada grupo |
 | Mapa de calor, barras | Su gráfico; con tres o cuatro preguntas, el del valor de Z y W elegido |
-| χ² Independencia | Resultado, conclusión, curva y frecuencias observadas y esperadas. Las hipótesis y el cálculo por celda quedan cerrados en «Ver cómo se calculó» |
+| χ² Independencia | Tabla «Resumen de chi-cuadrado», conclusión, curva y dos tablas: observadas y esperadas. Las hipótesis y el cálculo por celda quedan cerrados en «Ver cómo se calculó» |
 | Barajado | Resultado, conclusión y gráfico de las mezclas |
 
-- Cada parte va en su propia tarjeta, en este orden: chi-cuadrado, barajado y, al final, tabla y gráficos. Con dos preguntas, la tabla del final añade los porcentajes de fila, columna y total. Con tres o cuatro no se repite: con χ² marcado, las observadas ya salen junto a las esperadas. Los reportes no cambian: allí el detalle de chi-cuadrado sigue completo.
+- Cada parte va en su propia tarjeta, en este orden: chi-cuadrado, barajado y, al final, tabla y gráficos. Con dos preguntas, la tabla del final añade los porcentajes de fila, columna y total. Con tres o cuatro no se repite: con χ² marcado, las observadas ya salen en su tarjeta. Los reportes no cambian: allí el detalle de chi-cuadrado sigue completo.
 - Si no hay ninguna representación ni prueba marcada, se pide marcar una. Si solo hay pruebas, se ven, pero no se pueden guardar: una configuración guardada necesita al menos una representación.
 
 ### Tres o cuatro preguntas, cantidades y selección múltiple
 
 - **Letras.** X filas, Y columnas, Z capas y W un cubo por opción. Una cantidad toma la última letra.
-- **Tablas.** Una por cada opción de Z y W, de a una a la vez. Con χ² marcado, cada casilla lleva lo observado arriba y lo esperado abajo. La esperada es el producto de los totales de cada pregunta dividido entre n (dos preguntas), n² (tres) o n³ (cuatro). Las opciones que no eligió ninguno de los envíos que contestaron todas las preguntas no forman casillas y se nombran al final.
+- **Tablas.** Una por cada opción de Z y W, de a una a la vez. Con χ² marcado son dos tablas separadas, igual que con dos preguntas: **Observadas (O)** y **Esperadas (E)**, siempre del mismo valor de Z y W. La esperada es el producto de los totales de cada pregunta dividido entre n (dos preguntas), n² (tres) o n³ (cuatro). Las opciones que no eligió ninguno de los envíos que contestaron todas las preguntas no forman casillas y se nombran al final.
+- **Resumen de chi-cuadrado.** La misma tabla que con dos preguntas: χ² calculado y crítico, grados de libertad, α y valor p. La V de Cramér mide la fuerza de la relación entre dos preguntas; con tres o cuatro la fila dice «Solo se calcula con dos preguntas».
 - **Chi-cuadrado del cubo.** Contrasta que ninguna de las preguntas tenga que ver con las otras. Los grados de libertad son casillas − 1 − la suma de (opciones − 1). Si alguna casilla espera menos de 5 envíos, se avisa que no es fiable. Con selección múltiple no se calcula.
 - **Barajado.** Mezcla cada pregunta por separado. Un p bajo dice que al menos dos están relacionadas, no cuáles. Con muchas selecciones múltiples hace 2.000 mezclas en lugar de 10.000 y la pantalla lo dice.
 - **Con una cantidad** solo se prueba si cambia de un grupo a otro, con el orden de los valores (H de Kruskal-Wallis). Chi-cuadrado se desactiva porque compara respuestas que se cuentan.
@@ -71,7 +72,7 @@ En **Resultados → Relacionamiento → Mapa de asociaciones** se ven de una vez
 
 ### Cambiar entre los valores de Z y de W
 
-Con tres o cuatro preguntas se ve **una sola tabla y sus gráficos**, en 2D, para un valor de Z y uno de W.
+Con tres o cuatro preguntas se ven las tablas y los gráficos, en 2D, de **un valor de Z y uno de W**.
 
 - **Z** se cambia con una barra deslizante, con las flechas ◀ ▶ o con el teclado. **W** se cambia con botones, uno por cada opción.
 - Si todos los envíos que contestaron las preguntas elegidas respondieron lo mismo en Z o en W, no hay otro valor que recorrer: un aviso lo dice y pide poner otra pregunta en esa letra.

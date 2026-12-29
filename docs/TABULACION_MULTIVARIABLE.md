@@ -1,6 +1,6 @@
 # Tabulación cruzada de dos a cuatro variables
 
-Autorizada por el usuario el 16 de noviembre de 2026. Se incorpora en **Personalizar reporte → Tabulaciones cruzadas**. El resultado de la tabulación es descriptivo. Desde el 29 de diciembre de 2026, **Resultados → Tabulaciones** añade aparte la relación entre las preguntas (ver más abajo). Los cruces bivariados y sus diagnósticos existentes se conservan.
+Autorizada por el usuario el 16 de noviembre de 2026. Se incorpora en **Personalizar reporte → Tabulaciones cruzadas**. El resultado de la tabulación es descriptivo. Las pruebas de relación entre las preguntas están en **Resultados → Relacionamiento** (ver más abajo). Los cruces bivariados y sus diagnósticos existentes se conservan.
 
 ## Configuración y límites
 
@@ -43,13 +43,15 @@ Generar/registrar requiere servidor y la sesión ADMIN con CSRF. El servidor rec
 
 ## Letras X, Y, Z y W
 
-**Resultados → Tabulaciones** sirve para ver los datos: tablas, promedios y gráficos. X son las filas, Y las columnas, Z las capas y W un cubo por opción. Si hay una magnitud para el promedio, toma la letra que sigue. Las letras aparecen en la guía, en las tablas y en los gráficos de esta pantalla. Los reportes todavía no las usan.
+**Resultados → Tabulaciones** sirve para ver los datos: tablas, promedios y gráficos. X son las filas, Y las columnas, Z las capas y W un cubo por opción. Si hay una magnitud para el promedio, toma la letra que sigue. Las letras se usan **solo en los gráficos** de esta pantalla: las tablas llevan el nombre de cada pregunta. Los reportes todavía no las usan.
 
-Con tres o cuatro categorías se ve **un valor de Z a la vez**, y uno de W: una tabla de combinaciones, una de frecuencias y sus gráficos, todo en 2D. Z se cambia con una barra deslizante o sus flechas, y W con botones. Al cambiar de valor:
+**Las tablas salen completas, como en los reportes:** una con todas las combinaciones, con una columna por pregunta y las respuestas repetidas agrupadas, y debajo una de frecuencias por cada valor de la tercera y la cuarta pregunta.
+
+Con tres o cuatro categorías, **los gráficos** muestran un valor de Z a la vez, y uno de W, en 2D. Z se cambia con una barra deslizante o sus flechas, y W con botones. Al cambiar de valor:
 
 - Los gráficos conservan la misma escala, para poder comparar un valor con otro.
-- Los porcentajes no se recalculan: siguen siendo sobre todos los envíos válidos, no sobre los que se ven. La pantalla lo aclara.
-- Los valores de Z o de W sin ningún envío no se recorren. La pantalla los nombra, para distinguir un cero de una omisión. Si en Z o en W queda un solo valor, un aviso explica que todos esos envíos respondieron lo mismo.
+- Las tablas no cambian.
+- Los valores de Z o de W sin ningún envío no se recorren en los gráficos. La pantalla los nombra, para distinguir un cero de una omisión; en las tablas sí aparecen. Si en Z o en W queda un solo valor, un aviso explica que todos esos envíos respondieron lo mismo.
 
 Es solo la forma de mostrarlo: el cálculo, lo que se guarda y los reportes conservan todas las combinaciones.
 

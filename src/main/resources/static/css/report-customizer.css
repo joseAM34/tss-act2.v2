@@ -121,6 +121,7 @@
 .layer-cubes > span { margin-right: .3rem; font-size: .86rem; }
 .layer-cubes .button[aria-pressed="true"] { border-color: #146f69; background: #146f69; color: #fff; }
 .axis-letters { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; padding: .7rem 1rem; background: #eef6f3; border-radius: 8px; }
+details + .axis-letters { margin-top: 1.5rem; }
 .axis-letters strong { color: var(--teal); }
 .cube-layers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; margin-block: .5rem 1rem; }
 .cube-layers > .table-scroll { max-width: 100%; }
