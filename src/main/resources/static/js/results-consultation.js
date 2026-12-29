@@ -390,9 +390,11 @@ function mountResultsConsultation(root) {
     return [cube.observed[at],cube.expected[at]];
   };
   const whole=value=>wholeNumber.format(value),decimal=value=>oneDecimal.format(value),count=value=>whole(value)+(value===1?' envío':' envíos');
+  const asked=count=>'las '+['dos','tres','cuatro'][count-2]+' preguntas';
   let ticks=0;
   // Se ve un solo valor de Z y de W a la vez: Z se cambia con una barra deslizante y W con botones. Todo lo que los sigue cambia junto.
-  function layerView([,,layers,cubes]){
+  // base son los envíos que se ven y questions, las preguntas que todos ellos contestaron: explican por qué a veces no hay nada que recorrer.
+  function layerView([,,layers,cubes],base,questions){
     const key=JSON.stringify([layers,cubes]),parts=[],follow=part=>{parts.push(part);part();};
     if(view.place?.key!==key)view.place={key,z:0,w:0};
     const place=view.place,go=change=>{Object.assign(place,change);parts.forEach(part=>part());};
@@ -423,6 +425,10 @@ function mountResultsConsultation(root) {
         range.value=String(place.z);range.setAttribute('aria-valuetext',layers.options[place.z]);
         back.setAttribute('aria-disabled',String(!place.z));next.setAttribute('aria-disabled',String(place.z===last));
       });
+      const single=[[layers,'Z'],[cubes,'W']].filter(([axis])=>axis?.options.length===1).map(([,letter])=>letter);
+      if(single.length)append(nav,'p','Aquí '+single.join(' y ')+(single.length>1?' tienen':' tiene')+' un solo valor: '
+        +(base===1?'solo un envío contestó '+questions:'los '+whole(base)+' envíos que contestaron '+questions+' respondieron lo mismo')
+        +'. Pon otra pregunta en '+single.join(' y en ')+(single.length>1?' para recorrerlas.':' para recorrerla.')).className='layer-single';
     }
     return {place,follow,chosen,controls};
   }
@@ -481,7 +487,7 @@ function mountResultsConsultation(root) {
         (x,y)=>cubeCell(cube,x,y,layer.place.z,layer.place.w).slice(0,keep),[whole,decimal]);
     });
     const unused=cube.dimensions.flatMap((axis,index)=>axis.unused.length?[letters[index].letter+': '+axis.unused.join(', ')]:[]);
-    if(unused.length)append(parent,'p','Sin mostrar, porque nadie las eligió: '+unused.join(' · ')+'.').className='field-hint';
+    if(unused.length)append(parent,'p','Sin mostrar, porque ninguno de los envíos que contestaron '+asked(letters.length)+' las eligió: '+unused.join(' · ')+'.').className='field-hint';
   }
   // Chi-cuadrado del cubo: resultado, conclusión, curva, observadas y esperadas y, cerrado, cómo se calculó.
   function cubeChi(box,cube,letters,names,layer){
@@ -541,8 +547,8 @@ function mountResultsConsultation(root) {
     const joined=list=>list.map(item=>item.letter).join(', ').replace(/, ([^,]*)$/,(_,last)=>(last==='Y'?' e ':' y ')+last);
     const charts=shown.representations.filter(style=>style!=='table'),tabled=shown.representations.includes('table');
     if(cube){
-      const count=cube.dimensions.length,names=joined(letters),axes=cubeAxes(cube,letters),layer=layerView(axes);
-      append(card,'p','Base: '+wholeNumber.format(cube.n)+' envíos con respuesta en '+(count===2?'las dos preguntas':'las '+(count===3?'tres':'cuatro')+' preguntas')+'.');
+      const count=cube.dimensions.length,names=joined(letters),axes=cubeAxes(cube,letters),layer=layerView(axes,cube.n,asked(count));
+      append(card,'p','Base: '+wholeNumber.format(cube.n)+' envíos con respuesta en '+asked(count)+'.');
       if(count>2&&(shown.chi||shown.shuffle))append(card,'p','Las pruebas dicen si al menos dos están relacionadas, no cuáles: para saberlo, compáralas de a dos.'
         +(count>3?' Con cuatro preguntas quedan '+cube.empty+' de '+cube.cells+' casillas vacías: sirve para mirar los datos, no para sacar conclusiones.':'')).className='field-hint';
       if(shown.chi)drawn.push(cubeChi(block(holder,'χ²','Chi-cuadrado'),cube,letters,names,layer));
@@ -575,7 +581,7 @@ function mountResultsConsultation(root) {
         append(box,'p','H compara el orden de los valores entre '+(groups.length===1?'las opciones de X':'las combinaciones')+', así un valor muy alto no decide por sí solo. '+shuffleLimits).className='field-hint';
       }
       if(result.numeric_n&&(tabled||charts.length)){
-        const box=block(holder,'▦','Promedio de cada grupo'),data=groupAverages(result,groups),[rows,columns,layers]=data.axes,layer=layerView(data.axes);
+        const box=block(holder,'▦','Promedio de cada grupo'),data=groupAverages(result,groups),[rows,columns,layers]=data.axes,layer=layerView(data.axes,magnitude.n??result.numeric_n,asked(letters.length));
         layer.controls(box);
         if(tabled&&!layers)groupTable(box,result,letters);
         else if(tabled){
@@ -701,7 +707,8 @@ function mountResultsConsultation(root) {
     const place=holder.querySelector('[data-report-equivalent-table]'),named=VariableNames.chart(chart),fields=chart.dimensions.slice(2);
     const filled=(option,axis)=>chart.cells.some(cell=>cell.frequency>0&&String(cell.codes[axis])===String(option.value));
     const kept=fields.map((field,i)=>[...field.options.keys()].filter(index=>filled(field.options[index],i+2)));
-    const layer=layerView([,,...fields.map((field,i)=>({name:named.dimensions[i+2].label,options:kept[i].map(index=>field.options[index].label)}))]);
+    const layer=layerView([,,...fields.map((field,i)=>({name:named.dimensions[i+2].label,options:kept[i].map(index=>field.options[index].label)}))],
+      chart.eligible_submissions,chart.numeric?chart.dimensions.map((_,i)=>chart.letters[i]).join(', ').replace(/, ([^,]*)$/,' y $1'):asked(chart.dimensions.length));
     const groups=ReportChartOptions.tabulationGroups(chart),means=chart.cells.filter(cell=>cell.numeric_n>0).map(cell=>cell.mean);
     const scale={frequency:roundAxis(0,Math.max(...chart.cells.map(cell=>cell.frequency)),1),
       stacked:groups&&roundAxis(0,Math.max(...groups.labels.map((_,row)=>groups.values.reduce((sum,values)=>sum+(values[row]||0),0))),1),

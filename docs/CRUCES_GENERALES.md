@@ -61,7 +61,7 @@ En **Resultados → Relacionamiento → Mapa de asociaciones** se ven de una vez
 ### Tres o cuatro preguntas, cantidades y selección múltiple
 
 - **Letras.** X filas, Y columnas, Z capas y W un cubo por opción. Una cantidad toma la última letra.
-- **Tablas.** Una por cada opción de Z y W, de a una a la vez. Con χ² marcado, cada casilla lleva lo observado arriba y lo esperado abajo. La esperada es el producto de los totales de cada pregunta dividido entre n (dos preguntas), n² (tres) o n³ (cuatro). Las opciones que nadie eligió no forman casillas y se nombran al final.
+- **Tablas.** Una por cada opción de Z y W, de a una a la vez. Con χ² marcado, cada casilla lleva lo observado arriba y lo esperado abajo. La esperada es el producto de los totales de cada pregunta dividido entre n (dos preguntas), n² (tres) o n³ (cuatro). Las opciones que no eligió ninguno de los envíos que contestaron todas las preguntas no forman casillas y se nombran al final.
 - **Chi-cuadrado del cubo.** Contrasta que ninguna de las preguntas tenga que ver con las otras. Los grados de libertad son casillas − 1 − la suma de (opciones − 1). Si alguna casilla espera menos de 5 envíos, se avisa que no es fiable. Con selección múltiple no se calcula.
 - **Barajado.** Mezcla cada pregunta por separado. Un p bajo dice que al menos dos están relacionadas, no cuáles. Con muchas selecciones múltiples hace 2.000 mezclas en lugar de 10.000 y la pantalla lo dice.
 - **Con una cantidad** solo se prueba si cambia de un grupo a otro, con el orden de los valores (H de Kruskal-Wallis). Chi-cuadrado se desactiva porque compara respuestas que se cuentan.
@@ -74,6 +74,7 @@ En **Resultados → Relacionamiento → Mapa de asociaciones** se ven de una vez
 Con tres o cuatro preguntas se ve **una sola tabla y sus gráficos**, en 2D, para un valor de Z y uno de W.
 
 - **Z** se cambia con una barra deslizante, con las flechas ◀ ▶ o con el teclado. **W** se cambia con botones, uno por cada opción.
+- Si todos los envíos que contestaron las preguntas elegidas respondieron lo mismo en Z o en W, no hay otro valor que recorrer: un aviso lo dice y pide poner otra pregunta en esa letra.
 - La barra se queda arriba al bajar por la tarjeta. Si hay dos tarjetas (chi-cuadrado y gráficos), cambian juntas. Al mostrar u ocultar una representación se conserva el valor elegido.
 - La escala de colores y la altura del eje salen de todos los valores de Z y W, así que se pueden comparar entre sí.
 - Chi-cuadrado y barajado usan todos los valores juntos, no solo el que se ve; la pantalla lo dice.

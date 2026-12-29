@@ -49,7 +49,7 @@ Con tres o cuatro categorías se ve **un valor de Z a la vez**, y uno de W: una 
 
 - Los gráficos conservan la misma escala, para poder comparar un valor con otro.
 - Los porcentajes no se recalculan: siguen siendo sobre todos los envíos válidos, no sobre los que se ven. La pantalla lo aclara.
-- Los valores de Z o de W sin ningún envío no se recorren. La pantalla los nombra, para distinguir un cero de una omisión.
+- Los valores de Z o de W sin ningún envío no se recorren. La pantalla los nombra, para distinguir un cero de una omisión. Si en Z o en W queda un solo valor, un aviso explica que todos esos envíos respondieron lo mismo.
 
 Es solo la forma de mostrarlo: el cálculo, lo que se guarda y los reportes conservan todas las combinaciones.
 

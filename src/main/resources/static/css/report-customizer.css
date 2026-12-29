@@ -111,6 +111,7 @@
 .layer-nav p { margin: 0 0 .35rem; }
 .layer-nav p strong { color: #126f67; font-size: 1.05rem; }
 .layer-nav p small { color: #5c6a72; }
+.layer-nav .layer-single { margin: .35rem 0 0; font-size: .86rem; }
 .layer-bar { display: flex; align-items: center; gap: .6rem; }
 .layer-bar[hidden] { display: none; }
 .layer-nav .layer-bar input[type="range"] { flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0; accent-color: #146f69; cursor: pointer; }

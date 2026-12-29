@@ -157,6 +157,7 @@ class RelationBrowserTest {
             assertThat(status).containsText("todavía no se guarda");
             assertThat(page.locator("#consultation-save")).isDisabled();
             assertThat(caption).hasText("Z · Sector: Privado");
+            assertThat(relation.locator(".layer-single")).hasCount(0);
             assertThat(relation.locator(".layer-nav p").first()).hasText("Z · Sector: Privado (1 de 2)");
             assertThat(charts).hasCount(1);
             assertThat(charts.locator("canvas")).isVisible();
@@ -364,6 +365,47 @@ class RelationBrowserTest {
             assertThat(choices).hasCount(2);
             assertTrue((boolean) page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), "Tabulaciones no debe desbordarse en un teléfono");
             shot(page, "tabulacion-telefono.png");
+
+            // Todos dieron la misma respuesta en una pregunta: no hay barra que mover y se explica por qué.
+            String same = publish();
+            for (int i = 0; i < 24; i++) respond(same, AREAS[i % 3], PAY[i / 3 % 3], i < 12 ? "PUBLICO" : "PRIVADO", "CBBA", i % 5);
+            String lone = base + "/admin/espacio/" + publications.get(same).slug() + "/resultados?version=" + publications.get(same).code(), advice = " tiene un solo valor: los 24 envíos que contestaron ";
+            Locator notes = preview.locator(".layer-single"), bar = preview.locator(".layer-bar"), values = preview.locator(".layer-nav").first().locator(".layer-cubes button");
+            page.setViewportSize(1400, 900);
+            page.navigate(lone);
+            page.locator("[data-results-consultation=cross]").click();
+            for (String question : List.of("Área de interés", "Remuneración", "Ciudad", "Sector")) choose(page, question);
+            assertThat(notes).hasText(new String[]{"Aquí Z" + advice + "las cuatro preguntas respondieron lo mismo. Pon otra pregunta en Z para recorrerla.",
+                "Aquí Z" + advice + "las cuatro preguntas respondieron lo mismo. Pon otra pregunta en Z para recorrerla."});
+            assertThat(bar.first()).isHidden();
+            assertThat(relation).containsText("Sin mostrar, porque ninguno de los envíos que contestaron las cuatro preguntas las eligió: Z: La Paz, Santa Cruz.");
+            assertThat(caption).hasText("Z · Ciudad: Cochabamba · W · Sector: Privado");
+            values.nth(1).click();
+            assertThat(caption).hasText("Z · Ciudad: Cochabamba · W · Sector: Público");
+            shot(page, "z-un-valor.png");
+            // Con otra pregunta en Z la barra vuelve, y el aviso pasa a W.
+            page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("Bajar Ciudad").setExact(true)).click();
+            assertThat(notes.first()).hasText("Aquí W" + advice + "las cuatro preguntas respondieron lo mismo. Pon otra pregunta en W para recorrerla.");
+            assertThat(bar.first()).isVisible();
+            assertThat(caption).hasText("Z · Sector: Privado · W · Ciudad: Cochabamba");
+            bars.first().fill("1");
+            assertThat(caption).hasText("Z · Sector: Público · W · Ciudad: Cochabamba");
+            choose(page, "Sector", false);
+            assertThat(notes.first()).hasText("Aquí Z" + advice + "las tres preguntas respondieron lo mismo. Pon otra pregunta en Z para recorrerla.");
+            choose(page, "Antigüedad de egreso");
+            assertThat(notes).hasText("Aquí Z" + advice + "las cuatro preguntas respondieron lo mismo. Pon otra pregunta en Z para recorrerla.");
+            page.navigate(lone);
+            page.locator("[data-results-consultation=tabulation]").click();
+            for (String question : List.of("Área de interés", "Remuneración", "Ciudad", "Sector")) choose(page, question);
+            assertThat(notes).hasText("Aquí Z" + advice + "las cuatro preguntas respondieron lo mismo. Pon otra pregunta en Z para recorrerla.");
+            assertThat(bar).isHidden();
+            values.nth(1).click();
+            assertThat(layerTable).hasText("Frecuencia observada · Z · Ciudad: Cochabamba · W · Sector: Público");
+            assertThat(preview).containsText("Sin mostrar, porque no tienen envíos: Z: La Paz, Santa Cruz.");
+            shot(page, "tabulacion-un-valor.png");
+            choose(page, "Sector", false);
+            choose(page, "Antigüedad de egreso");
+            assertThat(notes).hasText("Aquí Z" + advice + "X, Y y Z respondieron lo mismo. Pon otra pregunta en Z para recorrerla.");
         }
         assertEquals(List.of(), errors, "Errores de JavaScript o de consola");
     }
